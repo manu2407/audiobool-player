@@ -45,6 +45,8 @@ developer-hosted cloud. Your library, your progress, your privacy.
 
 - **Android (arm64):** latest APK from the
   [Releases](https://github.com/manu2407/audiobool-player/releases) page.
+- **iOS:** unsigned IPA (sideload with your own Apple ID via Sideloadly/AltStore)
+  from the same Releases page.
 
 ## Tech stack
 
