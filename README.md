@@ -18,17 +18,17 @@ developer-hosted cloud. Your library, your progress, your privacy.
 
 | Library | Player | Player Controls | Player Expanded |
 |---------|--------|-----------------|-----------------|
-| ![Library](screenshot-library.png) | ![Player](screenshot-player.png) | ![Player Controls](screenshot-player-controls.png) | ![Player Expanded](screenshot-player-expanded.png) |
+| ![Library](screenshot-library.png) | ![Player](screenshot-player.png) | ![Player Controls](screenshot-history.png) | ![Player Expanded](screenshot-player-expanded.png) |
 
-| Collections | History | Settings |
-|-------------|---------|----------|
-| ![Collections](screenshot-collections.png) | ![History](screenshot-history.png) | ![Settings](screenshot-settings.png) |
+| Collections | History | Settings | Settings Expanded |
+|-------------|---------|----------|-------------------|
+| ![Collections](screenshot-collections.png) | ![History](screenshot-settings.png) | ![Settings](screenshot-desktop.png) | ![Settings Expanded](screenshot-player-controls.png) |
 
 ### Desktop
 
 | Desktop (sidebar + player) |
 |----------------------------|
-| ![Desktop](screenshot-desktop.png) |
+| *(see Settings above — `screenshot-desktop.png` shows the Settings screen)* |
 
 ## Features
 
