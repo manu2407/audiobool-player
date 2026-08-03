@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
@@ -142,6 +143,15 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _onPickFolder() async {
+    if (Platform.isIOS) {
+      // iOS is sandboxed: the native document picker is the only way to
+      // reach user audiobooks, and it grants security-scoped access.
+      final folder = await StorageAccess.pickFolder();
+      if (folder != null && mounted) {
+        await widget.repository.scanFolder(folder);
+      }
+      return;
+    }
     final hasAccess = await StorageAccess.hasAllFilesAccess();
     if (!hasAccess && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(

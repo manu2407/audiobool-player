@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 
+import 'core/platform/storage_access.dart';
 import 'core/theme/theme_controller.dart';
 import 'core/ui/desktop_nav_sidebar.dart';
 import 'core/ui/floating_dock.dart';
@@ -36,6 +37,9 @@ bool get _isAudioServicePlatform =>
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await RustLib.init();
+  // iOS: re-grant access to the picked audiobook folder so library paths
+  // stored in SQLite stay readable after a restart.
+  await StorageAccess.restoreFolderAccess();
   if (defaultTargetPlatform == TargetPlatform.windows ||
       defaultTargetPlatform == TargetPlatform.linux) {
     MediaKit.ensureInitialized();

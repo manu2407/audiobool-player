@@ -41,4 +41,27 @@ abstract final class StorageAccess {
     }
     return Platform.environment['HOME'] ?? '/';
   }
+
+  /// Presents the native document picker and returns the chosen folder path
+  /// (iOS), or null when the user cancels. No-op elsewhere.
+  static Future<String?> pickFolder() async {
+    if (!Platform.isIOS) return null;
+    try {
+      return await _channel.invokeMethod<String>('pickFolder');
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// Re-grants security-scoped access to the folder picked in a previous
+  /// session (iOS) so paths stored in the library stay readable after an
+  /// app restart. Returns the folder path, or null when none exists.
+  static Future<String?> restoreFolderAccess() async {
+    if (!Platform.isIOS) return null;
+    try {
+      return await _channel.invokeMethod<String>('restoreFolderAccess');
+    } on PlatformException {
+      return null;
+    }
+  }
 }
