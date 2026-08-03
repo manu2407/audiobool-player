@@ -12,6 +12,24 @@ background playback with lock-screen controls.
 Everything stays on your device — no accounts, no telemetry, no
 developer-hosted cloud. Your library, your progress, your privacy.
 
+## Screenshots
+
+### Mobile
+
+| Library | Player | Player Controls | Player Expanded |
+|---------|--------|-----------------|-----------------|
+| ![Library](screenshot-library.png) | ![Player](screenshot-player.png) | ![Player Controls](screenshot-player-controls.png) | ![Player Expanded](screenshot-player-expanded.png) |
+
+| Collections | History | Settings |
+|-------------|---------|----------|
+| ![Collections](screenshot-collections.png) | ![History](screenshot-history.png) | ![Settings](screenshot-settings.png) |
+
+### Desktop
+
+| Desktop (sidebar + player) |
+|----------------------------|
+| ![Desktop](screenshot-desktop.png) |
+
 ## Features
 
 - Local library scan (MP3, M4B, M4A, Opus) with incremental re-scans and
