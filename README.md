@@ -24,11 +24,7 @@ developer-hosted cloud. Your library, your progress, your privacy.
 |-------------|---------|----------|-------------------|
 | ![Collections](screenshot-collections.png) | ![History](screenshot-settings.png) | ![Settings](screenshot-desktop.png) | ![Settings Expanded](screenshot-player-controls.png) |
 
-### Desktop
 
-| Desktop (sidebar + player) |
-|----------------------------|
-| *(see Settings above — `screenshot-desktop.png` shows the Settings screen)* |
 
 ## Features
 
