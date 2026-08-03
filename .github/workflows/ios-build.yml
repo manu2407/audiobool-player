@@ -35,9 +35,18 @@ jobs:
         working-directory: apps/flutter
         run: flutter test
 
-      - name: Build unsigned ipa
+      - name: Build unsigned archive
         working-directory: apps/flutter
         run: flutter build ipa --no-codesign
+
+      - name: Package unsigned ipa (--no-codesign skips export, so zip the app from the archive)
+        working-directory: apps/flutter
+        run: |
+          APP="$(find build/ios/archive/Runner.xcarchive -path '*/Products/Applications/*.app' | head -1)"
+          mkdir -p build/ios/ipa Payload
+          cp -R "$APP" Payload/
+          zip -qry build/ios/ipa/audiobool-unsigned.ipa Payload
+          rm -rf Payload
 
       - name: Upload ipa artifact
         uses: actions/upload-artifact@v4
