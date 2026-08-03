@@ -23,12 +23,12 @@ jobs:
           flutter-version: '3.44.8'
           cache: true
 
-      - name: Install Android Rust targets
-        run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+      - name: Install Android Rust target
+        run: rustup target add aarch64-linux-android
 
-      - name: Build release apk
+      - name: Build release apk (arm64)
         working-directory: apps/flutter
-        run: flutter build apk --release
+        run: flutter build apk --release --target-platform android-arm64
 
       - name: Upload apk artifact
         uses: actions/upload-artifact@v4
