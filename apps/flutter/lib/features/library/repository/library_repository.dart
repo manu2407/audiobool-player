@@ -26,4 +26,7 @@ abstract class LibraryRepository {
 
   /// Save configured library folder path.
   Future<void> setSelectedFolder(String path);
+
+  /// Release repository resources (streams, database connections).
+  void dispose();
 }

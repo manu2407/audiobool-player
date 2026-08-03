@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:audiobool_player/app_shell.dart';
 import 'package:audiobool_player/features/library/models/book_summary.dart';
 import 'package:audiobool_player/features/library/repository/mock_library_repository.dart';
-import 'package:audiobool_player/main.dart';
 import 'package:audiobool_player/playback/playback_backend.dart';
 import 'package:audiobool_player/playback/playback_state.dart';
 
