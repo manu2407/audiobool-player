@@ -18,11 +18,11 @@ developer-hosted cloud. Your library, your progress, your privacy.
 
 | Library | Player | Player Controls | Player Expanded |
 |---------|--------|-----------------|-----------------|
-| ![Library](screenshot-library.png) | ![Player](screenshot-player.png) | ![Player Controls](screenshot-history.png) | ![Player Expanded](screenshot-player-expanded.png) |
+| ![Library](screenshots/screenshot-library.png) | ![Player](screenshots/screenshot-player.png) | ![Player Controls](screenshots/screenshot-history.png) | ![Player Expanded](screenshots/screenshot-player-expanded.png) |
 
 | Collections | History | Settings | Settings Expanded |
 |-------------|---------|----------|-------------------|
-| ![Collections](screenshot-collections.png) | ![History](screenshot-settings.png) | ![Settings](screenshot-desktop.png) | ![Settings Expanded](screenshot-player-controls.png) |
+| ![Collections](screenshots/screenshot-collections.png) | ![History](screenshots/screenshot-settings.png) | ![Settings](screenshots/screenshot-desktop.png) | ![Settings Expanded](screenshots/screenshot-player-controls.png) |
 
 
 
@@ -45,8 +45,30 @@ developer-hosted cloud. Your library, your progress, your privacy.
 
 - **Android (arm64):** latest APK from the
   [Releases](https://github.com/manu2407/audiobool-player/releases) page.
-- **iOS:** unsigned IPA (sideload with your own Apple ID via Sideloadly/AltStore)
-  from the same Releases page.
+- **iOS:** unsigned IPA from the same Releases page. No App Store listing
+  yet — sideload it with a free Apple ID (steps below).
+
+### iOS sideloading (free, no Apple Developer account)
+
+The iOS build is unsigned, so you install it on your own iPhone with your
+Apple ID — no paid developer account needed.
+
+1. Download `audiobool-unsigned.ipa` from the
+   [Releases](https://github.com/manu2407/audiobool-player/releases) page.
+2. On a Windows or macOS computer: install **iTunes** (provides the USB
+   drivers) and **Sideloadly** (https://sideloadly.com) or **AltStore**.
+3. Plug your iPhone in via USB and trust the computer when prompted.
+4. Open Sideloadly, drop the `.ipa` onto it, enter your Apple ID, and install.
+5. On the iPhone: **Settings → General → VPN & Device Management**, tap your
+   Apple ID, and tap **Trust**.
+6. Launch Audiobool.
+
+Notes:
+- The install **expires after 7 days**; re-install/re-sign with Sideloadly
+  (takes ~30 seconds), or use AltStore to auto-refresh it in the background.
+- You need at least iOS 13 for the folder-picker and background playback.
+- The app is local-first: no accounts, no servers, your audiobooks stay on
+  your device.
 
 ## Tech stack
 
