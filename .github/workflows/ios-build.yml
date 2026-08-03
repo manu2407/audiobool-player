@@ -28,9 +28,11 @@ jobs:
         run: cargo test --workspace
 
       - name: Flutter analyze
+        working-directory: apps/flutter
         run: flutter analyze lib/ test/
 
       - name: Flutter tests
+        working-directory: apps/flutter
         run: flutter test
 
       - name: Build unsigned ipa
