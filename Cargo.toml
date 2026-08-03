@@ -1,0 +1,28 @@
+[workspace]
+members = [
+    "crates/core",
+    "crates/db",
+    "crates/fingerprinting",
+    "crates/library",
+    "crates/metadata",
+]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+license = "UNLICENSED"
+version = "0.1.0"
+
+[workspace.dependencies]
+audiobool-db = { path = "crates/db" }
+audiobool-fingerprinting = { path = "crates/fingerprinting" }
+audiobool-library = { path = "crates/library" }
+audiobool-metadata = { path = "crates/metadata" }
+blake3 = "1.8"
+flutter_rust_bridge = "2.12.0"
+lofty = "0.24"
+rusqlite = { version = "0.40.1", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+symphonia = { version = "0.6", default-features = false, features = ["mp3", "isomp4", "ogg"] }
+thiserror = "2.0"
+walkdir = "2.5"

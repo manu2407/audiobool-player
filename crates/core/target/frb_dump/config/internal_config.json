@@ -1,0 +1,146 @@
+{
+  "controller": {
+    "watch": false,
+    "watching_paths": [
+      "/home/manu/my self coded programs/Audiobool-player/crates/core/src"
+    ],
+    "exclude_paths": [
+      "/home/manu/my self coded programs/Audiobool-player/crates/core/src/frb_generated.rs"
+    ],
+    "max_count": null
+  },
+  "preparer": {
+    "dart_root": "/home/manu/my self coded programs/Audiobool-player/apps/flutter",
+    "deps_check": true,
+    "needs_ffigen": false
+  },
+  "parser": {
+    "hir": {
+      "rust_input_namespace_pack": {
+        "rust_input_namespace_prefixes": [
+          "crate::"
+        ],
+        "rust_output_path_namespace": "crate::frb_generated"
+      },
+      "rust_crate_dir": "/home/manu/my self coded programs/Audiobool-player/crates/core",
+      "third_party_crate_names": [],
+      "rust_features": null,
+      "parse_const": false
+    },
+    "mir": {
+      "rust_input_namespace_pack": {
+        "rust_input_namespace_prefixes": [
+          "crate::"
+        ],
+        "rust_output_path_namespace": "crate::frb_generated"
+      },
+      "force_codec_mode_pack": {
+        "dart2rust": "Pde",
+        "rust2dart": "Pde"
+      },
+      "default_stream_sink_codec": "Sse",
+      "default_rust_opaque_codec": "Moi",
+      "stop_on_error": false,
+      "enable_lifetime": false,
+      "type_64bit_int": false,
+      "default_dart_async": true
+    }
+  },
+  "generator": {
+    "api_dart": {
+      "dart_enums_style": true,
+      "dart3": true,
+      "dart_decl_base_output_path": "/home/manu/my self coded programs/Audiobool-player/apps/flutter/lib/src/rust",
+      "dart_impl_output_path": {
+        "common": "/home/manu/my self coded programs/Audiobool-player/apps/flutter/lib/src/rust/frb_generated.dart",
+        "io": "/home/manu/my self coded programs/Audiobool-player/apps/flutter/lib/src/rust/frb_generated.io.dart",
+        "web": "/home/manu/my self coded programs/Audiobool-player/apps/flutter/lib/src/rust/frb_generated.web.dart"
+      },
+      "dart_entrypoint_class_name": "RustLib",
+      "dart_preamble": "",
+      "dart_type_rename": {}
+    },
+    "wire": {
+      "dart": {
+        "has_ffigen": false,
+        "web_enabled": true,
+        "llvm_path": [
+          "/opt/homebrew/opt/llvm",
+          "/usr/local/opt/llvm",
+          "/usr/lib/llvm-9",
+          "/usr/lib/llvm-10",
+          "/usr/lib/llvm-11",
+          "/usr/lib/llvm-12",
+          "/usr/lib/llvm-13",
+          "/usr/lib/llvm-14",
+          "/usr/lib/",
+          "/usr/lib64/",
+          "C:/Program Files/llvm",
+          "C:/msys64/mingw64"
+        ],
+        "llvm_compiler_opts": "",
+        "dart_root": "/home/manu/my self coded programs/Audiobool-player/apps/flutter",
+        "extra_headers": "",
+        "dart_impl_output_path": {
+          "common": "/home/manu/my self coded programs/Audiobool-player/apps/flutter/lib/src/rust/frb_generated.dart",
+          "io": "/home/manu/my self coded programs/Audiobool-player/apps/flutter/lib/src/rust/frb_generated.io.dart",
+          "web": "/home/manu/my self coded programs/Audiobool-player/apps/flutter/lib/src/rust/frb_generated.web.dart"
+        },
+        "dart_output_class_name_pack": {
+          "entrypoint_class_name": "RustLib",
+          "api_class_name": "RustLibApi",
+          "api_impl_class_name": "RustLibApiImpl",
+          "api_impl_platform_class_name": "RustLibApiImplPlatform",
+          "wire_class_name": "RustLibWire",
+          "wasm_module_name": "RustLibWasmModule"
+        },
+        "default_external_library_loader": {
+          "stem": "audiobool_core",
+          "io_directory": "../../crates/core/target/release/",
+          "web_prefix": "pkg/",
+          "wasm_bindgen_name": "wasm_bindgen"
+        },
+        "c_symbol_prefix": "frbgen_audiobool_player_"
+      },
+      "rust": {
+        "rust_crate_dir": "/home/manu/my self coded programs/Audiobool-player/crates/core",
+        "web_enabled": true,
+        "rust_output_path": "/home/manu/my self coded programs/Audiobool-player/crates/core/src/frb_generated.rs",
+        "c_symbol_prefix": "frbgen_audiobool_player_",
+        "has_ffigen": false,
+        "default_stream_sink_codec": "Sse",
+        "default_rust_opaque_codec": "Moi",
+        "rust_preamble": ""
+      },
+      "c": {
+        "enable": false,
+        "rust_crate_dir": "/home/manu/my self coded programs/Audiobool-player/crates/core",
+        "rust_output_path": "/home/manu/my self coded programs/Audiobool-player/crates/core/src/frb_generated.rs",
+        "c_output_path": null,
+        "c_symbol_prefix": "frbgen_audiobool_player_"
+      }
+    }
+  },
+  "polisher": {
+    "duplicated_c_output_path": [],
+    "dart_format_line_length": 80,
+    "dart_format": true,
+    "dart_fix": true,
+    "rust_format": true,
+    "add_mod_to_lib": true,
+    "build_runner": true,
+    "web_enabled": true,
+    "dart_output": "/home/manu/my self coded programs/Audiobool-player/apps/flutter/lib/src/rust",
+    "dart_root": "/home/manu/my self coded programs/Audiobool-player/apps/flutter",
+    "rust_crate_dir": "/home/manu/my self coded programs/Audiobool-player/crates/core",
+    "rust_output_path": "/home/manu/my self coded programs/Audiobool-player/crates/core/src/frb_generated.rs",
+    "c_output_path": null,
+    "enable_auto_upgrade": true
+  },
+  "dumper": {
+    "dump_contents": [
+      "config"
+    ],
+    "dump_directory": "/home/manu/my self coded programs/Audiobool-player/crates/core/target/frb_dump"
+  }
+}

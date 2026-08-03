@@ -1,0 +1,1044 @@
+{
+  "funcs_all": [],
+  "extra_types_all": [],
+  "struct_pool": {
+    "crate::models/Chapter": {
+      "name": "crate::models/Chapter",
+      "wrapper_name": null,
+      "fields": [
+        {
+          "ty": {
+            "type": "Delegate",
+            "safe_ident": "String",
+            "data": "String"
+          },
+          "name": {
+            "rust_style": "chapter_id",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Delegate",
+            "safe_ident": "String",
+            "data": "String"
+          },
+          "name": {
+            "rust_style": "book_id",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Delegate",
+            "safe_ident": "String",
+            "data": "String"
+          },
+          "name": {
+            "rust_style": "title",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "i_64",
+            "data": "I64"
+          },
+          "name": {
+            "rust_style": "start_ms",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "i_64",
+            "data": "I64"
+          },
+          "name": {
+            "rust_style": "end_ms",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "usize",
+            "data": "Usize"
+          },
+          "name": {
+            "rust_style": "chapter_index",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        }
+      ],
+      "is_fields_named": true,
+      "dart_metadata_raw": [],
+      "ignore": false,
+      "needs_json_serializable": false,
+      "generate_hash": true,
+      "generate_eq": true,
+      "ui_state": false,
+      "comments": [
+        "/// The stable chapter DTO shared across flutter_rust_bridge."
+      ]
+    },
+    "crate::models/BookSummary": {
+      "name": "crate::models/BookSummary",
+      "wrapper_name": null,
+      "fields": [
+        {
+          "ty": {
+            "type": "Delegate",
+            "safe_ident": "String",
+            "data": "String"
+          },
+          "name": {
+            "rust_style": "book_id",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Delegate",
+            "safe_ident": "String",
+            "data": "String"
+          },
+          "name": {
+            "rust_style": "file_path",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Delegate",
+            "safe_ident": "String",
+            "data": "String"
+          },
+          "name": {
+            "rust_style": "fingerprint",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Delegate",
+            "safe_ident": "String",
+            "data": "String"
+          },
+          "name": {
+            "rust_style": "title",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Optional",
+            "safe_ident": "opt_String",
+            "data": {
+              "inner": {
+                "type": "Delegate",
+                "safe_ident": "String",
+                "data": "String"
+              }
+            }
+          },
+          "name": {
+            "rust_style": "author",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Optional",
+            "safe_ident": "opt_String",
+            "data": {
+              "inner": {
+                "type": "Delegate",
+                "safe_ident": "String",
+                "data": "String"
+              }
+            }
+          },
+          "name": {
+            "rust_style": "narrator",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Optional",
+            "safe_ident": "opt_String",
+            "data": {
+              "inner": {
+                "type": "Delegate",
+                "safe_ident": "String",
+                "data": "String"
+              }
+            }
+          },
+          "name": {
+            "rust_style": "series",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "i_64",
+            "data": "I64"
+          },
+          "name": {
+            "rust_style": "duration_ms",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Delegate",
+            "safe_ident": "String",
+            "data": "String"
+          },
+          "name": {
+            "rust_style": "format",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Optional",
+            "safe_ident": "opt_String",
+            "data": {
+              "inner": {
+                "type": "Delegate",
+                "safe_ident": "String",
+                "data": "String"
+              }
+            }
+          },
+          "name": {
+            "rust_style": "cover_art_path",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "i_64",
+            "data": "I64"
+          },
+          "name": {
+            "rust_style": "file_size",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "i_64",
+            "data": "I64"
+          },
+          "name": {
+            "rust_style": "modified_at",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "i_64",
+            "data": "I64"
+          },
+          "name": {
+            "rust_style": "added_at",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Optional",
+            "safe_ident": "opt_box_autoadd_i_64",
+            "data": {
+              "inner": {
+                "type": "Boxed",
+                "safe_ident": "box_autoadd_i_64",
+                "data": {
+                  "exist_in_real_api": false,
+                  "inner": {
+                    "type": "Primitive",
+                    "safe_ident": "i_64",
+                    "data": "I64"
+                  }
+                }
+              }
+            }
+          },
+          "name": {
+            "rust_style": "last_played_at",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        }
+      ],
+      "is_fields_named": true,
+      "dart_metadata_raw": [],
+      "ignore": false,
+      "needs_json_serializable": false,
+      "generate_hash": true,
+      "generate_eq": true,
+      "ui_state": false,
+      "comments": [
+        "/// The stable book DTO shared with Flutter and future scanner modules."
+      ]
+    },
+    "crate::models/PlaybackState": {
+      "name": "crate::models/PlaybackState",
+      "wrapper_name": null,
+      "fields": [
+        {
+          "ty": {
+            "type": "Delegate",
+            "safe_ident": "String",
+            "data": "String"
+          },
+          "name": {
+            "rust_style": "book_id",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "i_64",
+            "data": "I64"
+          },
+          "name": {
+            "rust_style": "position_ms",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "i_64",
+            "data": "I64"
+          },
+          "name": {
+            "rust_style": "duration_ms",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "i_64",
+            "data": "I64"
+          },
+          "name": {
+            "rust_style": "updated_at",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        }
+      ],
+      "is_fields_named": true,
+      "dart_metadata_raw": [],
+      "ignore": false,
+      "needs_json_serializable": false,
+      "generate_hash": true,
+      "generate_eq": true,
+      "ui_state": false,
+      "comments": [
+        "/// The raw playback position persisted for one audiobook."
+      ]
+    },
+    "crate::models/LibraryFolder": {
+      "name": "crate::models/LibraryFolder",
+      "wrapper_name": null,
+      "fields": [
+        {
+          "ty": {
+            "type": "Delegate",
+            "safe_ident": "String",
+            "data": "String"
+          },
+          "name": {
+            "rust_style": "path",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "i_64",
+            "data": "I64"
+          },
+          "name": {
+            "rust_style": "last_scan_at",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        }
+      ],
+      "is_fields_named": true,
+      "dart_metadata_raw": [],
+      "ignore": false,
+      "needs_json_serializable": false,
+      "generate_hash": true,
+      "generate_eq": true,
+      "ui_state": false,
+      "comments": [
+        "/// The stable library-folder DTO shared with Flutter."
+      ]
+    },
+    "crate::models/PlaybackResume": {
+      "name": "crate::models/PlaybackResume",
+      "wrapper_name": null,
+      "fields": [
+        {
+          "ty": {
+            "type": "Delegate",
+            "safe_ident": "String",
+            "data": "String"
+          },
+          "name": {
+            "rust_style": "book_id",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "i_64",
+            "data": "I64"
+          },
+          "name": {
+            "rust_style": "saved_position_ms",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "i_64",
+            "data": "I64"
+          },
+          "name": {
+            "rust_style": "resume_position_ms",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "i_64",
+            "data": "I64"
+          },
+          "name": {
+            "rust_style": "duration_ms",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "f_64",
+            "data": "F64"
+          },
+          "name": {
+            "rust_style": "progress",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "i_64",
+            "data": "I64"
+          },
+          "name": {
+            "rust_style": "updated_at",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        }
+      ],
+      "is_fields_named": true,
+      "dart_metadata_raw": [],
+      "ignore": false,
+      "needs_json_serializable": false,
+      "generate_hash": true,
+      "generate_eq": true,
+      "ui_state": false,
+      "comments": [
+        "/// A saved position prepared for resuming with smart rewind applied."
+      ]
+    },
+    "crate::models/Bookmark": {
+      "name": "crate::models/Bookmark",
+      "wrapper_name": null,
+      "fields": [
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "i_64",
+            "data": "I64"
+          },
+          "name": {
+            "rust_style": "id",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Delegate",
+            "safe_ident": "String",
+            "data": "String"
+          },
+          "name": {
+            "rust_style": "book_id",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "i_64",
+            "data": "I64"
+          },
+          "name": {
+            "rust_style": "position_ms",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Optional",
+            "safe_ident": "opt_String",
+            "data": {
+              "inner": {
+                "type": "Delegate",
+                "safe_ident": "String",
+                "data": "String"
+              }
+            }
+          },
+          "name": {
+            "rust_style": "note",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "i_64",
+            "data": "I64"
+          },
+          "name": {
+            "rust_style": "created_at",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "i_64",
+            "data": "I64"
+          },
+          "name": {
+            "rust_style": "updated_at",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        }
+      ],
+      "is_fields_named": true,
+      "dart_metadata_raw": [],
+      "ignore": false,
+      "needs_json_serializable": false,
+      "generate_hash": true,
+      "generate_eq": true,
+      "ui_state": false,
+      "comments": [
+        "/// A timestamped bookmark with an optional note, tied to one audiobook."
+      ]
+    },
+    "crate::models/ScanSummary": {
+      "name": "crate::models/ScanSummary",
+      "wrapper_name": null,
+      "fields": [
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "usize",
+            "data": "Usize"
+          },
+          "name": {
+            "rust_style": "added_count",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "usize",
+            "data": "Usize"
+          },
+          "name": {
+            "rust_style": "removed_count",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "usize",
+            "data": "Usize"
+          },
+          "name": {
+            "rust_style": "duplicate_count",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        },
+        {
+          "ty": {
+            "type": "Primitive",
+            "safe_ident": "usize",
+            "data": "Usize"
+          },
+          "name": {
+            "rust_style": "failure_count",
+            "dart_style": null
+          },
+          "is_final": true,
+          "is_rust_public": true,
+          "comments": [],
+          "default": null,
+          "settings": {
+            "is_in_mirrored_enum": false,
+            "skip_auto_accessors": false
+          }
+        }
+      ],
+      "is_fields_named": true,
+      "dart_metadata_raw": [],
+      "ignore": false,
+      "needs_json_serializable": false,
+      "generate_hash": true,
+      "generate_eq": true,
+      "ui_state": false,
+      "comments": [
+        "/// Summary of a folder scan operation."
+      ]
+    }
+  },
+  "enum_pool": {
+    "crate/CoreError": {
+      "name": "crate/CoreError",
+      "wrapper_name": null,
+      "comments": [
+        "/// Errors exposed by the Rust core to Flutter."
+      ],
+      "variants": [
+        {
+          "name": {
+            "rust_style": "Database",
+            "dart_style": null
+          },
+          "wrapper_name": {
+            "rust_style": "CoreError_Database",
+            "dart_style": null
+          },
+          "comments": [],
+          "kind": {
+            "Struct": {
+              "name": "crate::CoreError/Database",
+              "wrapper_name": null,
+              "fields": [
+                {
+                  "ty": {
+                    "type": "Delegate",
+                    "safe_ident": "String",
+                    "data": "String"
+                  },
+                  "name": {
+                    "rust_style": "field0",
+                    "dart_style": null
+                  },
+                  "is_final": true,
+                  "is_rust_public": false,
+                  "comments": [],
+                  "default": null,
+                  "settings": {
+                    "is_in_mirrored_enum": false,
+                    "skip_auto_accessors": false
+                  }
+                }
+              ],
+              "is_fields_named": false,
+              "dart_metadata_raw": [],
+              "ignore": false,
+              "needs_json_serializable": false,
+              "generate_hash": true,
+              "generate_eq": true,
+              "ui_state": false,
+              "comments": []
+            }
+          }
+        },
+        {
+          "name": {
+            "rust_style": "DatabaseLockPoisoned",
+            "dart_style": null
+          },
+          "wrapper_name": {
+            "rust_style": "CoreError_DatabaseLockPoisoned",
+            "dart_style": null
+          },
+          "comments": [],
+          "kind": "Value"
+        }
+      ],
+      "mode": "Complex",
+      "ignore": false,
+      "needs_json_serializable": false
+    }
+  },
+  "dart_code_of_type": {},
+  "existing_handler": null,
+  "skips": [],
+  "trait_impls": [],
+  "extra_rust_output_code": "",
+  "extra_dart_output_code": {
+    "header": {
+      "file_top": "",
+      "import": "",
+      "part": ""
+    },
+    "body": ""
+  }
+}
