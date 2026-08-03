@@ -102,7 +102,7 @@ final class StorageChannel: NSObject, UIDocumentPickerDelegate {
         var isStale = false
         guard let url = try? URL(
             resolvingBookmarkData: bookmark,
-            options: .withSecurityScope,
+            options: [],
             relativeTo: nil,
             bookmarkDataIsStale: &isStale
         ) else {
@@ -114,7 +114,7 @@ final class StorageChannel: NSObject, UIDocumentPickerDelegate {
 
     private func persistBookmark(for url: URL) {
         guard let data = try? url.bookmarkData(
-            options: .withSecurityScope,
+            options: [],
             includingResourceValuesForKeys: nil,
             relativeTo: nil
         ) else {
