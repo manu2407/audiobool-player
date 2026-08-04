@@ -71,6 +71,37 @@ void main() {
       repository.dispose();
     });
 
+    testWidgets('refreshes when the watched folder changes', (tester) async {
+      final repository = MockLibraryRepository(initialBooks: []);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LibraryPage(
+            repository: repository,
+            onBookSelected: (_) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('No Audiobooks Found'), findsOneWidget);
+
+      repository.simulateLibraryChange([
+        BookSummary(
+          bookId: 'uploaded',
+          filePath: '/path/uploaded.m4b',
+          fingerprint: 'uploaded-fingerprint',
+          title: 'Automatically Detected',
+          durationMs: 3600000,
+          format: 'm4b',
+          addedAt: DateTime.now(),
+        ),
+      ]);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Automatically Detected'), findsOneWidget);
+      expect(find.text('No Audiobooks Found'), findsNothing);
+      repository.dispose();
+    });
+
     testWidgets('filters book list when query is entered into search bar',
         (tester) async {
       final sampleBooks = [

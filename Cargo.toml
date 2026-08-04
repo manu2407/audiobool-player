@@ -11,7 +11,7 @@ resolver = "2"
 [workspace.package]
 edition = "2021"
 license = "UNLICENSED"
-version = "0.1.0"
+version = "0.1.1"
 
 [workspace.dependencies]
 audiobool-db = { path = "crates/db" }
@@ -21,6 +21,7 @@ audiobool-metadata = { path = "crates/metadata" }
 blake3 = "1.8"
 flutter_rust_bridge = "2.12.0"
 lofty = "0.24"
+notify = "8.2.0"
 rusqlite = { version = "0.40.1", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
 symphonia = { version = "0.6", default-features = false, features = ["mp3", "isomp4", "ogg"] }

@@ -16,6 +16,9 @@ class FakePlaybackBackend implements PlaybackBackend {
   @override
   Stream<PlaybackState> get states => _states.stream;
 
+  String? loadedPath;
+  Duration? seekPosition;
+
   @override
   Future<void> loadFile({
     required String path,
@@ -24,7 +27,9 @@ class FakePlaybackBackend implements PlaybackBackend {
     String? coverArtPath,
     String? bookId,
     List<Map<String, int>> chapters = const [],
-  }) async {}
+  }) async {
+    loadedPath = path;
+  }
 
   @override
   Future<void> play() async {}
@@ -33,7 +38,9 @@ class FakePlaybackBackend implements PlaybackBackend {
   Future<void> pause() async {}
 
   @override
-  Future<void> seek(Duration position) async {}
+  Future<void> seek(Duration position) async {
+    seekPosition = position;
+  }
 
   @override
   Future<void> setSpeed(double speed) async {}
@@ -43,6 +50,65 @@ class FakePlaybackBackend implements PlaybackBackend {
 }
 
 void main() {
+  testWidgets('AppShell restores the most recently played book, not the newest',
+      (tester) async {
+    final now = DateTime.now();
+    final newestBook = BookSummary(
+      bookId: 'newest',
+      filePath: '/test/newest.m4b',
+      fingerprint: 'newest-fp',
+      title: 'Newest Addition',
+      durationMs: 3600000,
+      format: 'm4b',
+      addedAt: now,
+    );
+    final lastPlayedBook = BookSummary(
+      bookId: 'last-played',
+      filePath: '/test/last-played.m4b',
+      fingerprint: 'last-played-fp',
+      title: 'Continue This Book',
+      author: 'Last Listener',
+      durationMs: 3600000,
+      format: 'm4b',
+      addedAt: now.subtract(const Duration(days: 30)),
+      lastPlayedAt: now.subtract(const Duration(minutes: 2)),
+    );
+    final olderPlayedBook = BookSummary(
+      bookId: 'older-played',
+      filePath: '/test/older-played.m4b',
+      fingerprint: 'older-played-fp',
+      title: 'Previously Played',
+      durationMs: 3600000,
+      format: 'm4b',
+      addedAt: now.subtract(const Duration(days: 1)),
+      lastPlayedAt: now.subtract(const Duration(days: 1)),
+    );
+    final repository = MockLibraryRepository(
+      initialBooks: [newestBook, olderPlayedBook, lastPlayedBook],
+    );
+    await repository.savePlaybackState(
+      bookId: lastPlayedBook.bookId,
+      position: const Duration(minutes: 10),
+      duration: const Duration(hours: 1),
+    );
+    final fakeBackend = FakePlaybackBackend();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AppShell(
+          repository: repository,
+          playbackBackend: fakeBackend,
+          initialIndex: 2,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(fakeBackend.loadedPath, lastPlayedBook.filePath);
+    expect(fakeBackend.seekPosition, const Duration(minutes: 9, seconds: 45));
+    expect(find.text('Continue This Book'), findsOneWidget);
+  });
+
   testWidgets(
       'AppShell loads book into player and switches tab when book is selected',
       (tester) async {

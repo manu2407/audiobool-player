@@ -122,3 +122,19 @@ Future<ScanSummary> scanFolder(
         required String cacheDir}) =>
     RustLib.instance.api.crateApiScanFolder(
         store: store, folderPath: folderPath, cacheDir: cacheDir);
+
+/// Starts recursive event-driven observation of the selected library folder.
+///
+/// The returned Dart stream emits after startup reconciliation and after each
+/// debounced filesystem mutation batch. Starting again replaces the previous
+/// watcher; dropping the store also stops it.
+Stream<LibraryWatchEvent> watchLibrary(
+        {required LibraryStore store,
+        required String folderPath,
+        required String cacheDir}) =>
+    RustLib.instance.api.crateApiWatchLibrary(
+        store: store, folderPath: folderPath, cacheDir: cacheDir);
+
+/// Stops automatic library observation, if active.
+void stopLibraryWatch({required LibraryStore store}) =>
+    RustLib.instance.api.crateApiStopLibraryWatch(store: store);

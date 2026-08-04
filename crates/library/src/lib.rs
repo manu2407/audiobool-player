@@ -8,6 +8,8 @@
 
 pub mod model;
 pub mod scanner;
+pub mod watcher;
 
 pub use model::{DiscoveredBook, DuplicateFile, PriorFile, ScanFailure, ScanProgress, ScanResult};
 pub use scanner::{scan_folder, ScanError};
+pub use watcher::{watch_folder, FolderWatcher, WatchError, WatchUpdate, DEFAULT_DEBOUNCE};

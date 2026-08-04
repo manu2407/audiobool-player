@@ -1,7 +1,8 @@
 use super::{
-    BookSummary, Bookmark, Chapter, CoreError, LibraryFolder, LibraryStore, PlaybackResume,
-    PlaybackState, ScanSummary,
+    BookSummary, Bookmark, Chapter, CoreError, LibraryFolder, LibraryStore, LibraryWatchEvent,
+    PlaybackResume, PlaybackState, ScanSummary,
 };
+use crate::frb_generated::StreamSink;
 use flutter_rust_bridge::frb;
 
 /// Opens the persistent SQLite store used by the Android app.
@@ -151,4 +152,24 @@ pub async fn scan_folder(
     cache_dir: String,
 ) -> Result<ScanSummary, CoreError> {
     store.scan_folder(folder_path, cache_dir)
+}
+
+/// Starts recursive event-driven observation of the selected library folder.
+///
+/// The returned Dart stream emits after startup reconciliation and after each
+/// debounced filesystem mutation batch. Starting again replaces the previous
+/// watcher; dropping the store also stops it.
+pub fn watch_library(
+    store: &LibraryStore,
+    folder_path: String,
+    cache_dir: String,
+    sink: StreamSink<LibraryWatchEvent>,
+) -> Result<(), CoreError> {
+    store.start_library_watch(folder_path, cache_dir, sink)
+}
+
+/// Stops automatic library observation, if active.
+#[frb(sync)]
+pub fn stop_library_watch(store: &LibraryStore) -> Result<(), CoreError> {
+    store.stop_library_watch()
 }

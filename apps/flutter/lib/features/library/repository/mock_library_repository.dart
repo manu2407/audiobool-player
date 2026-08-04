@@ -297,6 +297,21 @@ class MockLibraryRepository implements LibraryRepository, PlaybackStore {
     _settings[key] = value;
   }
 
+  /// Simulates an event-driven library reconciliation in widget tests.
+  void simulateLibraryChange(List<BookSummary> books) {
+    _books
+      ..clear()
+      ..addAll(books);
+    _scanStatusController.add(
+      ScanStatus(
+        isScanning: false,
+        progress: 1,
+        scannedCount: books.length,
+        totalCount: books.length,
+      ),
+    );
+  }
+
   void dispose() {
     _scanStatusController.close();
   }

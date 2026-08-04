@@ -105,8 +105,15 @@ class _AppShellState extends State<AppShell> {
   /// Automatically restores the last listened audiobook and position from SQLite on startup.
   Future<void> _restoreLastPlayedState() async {
     final books = await _repository.fetchBooks(sort: SortOption.recentlyAdded);
-    if (books.isEmpty) return;
-    final lastBook = books.first;
+    final lastBook =
+        books.where((book) => book.lastPlayedAt != null).fold<BookSummary?>(
+              null,
+              (latest, book) => latest == null ||
+                      book.lastPlayedAt!.isAfter(latest.lastPlayedAt!)
+                  ? book
+                  : latest,
+            );
+    if (lastBook == null || !mounted) return;
 
     await _loadBook(lastBook);
     if (mounted) {

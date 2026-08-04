@@ -70,7 +70,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => 1232134827;
+  int get rustContentHash => 955802005;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -144,11 +144,18 @@ abstract class RustLibApi extends BaseApi {
 
   String? crateApiSetting({required LibraryStore store, required String key});
 
+  void crateApiStopLibraryWatch({required LibraryStore store});
+
   void crateApiUpdateBookmarkNote(
       {required LibraryStore store, required PlatformInt64 id, String? note});
 
   void crateApiUpsertBook(
       {required LibraryStore store, required BookSummary book});
+
+  Stream<LibraryWatchEvent> crateApiWatchLibrary(
+      {required LibraryStore store,
+      required String folderPath,
+      required String cacheDir});
 
   RustArcIncrementStrongCountFnType
       get rust_arc_increment_strong_count_LibraryStore;
@@ -648,6 +655,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  void crateApiStopLibraryWatch({required LibraryStore store}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibraryStore(
+            store, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 19)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_core_error,
+      ),
+      constMeta: kCrateApiStopLibraryWatchConstMeta,
+      argValues: [store],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiStopLibraryWatchConstMeta => const TaskConstMeta(
+        debugName: "stop_library_watch",
+        argNames: ["store"],
+      );
+
+  @override
   void crateApiUpdateBookmarkNote(
       {required LibraryStore store, required PlatformInt64 id, String? note}) {
     return handler.executeSync(SyncTask(
@@ -657,7 +688,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             store, serializer);
         sse_encode_i_64(id, serializer);
         sse_encode_opt_String(note, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 19)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -683,7 +714,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibraryStore(
             store, serializer);
         sse_encode_box_autoadd_book_summary(book, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -700,6 +731,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         argNames: ["store", "book"],
       );
 
+  @override
+  Stream<LibraryWatchEvent> crateApiWatchLibrary(
+      {required LibraryStore store,
+      required String folderPath,
+      required String cacheDir}) {
+    final sink = RustStreamSink<LibraryWatchEvent>();
+    unawaited(handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibraryStore(
+            store, serializer);
+        sse_encode_String(folderPath, serializer);
+        sse_encode_String(cacheDir, serializer);
+        sse_encode_StreamSink_library_watch_event_Sse(sink, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 22, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_core_error,
+      ),
+      constMeta: kCrateApiWatchLibraryConstMeta,
+      argValues: [store, folderPath, cacheDir, sink],
+      apiImpl: this,
+    )));
+    return sink.stream;
+  }
+
+  TaskConstMeta get kCrateApiWatchLibraryConstMeta => const TaskConstMeta(
+        debugName: "watch_library",
+        argNames: ["store", "folderPath", "cacheDir", "sink"],
+      );
+
   RustArcIncrementStrongCountFnType
       get rust_arc_increment_strong_count_LibraryStore => wire
           .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibraryStore;
@@ -707,6 +771,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RustArcDecrementStrongCountFnType
       get rust_arc_decrement_strong_count_LibraryStore => wire
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibraryStore;
+
+  @protected
+  AnyhowException dco_decode_AnyhowException(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return AnyhowException(raw as String);
+  }
 
   @protected
   LibraryStore
@@ -730,6 +800,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return LibraryStoreImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  RustStreamSink<LibraryWatchEvent>
+      dco_decode_StreamSink_library_watch_event_Sse(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
   }
 
   @protected
@@ -834,6 +911,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         );
       case 1:
         return CoreError_DatabaseLockPoisoned();
+      case 2:
+        return CoreError_ScanLockPoisoned();
+      case 3:
+        return CoreError_WatcherLockPoisoned();
+      case 4:
+        return CoreError_Watcher(
+          dco_decode_String(raw[1]),
+        );
       default:
         throw Exception("unreachable");
     }
@@ -861,6 +946,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       path: dco_decode_String(arr[0]),
       lastScanAt: dco_decode_i_64(arr[1]),
     );
+  }
+
+  @protected
+  LibraryWatchEvent dco_decode_library_watch_event(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return LibraryWatchEvent(
+      changedPaths: dco_decode_list_String(arr[0]),
+      addedCount: dco_decode_usize(arr[1]),
+      removedCount: dco_decode_usize(arr[2]),
+      duplicateCount: dco_decode_usize(arr[3]),
+      failureCount: dco_decode_usize(arr[4]),
+      error: dco_decode_opt_String(arr[5]),
+    );
+  }
+
+  @protected
+  List<String> dco_decode_list_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_String).toList();
   }
 
   @protected
@@ -980,6 +1087,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_String(deserializer);
+    return AnyhowException(inner);
+  }
+
+  @protected
   LibraryStore
       sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibraryStore(
           SseDeserializer deserializer) {
@@ -1004,6 +1118,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return LibraryStoreImpl.frbInternalSseDecode(
         sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
+  }
+
+  @protected
+  RustStreamSink<LibraryWatchEvent>
+      sse_decode_StreamSink_library_watch_event_Sse(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
   }
 
   @protected
@@ -1128,6 +1250,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return CoreError_Database(var_field0);
       case 1:
         return CoreError_DatabaseLockPoisoned();
+      case 2:
+        return CoreError_ScanLockPoisoned();
+      case 3:
+        return CoreError_WatcherLockPoisoned();
+      case 4:
+        var var_field0 = sse_decode_String(deserializer);
+        return CoreError_Watcher(var_field0);
       default:
         throw UnimplementedError('');
     }
@@ -1151,6 +1280,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_path = sse_decode_String(deserializer);
     var var_lastScanAt = sse_decode_i_64(deserializer);
     return LibraryFolder(path: var_path, lastScanAt: var_lastScanAt);
+  }
+
+  @protected
+  LibraryWatchEvent sse_decode_library_watch_event(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_changedPaths = sse_decode_list_String(deserializer);
+    var var_addedCount = sse_decode_usize(deserializer);
+    var var_removedCount = sse_decode_usize(deserializer);
+    var var_duplicateCount = sse_decode_usize(deserializer);
+    var var_failureCount = sse_decode_usize(deserializer);
+    var var_error = sse_decode_opt_String(deserializer);
+    return LibraryWatchEvent(
+        changedPaths: var_changedPaths,
+        addedCount: var_addedCount,
+        removedCount: var_removedCount,
+        duplicateCount: var_duplicateCount,
+        failureCount: var_failureCount,
+        error: var_error);
+  }
+
+  @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <String>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_String(deserializer));
+    }
+    return ans_;
   }
 
   @protected
@@ -1330,6 +1490,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_AnyhowException(
+      AnyhowException self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.message, serializer);
+  }
+
+  @protected
   void
       sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibraryStore(
           LibraryStore self, SseSerializer serializer) {
@@ -1356,6 +1523,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(
         (self as LibraryStoreImpl).frbInternalSseEncode(move: null),
+        serializer);
+  }
+
+  @protected
+  void sse_encode_StreamSink_library_watch_event_Sse(
+      RustStreamSink<LibraryWatchEvent> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+        self.setupAndSerialize(
+            codec: SseCodec(
+          decodeSuccessData: sse_decode_library_watch_event,
+          decodeErrorData: sse_decode_AnyhowException,
+        )),
         serializer);
   }
 
@@ -1450,6 +1630,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(field0, serializer);
       case CoreError_DatabaseLockPoisoned():
         sse_encode_i_32(1, serializer);
+      case CoreError_ScanLockPoisoned():
+        sse_encode_i_32(2, serializer);
+      case CoreError_WatcherLockPoisoned():
+        sse_encode_i_32(3, serializer);
+      case CoreError_Watcher(field0: final field0):
+        sse_encode_i_32(4, serializer);
+        sse_encode_String(field0, serializer);
     }
   }
 
@@ -1470,6 +1657,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.path, serializer);
     sse_encode_i_64(self.lastScanAt, serializer);
+  }
+
+  @protected
+  void sse_encode_library_watch_event(
+      LibraryWatchEvent self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_String(self.changedPaths, serializer);
+    sse_encode_usize(self.addedCount, serializer);
+    sse_encode_usize(self.removedCount, serializer);
+    sse_encode_usize(self.duplicateCount, serializer);
+    sse_encode_usize(self.failureCount, serializer);
+    sse_encode_opt_String(self.error, serializer);
+  }
+
+  @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_String(item, serializer);
+    }
   }
 
   @protected

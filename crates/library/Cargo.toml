@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 audiobool-fingerprinting.workspace = true
 audiobool-metadata.workspace = true
+notify.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 walkdir.workspace = true

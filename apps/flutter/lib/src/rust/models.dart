@@ -180,6 +180,49 @@ class LibraryFolder {
           lastScanAt == other.lastScanAt;
 }
 
+/// One automatic library reconciliation emitted to Flutter.
+class LibraryWatchEvent {
+  /// Paths coalesced from the native event burst; empty for startup repair.
+  final List<String> changedPaths;
+  final BigInt addedCount;
+  final BigInt removedCount;
+  final BigInt duplicateCount;
+  final BigInt failureCount;
+
+  /// Watcher or scan error; counts are zero when present.
+  final String? error;
+
+  const LibraryWatchEvent({
+    required this.changedPaths,
+    required this.addedCount,
+    required this.removedCount,
+    required this.duplicateCount,
+    required this.failureCount,
+    this.error,
+  });
+
+  @override
+  int get hashCode =>
+      changedPaths.hashCode ^
+      addedCount.hashCode ^
+      removedCount.hashCode ^
+      duplicateCount.hashCode ^
+      failureCount.hashCode ^
+      error.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LibraryWatchEvent &&
+          runtimeType == other.runtimeType &&
+          changedPaths == other.changedPaths &&
+          addedCount == other.addedCount &&
+          removedCount == other.removedCount &&
+          duplicateCount == other.duplicateCount &&
+          failureCount == other.failureCount &&
+          error == other.error;
+}
+
 /// A saved position prepared for resuming with smart rewind applied.
 class PlaybackResume {
   final String bookId;

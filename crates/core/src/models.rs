@@ -115,6 +115,46 @@ pub struct ScanSummary {
     pub failure_count: usize,
 }
 
+/// One automatic library reconciliation emitted to Flutter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryWatchEvent {
+    /// Paths coalesced from the native event burst; empty for startup repair.
+    pub changed_paths: Vec<String>,
+    pub added_count: usize,
+    pub removed_count: usize,
+    pub duplicate_count: usize,
+    pub failure_count: usize,
+    /// Watcher or scan error; counts are zero when present.
+    pub error: Option<String>,
+}
+
+impl LibraryWatchEvent {
+    pub fn scanned(paths: Vec<std::path::PathBuf>, summary: ScanSummary) -> Self {
+        Self {
+            changed_paths: paths
+                .into_iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect(),
+            added_count: summary.added_count,
+            removed_count: summary.removed_count,
+            duplicate_count: summary.duplicate_count,
+            failure_count: summary.failure_count,
+            error: None,
+        }
+    }
+
+    pub fn failed(error: impl ToString) -> Self {
+        Self {
+            changed_paths: Vec::new(),
+            added_count: 0,
+            removed_count: 0,
+            duplicate_count: 0,
+            failure_count: 0,
+            error: Some(error.to_string()),
+        }
+    }
+}
+
 /// The stable chapter DTO shared across flutter_rust_bridge.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Chapter {

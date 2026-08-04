@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1232134827;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 955802005;
 
 // Section: executor
 
@@ -888,6 +888,52 @@ fn wire__crate__api__setting_impl(
         },
     )
 }
+fn wire__crate__api__stop_library_watch_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "stop_library_watch",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_store = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<LibraryStore>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, crate::CoreError>((move || {
+                let mut api_store_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_store, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_store_guard = Some(api_store.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_store_guard = api_store_guard.unwrap();
+                let output_ok = crate::api::stop_library_watch(&*api_store_guard)?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__update_bookmark_note_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -984,6 +1030,66 @@ fn wire__crate__api__upsert_book_impl(
         },
     )
 }
+fn wire__crate__api__watch_library_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "watch_library",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_store = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<LibraryStore>,
+            >>::sse_decode(&mut deserializer);
+            let api_folder_path = <String>::sse_decode(&mut deserializer);
+            let api_cache_dir = <String>::sse_decode(&mut deserializer);
+            let api_sink = <StreamSink<
+                crate::models::LibraryWatchEvent,
+                flutter_rust_bridge::for_generated::SseCodec,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::CoreError>((move || {
+                    let mut api_store_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_store, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_store_guard = Some(api_store.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_store_guard = api_store_guard.unwrap();
+                    let output_ok = crate::api::watch_library(
+                        &*api_store_guard,
+                        api_folder_path,
+                        api_cache_dir,
+                        api_sink,
+                    )?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 
 // Section: related_funcs
 
@@ -992,6 +1098,14 @@ flutter_rust_bridge::frb_generated_moi_arc_impl_value!(
 );
 
 // Section: dart2rust
+
+impl SseDecode for flutter_rust_bridge::for_generated::anyhow::Error {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return flutter_rust_bridge::for_generated::anyhow::anyhow!("{}", inner);
+    }
+}
 
 impl SseDecode for LibraryStore {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -1010,6 +1124,16 @@ impl SseDecode
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut inner = <usize>::sse_decode(deserializer);
         return decode_rust_opaque_moi(inner);
+    }
+}
+
+impl SseDecode
+    for StreamSink<crate::models::LibraryWatchEvent, flutter_rust_bridge::for_generated::SseCodec>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return StreamSink::deserialize(inner);
     }
 }
 
@@ -1109,6 +1233,16 @@ impl SseDecode for crate::CoreError {
             1 => {
                 return crate::CoreError::DatabaseLockPoisoned;
             }
+            2 => {
+                return crate::CoreError::ScanLockPoisoned;
+            }
+            3 => {
+                return crate::CoreError::WatcherLockPoisoned;
+            }
+            4 => {
+                let mut var_field0 = <String>::sse_decode(deserializer);
+                return crate::CoreError::Watcher(var_field0);
+            }
             _ => {
                 unimplemented!("");
             }
@@ -1139,6 +1273,38 @@ impl SseDecode for crate::models::LibraryFolder {
             path: var_path,
             last_scan_at: var_lastScanAt,
         };
+    }
+}
+
+impl SseDecode for crate::models::LibraryWatchEvent {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_changedPaths = <Vec<String>>::sse_decode(deserializer);
+        let mut var_addedCount = <usize>::sse_decode(deserializer);
+        let mut var_removedCount = <usize>::sse_decode(deserializer);
+        let mut var_duplicateCount = <usize>::sse_decode(deserializer);
+        let mut var_failureCount = <usize>::sse_decode(deserializer);
+        let mut var_error = <Option<String>>::sse_decode(deserializer);
+        return crate::models::LibraryWatchEvent {
+            changed_paths: var_changedPaths,
+            added_count: var_addedCount,
+            removed_count: var_removedCount,
+            duplicate_count: var_duplicateCount,
+            failure_count: var_failureCount,
+            error: var_error,
+        };
+    }
+}
+
+impl SseDecode for Vec<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<String>::sse_decode(deserializer));
+        }
+        return ans_;
     }
 }
 
@@ -1340,6 +1506,7 @@ fn pde_ffi_dispatcher_primary_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
         15 => wire__crate__api__scan_folder_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__watch_library_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1369,8 +1536,9 @@ fn pde_ffi_dispatcher_sync_impl(
         16 => wire__crate__api__set_library_folder_impl(ptr, rust_vec_len, data_len),
         17 => wire__crate__api__set_setting_impl(ptr, rust_vec_len, data_len),
         18 => wire__crate__api__setting_impl(ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__update_bookmark_note_impl(ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__upsert_book_impl(ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__stop_library_watch_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__update_bookmark_note_impl(ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__upsert_book_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1468,6 +1636,11 @@ impl flutter_rust_bridge::IntoDart for crate::CoreError {
                 [0.into_dart(), field0.into_into_dart().into_dart()].into_dart()
             }
             crate::CoreError::DatabaseLockPoisoned => [1.into_dart()].into_dart(),
+            crate::CoreError::ScanLockPoisoned => [2.into_dart()].into_dart(),
+            crate::CoreError::WatcherLockPoisoned => [3.into_dart()].into_dart(),
+            crate::CoreError::Watcher(field0) => {
+                [4.into_dart(), field0.into_into_dart().into_dart()].into_dart()
+            }
             _ => {
                 unimplemented!("");
             }
@@ -1495,6 +1668,31 @@ impl flutter_rust_bridge::IntoIntoDart<crate::models::LibraryFolder>
     for crate::models::LibraryFolder
 {
     fn into_into_dart(self) -> crate::models::LibraryFolder {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::models::LibraryWatchEvent {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.changed_paths.into_into_dart().into_dart(),
+            self.added_count.into_into_dart().into_dart(),
+            self.removed_count.into_into_dart().into_dart(),
+            self.duplicate_count.into_into_dart().into_dart(),
+            self.failure_count.into_into_dart().into_dart(),
+            self.error.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::models::LibraryWatchEvent
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::models::LibraryWatchEvent>
+    for crate::models::LibraryWatchEvent
+{
+    fn into_into_dart(self) -> crate::models::LibraryWatchEvent {
         self
     }
 }
@@ -1559,6 +1757,13 @@ impl flutter_rust_bridge::IntoIntoDart<crate::models::ScanSummary> for crate::mo
     }
 }
 
+impl SseEncode for flutter_rust_bridge::for_generated::anyhow::Error {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(format!("{:?}", self), serializer);
+    }
+}
+
 impl SseEncode for LibraryStore {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1574,6 +1779,15 @@ impl SseEncode
         let (ptr, size) = self.sse_encode_raw();
         <usize>::sse_encode(ptr, serializer);
         <i32>::sse_encode(size, serializer);
+    }
+}
+
+impl SseEncode
+    for StreamSink<crate::models::LibraryWatchEvent, flutter_rust_bridge::for_generated::SseCodec>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        unimplemented!("")
     }
 }
 
@@ -1639,6 +1853,16 @@ impl SseEncode for crate::CoreError {
             crate::CoreError::DatabaseLockPoisoned => {
                 <i32>::sse_encode(1, serializer);
             }
+            crate::CoreError::ScanLockPoisoned => {
+                <i32>::sse_encode(2, serializer);
+            }
+            crate::CoreError::WatcherLockPoisoned => {
+                <i32>::sse_encode(3, serializer);
+            }
+            crate::CoreError::Watcher(field0) => {
+                <i32>::sse_encode(4, serializer);
+                <String>::sse_encode(field0, serializer);
+            }
             _ => {
                 unimplemented!("");
             }
@@ -1665,6 +1889,28 @@ impl SseEncode for crate::models::LibraryFolder {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.path, serializer);
         <i64>::sse_encode(self.last_scan_at, serializer);
+    }
+}
+
+impl SseEncode for crate::models::LibraryWatchEvent {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<String>>::sse_encode(self.changed_paths, serializer);
+        <usize>::sse_encode(self.added_count, serializer);
+        <usize>::sse_encode(self.removed_count, serializer);
+        <usize>::sse_encode(self.duplicate_count, serializer);
+        <usize>::sse_encode(self.failure_count, serializer);
+        <Option<String>>::sse_encode(self.error, serializer);
+    }
+}
+
+impl SseEncode for Vec<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <String>::sse_encode(item, serializer);
+        }
     }
 }
 

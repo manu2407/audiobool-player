@@ -150,14 +150,16 @@ pub fn scan_folder(
 
         // Duplicate of a previously known file?
         if let Some(of_path) = fingerprint_owner.get(&fingerprint) {
-            if let Some(progress) = on_progress.as_deref_mut() {
-                progress(tick(&result, total, Some(file_key.clone())));
+            if of_path != &file_key {
+                if let Some(progress) = on_progress.as_deref_mut() {
+                    progress(tick(&result, total, Some(file_key.clone())));
+                }
+                result.duplicates.push(DuplicateFile {
+                    path: file_key.clone(),
+                    of_path: of_path.clone(),
+                });
+                continue;
             }
-            result.duplicates.push(DuplicateFile {
-                path: file_key.clone(),
-                of_path: of_path.clone(),
-            });
-            continue;
         }
         // Duplicate found earlier in this same scan?
         if let Some(of_path) = added_this_scan.get(&fingerprint) {
@@ -646,6 +648,26 @@ mod tests {
         assert_eq!(second.added.len(), 1);
         assert_eq!(second.unchanged, 0);
         assert_ne!(second.added[0].fingerprint, first.added[0].fingerprint);
+    }
+
+    #[test]
+    fn timestamp_only_change_refreshes_the_prior_file_instead_of_self_duplicating() {
+        if !fixtures_exist() {
+            return;
+        }
+        let dir = temp_dir("retouched");
+        let path = copy_fixture(dir.path(), "tagged_book.mp3", "a.mp3");
+
+        let first = scan_folder(dir.path(), dir.path(), &[], None).unwrap();
+        let prior = prior_from_books(&first.added);
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(10))
+            .unwrap();
+
+        let second = scan_folder(dir.path(), dir.path(), &prior, None).unwrap();
+        assert_eq!(second.added.len(), 1);
+        assert!(second.duplicates.is_empty());
+        assert_eq!(second.added[0].fingerprint, first.added[0].fingerprint);
     }
 
     #[test]

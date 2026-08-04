@@ -7,6 +7,8 @@
 //! Both are parsed conservatively: any malformed structure yields an empty
 //! list instead of partial or garbage chapters.
 
+use std::fs::File;
+use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use crate::chapters::ParsedChapter;
@@ -17,16 +19,39 @@ use crate::id3_txxx::{id3_frames, Id3Frame};
 /// Returns `None` when the file is not an ID3v2 or MP4 container. Returns an
 /// empty list when the container has no recognizable chapter data.
 pub fn embedded_chapters(path: &Path) -> Option<Vec<ParsedChapter>> {
-    let bytes = std::fs::read(path).ok()?;
-    if bytes.starts_with(b"ID3") {
-        let chapters = id3_chapters(&bytes);
-        return Some(chapters);
+    let mut file = File::open(path).ok()?;
+    let file_len = file.metadata().ok()?.len();
+    embedded_chapters_from(&mut file, file_len).ok()?
+}
+
+fn embedded_chapters_from<R: Read + Seek>(
+    reader: &mut R,
+    file_len: u64,
+) -> io::Result<Option<Vec<ParsedChapter>>> {
+    let mut header = [0_u8; 10];
+    let header_len = file_len.min(header.len() as u64) as usize;
+    if header_len == 0 || reader.read_exact(&mut header[..header_len]).is_err() {
+        return Ok(None);
     }
-    if is_mp4(&bytes) {
-        let chapters = mp4_chapters(&bytes);
-        return Some(chapters);
+    let header = &header[..header_len];
+
+    if header.starts_with(b"ID3") {
+        if header.len() < 10 {
+            return Ok(Some(Vec::new()));
+        }
+        let tag_len = synchsafe_u32(&header[6..10]) as u64;
+        let readable_len = tag_len.min(file_len.saturating_sub(10));
+        let mut tag = Vec::with_capacity(10 + readable_len as usize);
+        tag.extend_from_slice(header);
+        reader.take(readable_len).read_to_end(&mut tag)?;
+        return Ok(Some(id3_chapters(&tag)));
     }
-    None
+
+    if is_mp4(header) {
+        return Ok(Some(mp4_chapters_from(reader, file_len)?));
+    }
+
+    Ok(None)
 }
 
 fn is_mp4(bytes: &[u8]) -> bool {
@@ -204,42 +229,184 @@ pub fn mp4_chapters(bytes: &[u8]) -> Vec<ParsedChapter> {
     let Some(chpl) = find_box_recursive(moov, b"chpl") else {
         return Vec::new();
     };
-    let payload = chpl;
-    if payload.len() < 12 {
+    parse_chpl(&mut Cursor::new(chpl), chpl.len() as u64)
+}
+
+fn mp4_chapters_from<R: Read + Seek>(
+    reader: &mut R,
+    file_len: u64,
+) -> io::Result<Vec<ParsedChapter>> {
+    let Some(moov) = find_box_in(reader, 0, file_len, b"moov")? else {
+        return Ok(Vec::new());
+    };
+
+    let Some(chpl) = find_box_recursive_in(reader, moov, b"chpl")? else {
+        return Ok(Vec::new());
+    };
+    reader.seek(SeekFrom::Start(chpl.start))?;
+    Ok(parse_chpl(
+        reader.take(chpl.end - chpl.start),
+        chpl.end - chpl.start,
+    ))
+}
+
+fn parse_chpl<R: Read>(mut reader: R, payload_len: u64) -> Vec<ParsedChapter> {
+    if payload_len < 12 {
+        return Vec::new();
+    }
+
+    let mut header = [0_u8; 8];
+    if reader.read_exact(&mut header).is_err() {
         return Vec::new();
     }
     // Two layouts appear in the wild:
     //  - FFmpeg:   u32 version+flags, u32 zero, u8 count, then entries.
     //  - Spec:     u32 version+flags, u32 count, then entries.
-    let (count, mut position) = if payload[4..8] == [0, 0, 0, 0] {
-        (payload[8] as usize, 9)
+    let (count, mut remaining) = if header[4..8] == [0, 0, 0, 0] {
+        let mut count = [0_u8; 1];
+        if reader.read_exact(&mut count).is_err() {
+            return Vec::new();
+        }
+        (count[0] as u64, payload_len - 9)
     } else {
         (
-            u32::from_be_bytes(payload[4..8].try_into().expect("four-byte slice")) as usize,
-            8,
+            u32::from_be_bytes(header[4..8].try_into().expect("four-byte slice")) as u64,
+            payload_len - 8,
         )
     };
-    let mut chapters = Vec::with_capacity(count);
+
+    let mut chapters = Vec::new();
     for _ in 0..count {
-        let Some(start_units) = payload.get(position..position + 8) else {
-            break; // Truncated entry list: keep the intact chapters.
-        };
-        let start_ms = u64::from_be_bytes(start_units.try_into().unwrap()) / 10_000;
-        let Some(&len) = payload.get(position + 8) else {
+        if remaining < 9 {
             break;
-        };
-        let Some(title_bytes) = payload.get(position + 9..position + 9 + len as usize) else {
+        }
+        let mut start_units = [0_u8; 8];
+        let mut title_len = [0_u8; 1];
+        if reader.read_exact(&mut start_units).is_err()
+            || reader.read_exact(&mut title_len).is_err()
+        {
             break;
-        };
-        let title = String::from_utf8_lossy(title_bytes).into_owned();
+        }
+        remaining -= 9;
+        let title_len = title_len[0] as u64;
+        if remaining < title_len {
+            break;
+        }
+        let mut title = vec![0_u8; title_len as usize];
+        if reader.read_exact(&mut title).is_err() {
+            break;
+        }
+        remaining -= title_len;
+        let start_ms = u64::from_be_bytes(start_units) / 10_000;
         chapters.push(ParsedChapter {
-            title,
+            title: String::from_utf8_lossy(&title).into_owned(),
             start_ms: start_ms as i64,
             end_ms: 0, // Filled in by the caller from the next start.
         });
-        position += 9 + len as usize;
     }
     fill_ends(chapters)
+}
+
+#[derive(Clone, Copy)]
+struct BoxPayload {
+    start: u64,
+    end: u64,
+}
+
+fn find_box_in<R: Read + Seek>(
+    reader: &mut R,
+    start: u64,
+    end: u64,
+    kind: &[u8; 4],
+) -> io::Result<Option<BoxPayload>> {
+    let mut position = start;
+    while position.saturating_add(8) <= end {
+        let Some((box_kind, payload)) = read_box_at(reader, position, end)? else {
+            return Ok(None);
+        };
+        if &box_kind == kind {
+            return Ok(Some(payload));
+        }
+        position = payload.end;
+    }
+    Ok(None)
+}
+
+fn find_box_recursive_in<R: Read + Seek>(
+    reader: &mut R,
+    root: BoxPayload,
+    kind: &[u8; 4],
+) -> io::Result<Option<BoxPayload>> {
+    let mut pending = vec![(root.start, root.end)];
+    while let Some((position, parent_end)) = pending.pop() {
+        let Some((box_kind, payload)) = read_box_at(reader, position, parent_end)? else {
+            continue;
+        };
+        if &box_kind == kind {
+            return Ok(Some(payload));
+        }
+        // Push the sibling first so the child is visited next, preserving the
+        // old parser's depth-first discovery order without recursive calls.
+        if payload.end < parent_end {
+            pending.push((payload.end, parent_end));
+        }
+        if payload.start < payload.end {
+            pending.push((payload.start, payload.end));
+        }
+    }
+    Ok(None)
+}
+
+fn read_box_at<R: Read + Seek>(
+    reader: &mut R,
+    position: u64,
+    parent_end: u64,
+) -> io::Result<Option<([u8; 4], BoxPayload)>> {
+    if position.saturating_add(8) > parent_end {
+        return Ok(None);
+    }
+    reader.seek(SeekFrom::Start(position))?;
+    let mut header = [0_u8; 8];
+    reader.read_exact(&mut header)?;
+    let size = u32::from_be_bytes(header[0..4].try_into().expect("four-byte slice"));
+    let (header_len, box_end) = match size {
+        0 => (8, parent_end),
+        1 => {
+            if position.saturating_add(16) > parent_end {
+                return Ok(None);
+            }
+            let mut extended = [0_u8; 8];
+            reader.read_exact(&mut extended)?;
+            let size = u64::from_be_bytes(extended);
+            if size < 16 {
+                return Ok(None);
+            }
+            let Some(box_end) = position.checked_add(size) else {
+                return Ok(None);
+            };
+            (16, box_end)
+        }
+        size if size < 8 => return Ok(None),
+        size => {
+            let Some(box_end) = position.checked_add(size as u64) else {
+                return Ok(None);
+            };
+            (8, box_end)
+        }
+    };
+    if box_end > parent_end || box_end <= position {
+        return Ok(None);
+    }
+    let Some(payload_start) = position.checked_add(header_len) else {
+        return Ok(None);
+    };
+    Ok(Some((
+        header[4..8].try_into().expect("four-byte slice"),
+        BoxPayload {
+            start: payload_start,
+            end: box_end,
+        },
+    )))
 }
 
 /// Fills the `end_ms` of each chapter from the next chapter's start.
@@ -323,6 +490,58 @@ fn find_box_recursive<'a>(bytes: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct CountingReader {
+        inner: Cursor<Vec<u8>>,
+        bytes_read: usize,
+        fail_reads_after: Option<usize>,
+        fail_seeks: bool,
+    }
+
+    impl CountingReader {
+        fn new(bytes: Vec<u8>) -> Self {
+            Self {
+                inner: Cursor::new(bytes),
+                bytes_read: 0,
+                fail_reads_after: None,
+                fail_seeks: false,
+            }
+        }
+
+        fn len(&self) -> u64 {
+            self.inner.get_ref().len() as u64
+        }
+
+        fn failing_reads_after(mut self, bytes: usize) -> Self {
+            self.fail_reads_after = Some(bytes);
+            self
+        }
+
+        fn failing_seeks(mut self) -> Self {
+            self.fail_seeks = true;
+            self
+        }
+    }
+
+    impl Read for CountingReader {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            if self.fail_reads_after == Some(self.bytes_read) {
+                return Err(io::Error::other("injected read failure"));
+            }
+            let read = self.inner.read(buffer)?;
+            self.bytes_read += read;
+            Ok(read)
+        }
+    }
+
+    impl Seek for CountingReader {
+        fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+            if self.fail_seeks {
+                return Err(io::Error::other("injected seek failure"));
+            }
+            self.inner.seek(position)
+        }
+    }
 
     fn frame(id: &[u8; 4], payload: &[u8]) -> Vec<u8> {
         let mut frame = Vec::with_capacity(10 + payload.len());
@@ -472,6 +691,149 @@ mod tests {
         moov.extend_from_slice(b"moov");
         moov.extend_from_slice(&body);
         moov
+    }
+
+    fn box_with(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+        let mut boxed = Vec::with_capacity(8 + payload.len());
+        boxed.extend_from_slice(&((8 + payload.len()) as u32).to_be_bytes());
+        boxed.extend_from_slice(kind);
+        boxed.extend_from_slice(payload);
+        boxed
+    }
+
+    fn extended_box_with(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+        let mut boxed = Vec::with_capacity(16 + payload.len());
+        boxed.extend_from_slice(&1_u32.to_be_bytes());
+        boxed.extend_from_slice(kind);
+        boxed.extend_from_slice(&((16 + payload.len()) as u64).to_be_bytes());
+        boxed.extend_from_slice(payload);
+        boxed
+    }
+
+    fn mp4_file_with_moov(moov: &[u8]) -> Vec<u8> {
+        let mut file = Vec::with_capacity(12 + moov.len());
+        file.extend_from_slice(&12_u32.to_be_bytes());
+        file.extend_from_slice(b"ftyp");
+        file.extend_from_slice(b"isom");
+        file.extend_from_slice(moov);
+        file
+    }
+
+    #[test]
+    fn embedded_reader_stops_after_the_id3_tag() {
+        let mut bytes = id3v2_with_frames(&[chap_frame("c0", 0, 1000, "Only")]);
+        let tag_len = bytes.len();
+        bytes.resize(4 * 1024 * 1024, 0);
+        let mut reader = CountingReader::new(bytes);
+        let file_len = reader.len();
+
+        let chapters = embedded_chapters_from(&mut reader, file_len)
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(chapters.len(), 1);
+        assert_eq!(reader.bytes_read, tag_len);
+    }
+
+    #[test]
+    fn embedded_reader_seeks_past_mp4_media_payload() {
+        let chpl = chpl_box(&[(0, "Intro")]);
+        let udta = {
+            let mut bytes = Vec::new();
+            bytes.extend_from_slice(&((8 + chpl.len()) as u32).to_be_bytes());
+            bytes.extend_from_slice(b"udta");
+            bytes.extend_from_slice(&chpl);
+            bytes
+        };
+        let moov = moov_with(&[&udta]);
+        let media_len = 4 * 1024 * 1024;
+        let mut bytes = Vec::with_capacity(media_len + moov.len() + 28);
+        bytes.extend_from_slice(&12_u32.to_be_bytes());
+        bytes.extend_from_slice(b"ftyp");
+        bytes.extend_from_slice(b"isom");
+        bytes.extend_from_slice(&((media_len + 8) as u32).to_be_bytes());
+        bytes.extend_from_slice(b"mdat");
+        bytes.resize(bytes.len() + media_len, 0);
+        bytes.extend_from_slice(&moov);
+        let mut reader = CountingReader::new(bytes);
+        let file_len = reader.len();
+
+        let chapters = embedded_chapters_from(&mut reader, file_len)
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(chapters.len(), 1);
+        assert_eq!(chapters[0].title, "Intro");
+        assert!(
+            reader.bytes_read < 128,
+            "read {} bytes instead of seeking over mdat",
+            reader.bytes_read
+        );
+    }
+
+    #[test]
+    fn streaming_mp4_parser_preserves_recursive_discovery_order() {
+        let empty_udta = box_with(b"udta", &[]);
+        let chpl = chpl_box(&[(0, "Nested")]);
+        let nested = box_with(b"nest", &chpl);
+        let later_udta = box_with(b"udta", &nested);
+        let moov = moov_with(&[&empty_udta, &later_udta]);
+        let bytes = mp4_file_with_moov(&moov);
+        let expected = mp4_chapters(&bytes);
+        let mut reader = CountingReader::new(bytes);
+        let file_len = reader.len();
+
+        let actual = embedded_chapters_from(&mut reader, file_len)
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(actual, expected);
+        assert_eq!(actual[0].title, "Nested");
+    }
+
+    #[test]
+    fn streaming_mp4_parser_supports_extended_box_sizes() {
+        let chpl = chpl_box(&[(0, "Extended")]);
+        let moov = extended_box_with(b"moov", &chpl);
+        let bytes = mp4_file_with_moov(&moov);
+        let mut reader = CountingReader::new(bytes);
+        let file_len = reader.len();
+
+        let chapters = embedded_chapters_from(&mut reader, file_len)
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(chapters.len(), 1);
+        assert_eq!(chapters[0].title, "Extended");
+    }
+
+    #[test]
+    fn streaming_mp4_parser_rejects_invalid_box_bounds() {
+        let mut oversized_moov = Vec::new();
+        oversized_moov.extend_from_slice(&1000_u32.to_be_bytes());
+        oversized_moov.extend_from_slice(b"moov");
+        let bytes = mp4_file_with_moov(&oversized_moov);
+        let mut reader = CountingReader::new(bytes);
+        let file_len = reader.len();
+
+        let chapters = embedded_chapters_from(&mut reader, file_len)
+            .unwrap()
+            .unwrap();
+
+        assert!(chapters.is_empty());
+    }
+
+    #[test]
+    fn streaming_mp4_parser_propagates_read_and_seek_failures() {
+        let chpl = chpl_box(&[(0, "Failure")]);
+        let moov = moov_with(&[&chpl]);
+        let bytes = mp4_file_with_moov(&moov);
+        let file_len = bytes.len() as u64;
+        let mut read_failure = CountingReader::new(bytes.clone()).failing_reads_after(10);
+        let mut seek_failure = CountingReader::new(bytes).failing_seeks();
+
+        assert!(embedded_chapters_from(&mut read_failure, file_len).is_err());
+        assert!(embedded_chapters_from(&mut seek_failure, file_len).is_err());
     }
 
     #[test]

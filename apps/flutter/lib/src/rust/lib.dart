@@ -20,4 +20,9 @@ sealed class CoreError with _$CoreError implements FrbException {
   ) = CoreError_Database;
   const factory CoreError.databaseLockPoisoned() =
       CoreError_DatabaseLockPoisoned;
+  const factory CoreError.scanLockPoisoned() = CoreError_ScanLockPoisoned;
+  const factory CoreError.watcherLockPoisoned() = CoreError_WatcherLockPoisoned;
+  const factory CoreError.watcher(
+    String field0,
+  ) = CoreError_Watcher;
 }

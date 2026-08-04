@@ -250,6 +250,26 @@ ON CONFLICT(file_path) DO UPDATE SET
         Ok(())
     }
 
+    /// Relinks an indexed book after its file is renamed without replacing
+    /// the book row, so chapters, playback state, and bookmarks are retained.
+    pub fn relocate_file(
+        &mut self,
+        old_path: &str,
+        new_path: &str,
+        file_size: i64,
+        modified_at: i64,
+    ) -> Result<(), DatabaseError> {
+        self.connection.execute(
+            r#"
+UPDATE book_files
+SET file_path = ?1, file_size = ?2, modified_at = ?3
+WHERE file_path = ?4
+"#,
+            params![new_path, file_size, modified_at, old_path],
+        )?;
+        Ok(())
+    }
+
     /// Returns books ordered by most recently added, then title.
     pub fn list_books(&self) -> Result<Vec<BookRecord>, DatabaseError> {
         let mut statement = self.connection.prepare(
@@ -646,6 +666,42 @@ mod tests {
 
         database.remove_file("/library/book.m4b").unwrap();
         assert!(database.list_books().unwrap().is_empty());
+    }
+
+    #[test]
+    fn relocating_a_file_preserves_book_relations() {
+        let mut database = Database::open_in_memory().unwrap();
+        let book = sample_book();
+        database.upsert_book(&book).unwrap();
+        database
+            .save_playback_state(&PlaybackRecord {
+                book_id: book.book_id.clone(),
+                position_ms: 90_000,
+                duration_ms: book.duration_ms,
+                updated_at: 456,
+            })
+            .unwrap();
+        database
+            .add_bookmark(&book.book_id, 30_000, Some("keep me"))
+            .unwrap();
+
+        database
+            .relocate_file("/library/book.m4b", "/library/renamed.m4b", 84, 200)
+            .unwrap();
+
+        let relocated = database.list_books().unwrap().remove(0);
+        assert_eq!(relocated.file_path, "/library/renamed.m4b");
+        assert_eq!(relocated.file_size, 84);
+        assert_eq!(relocated.modified_at, 200);
+        assert_eq!(
+            database
+                .playback_state(&book.book_id)
+                .unwrap()
+                .unwrap()
+                .position_ms,
+            90_000
+        );
+        assert_eq!(database.list_bookmarks(&book.book_id).unwrap().len(), 1);
     }
 
     #[test]

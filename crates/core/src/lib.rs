@@ -5,7 +5,8 @@ mod frb_generated; /* AUTO INJECTED BY flutter_rust_bridge. This line may not be
 pub mod api;
 mod models;
 
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use audiobool_db::{BookRecord, Database, DatabaseError, PlaybackRecord, ScanState};
 use audiobool_metadata::parse_file;
@@ -14,7 +15,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub use models::{
-    BookSummary, Bookmark, Chapter, LibraryFolder, PlaybackResume, PlaybackState, ScanSummary,
+    BookSummary, Bookmark, Chapter, LibraryFolder, LibraryWatchEvent, PlaybackResume,
+    PlaybackState, ScanSummary,
 };
 
 /// Errors exposed by the Rust core to Flutter.
@@ -25,6 +27,15 @@ pub enum CoreError {
 
     #[error("database lock was poisoned")]
     DatabaseLockPoisoned,
+
+    #[error("library scan lock was poisoned")]
+    ScanLockPoisoned,
+
+    #[error("library watcher lock was poisoned")]
+    WatcherLockPoisoned,
+
+    #[error("library watcher failed: {0}")]
+    Watcher(String),
 }
 
 impl From<DatabaseError> for CoreError {
@@ -36,7 +47,9 @@ impl From<DatabaseError> for CoreError {
 /// The local-first library store exposed through flutter_rust_bridge.
 #[frb(opaque)]
 pub struct LibraryStore {
-    database: Mutex<Database>,
+    database: Arc<Mutex<Database>>,
+    scan_lock: Arc<Mutex<()>>,
+    watcher: Mutex<Option<audiobool_library::FolderWatcher>>,
 }
 
 impl LibraryStore {
@@ -44,7 +57,9 @@ impl LibraryStore {
     #[frb(sync)]
     pub fn open(path: String) -> Result<Self, CoreError> {
         Ok(Self {
-            database: Mutex::new(Database::open(path)?),
+            database: Arc::new(Mutex::new(Database::open(path)?)),
+            scan_lock: Arc::new(Mutex::new(())),
+            watcher: Mutex::new(None),
         })
     }
 
@@ -52,7 +67,9 @@ impl LibraryStore {
     #[frb(sync)]
     pub fn open_in_memory() -> Result<Self, CoreError> {
         Ok(Self {
-            database: Mutex::new(Database::open_in_memory()?),
+            database: Arc::new(Mutex::new(Database::open_in_memory()?)),
+            scan_lock: Arc::new(Mutex::new(())),
+            watcher: Mutex::new(None),
         })
     }
 
@@ -289,121 +306,266 @@ impl LibraryStore {
         folder_path: String,
         cache_dir: String,
     ) -> Result<ScanSummary, CoreError> {
-        let mut database = self
-            .database
+        scan_and_persist(&self.database, &self.scan_lock, folder_path, cache_dir)
+    }
+
+    fn start_library_watch(
+        &self,
+        folder_path: String,
+        cache_dir: String,
+        sink: crate::frb_generated::StreamSink<LibraryWatchEvent>,
+    ) -> Result<(), CoreError> {
+        let previous = self
+            .watcher
+            .lock()
+            .map_err(|_| CoreError::WatcherLockPoisoned)?
+            .take();
+        drop(previous);
+
+        let database = Arc::clone(&self.database);
+        let scan_lock = Arc::clone(&self.scan_lock);
+        let watched_folder = folder_path.clone();
+        let watched_cache = cache_dir.clone();
+        let watcher = audiobool_library::watch_folder(
+            std::path::Path::new(&folder_path),
+            audiobool_library::DEFAULT_DEBOUNCE,
+            move |update, cancelled| {
+                let event = match update {
+                    audiobool_library::WatchUpdate::Changed(paths) => scan_and_persist_cancellable(
+                        &database,
+                        &scan_lock,
+                        watched_folder.clone(),
+                        watched_cache.clone(),
+                        cancelled,
+                    )
+                    .map(|summary| summary.map(|value| LibraryWatchEvent::scanned(paths, value)))
+                    .unwrap_or_else(|error| Some(LibraryWatchEvent::failed(error))),
+                    audiobool_library::WatchUpdate::Error(error) => {
+                        Some(LibraryWatchEvent::failed(error))
+                    }
+                };
+                if !cancelled.load(Ordering::Acquire) {
+                    if let Some(event) = event {
+                        let _ = sink.add(event);
+                    }
+                }
+            },
+        )
+        .map_err(|error| CoreError::Watcher(error.to_string()))?;
+
+        self.watcher
+            .lock()
+            .map_err(|_| CoreError::WatcherLockPoisoned)?
+            .replace(watcher);
+        Ok(())
+    }
+
+    fn stop_library_watch(&self) -> Result<(), CoreError> {
+        let watcher = self
+            .watcher
+            .lock()
+            .map_err(|_| CoreError::WatcherLockPoisoned)?
+            .take();
+        drop(watcher);
+        Ok(())
+    }
+}
+
+fn scan_and_persist(
+    database: &Mutex<Database>,
+    scan_lock: &Mutex<()>,
+    folder_path: String,
+    cache_dir: String,
+) -> Result<ScanSummary, CoreError> {
+    scan_and_persist_inner(database, scan_lock, folder_path, cache_dir, None)
+        .map(|summary| summary.expect("a scan without a cancellation token cannot be cancelled"))
+}
+
+fn scan_and_persist_cancellable(
+    database: &Mutex<Database>,
+    scan_lock: &Mutex<()>,
+    folder_path: String,
+    cache_dir: String,
+    cancelled: &AtomicBool,
+) -> Result<Option<ScanSummary>, CoreError> {
+    scan_and_persist_inner(database, scan_lock, folder_path, cache_dir, Some(cancelled))
+}
+
+fn scan_and_persist_inner(
+    database: &Mutex<Database>,
+    scan_lock: &Mutex<()>,
+    folder_path: String,
+    cache_dir: String,
+    cancelled: Option<&AtomicBool>,
+) -> Result<Option<ScanSummary>, CoreError> {
+    let _scan = scan_lock.lock().map_err(|_| CoreError::ScanLockPoisoned)?;
+    if is_cancelled(cancelled) {
+        return Ok(None);
+    }
+    let (prior_books, chapterless_books) = {
+        let database = database
             .lock()
             .map_err(|_| CoreError::DatabaseLockPoisoned)?;
-
         let prior_books = database.list_books()?;
-        let prior_files: Vec<audiobool_library::PriorFile> = prior_books
-            .iter()
-            .map(|b| audiobool_library::PriorFile {
-                path: std::path::PathBuf::from(&b.file_path),
-                size: b.file_size as u64,
-                modified_at: b.modified_at,
-                fingerprint: b.fingerprint.clone(),
-            })
-            .collect();
-
-        let folder = std::path::Path::new(&folder_path);
-        let cache = std::path::Path::new(&cache_dir);
-
-        let scan_result = audiobool_library::scan_folder(folder, cache, &prior_files, None)
-            .map_err(|e| CoreError::Database(e.to_string()))?;
-
-        let added_count = scan_result.added.len();
-        let removed_count = scan_result.removed.len();
-        let duplicate_count = scan_result.duplicates.len();
-        let failure_count = scan_result.failures.len();
-
-        for discovered in scan_result.added {
-            let record = BookRecord {
-                book_id: discovered.book_id.clone(),
-                file_path: discovered.file_path,
-                fingerprint: discovered.fingerprint,
-                title: discovered.title,
-                author: discovered.author,
-                narrator: discovered.narrator,
-                series: discovered.series,
-                duration_ms: discovered.duration_ms,
-                format: discovered.format,
-                cover_art_path: discovered.cover_art_path,
-                file_size: discovered.file_size,
-                modified_at: discovered.modified_at,
-                added_at: discovered.added_at,
-                last_played_at: discovered.last_played_at,
-            };
-            database.upsert_book(&record)?;
-
-            // Save resolved chapters
-            let chapter_records: Vec<audiobool_db::ChapterRecord> = discovered
-                .chapters
-                .into_iter()
-                .enumerate()
-                .map(|(index, ch)| audiobool_db::ChapterRecord {
-                    chapter_id: format!("{}-ch-{}", discovered.book_id, index),
-                    book_id: discovered.book_id.clone(),
-                    title: ch.title,
-                    start_ms: ch.start_ms,
-                    end_ms: ch.end_ms,
-                    chapter_index: index,
-                })
-                .collect();
-
-            database.save_chapters(&discovered.book_id, &chapter_records)?;
-        }
-
-        // Older databases may contain books indexed before chapter extraction
-        // was wired into the scan path. Reparse only those records so a normal
-        // rescan repairs their chapter rows without rereading every audiobook.
-        for known in prior_books {
-            if !database.list_chapters(&known.book_id)?.is_empty() {
-                continue;
+        let mut chapterless_books = Vec::new();
+        for book in &prior_books {
+            if database.list_chapters(&book.book_id)?.is_empty() {
+                chapterless_books.push(book.clone());
             }
-            let Ok(metadata) = parse_file(
-                std::path::Path::new(&known.file_path),
-                cache,
-                &known.fingerprint,
-            ) else {
-                continue;
-            };
-            let chapter_records: Vec<audiobool_db::ChapterRecord> = metadata
-                .chapters
-                .into_iter()
-                .enumerate()
-                .map(|(index, ch)| audiobool_db::ChapterRecord {
-                    chapter_id: format!("{}-ch-{}", known.book_id, index),
-                    book_id: known.book_id.clone(),
-                    title: ch.title,
-                    start_ms: ch.start_ms,
-                    end_ms: ch.end_ms,
-                    chapter_index: index,
-                })
-                .collect();
-            database.save_chapters(&known.book_id, &chapter_records)?;
         }
+        (prior_books, chapterless_books)
+    };
+    let prior_files = prior_books
+        .iter()
+        .map(|book| audiobool_library::PriorFile {
+            path: std::path::PathBuf::from(&book.file_path),
+            size: book.file_size as u64,
+            modified_at: book.modified_at,
+            fingerprint: book.fingerprint.clone(),
+        })
+        .collect::<Vec<_>>();
+    let folder = std::path::Path::new(&folder_path);
+    let cache = std::path::Path::new(&cache_dir);
+    let scan_result = audiobool_library::scan_folder(folder, cache, &prior_files, None)
+        .map_err(|error| CoreError::Database(error.to_string()))?;
+    if is_cancelled(cancelled) {
+        return Ok(None);
+    }
 
-        for removed_path in scan_result.removed {
+    // Repair old chapterless records outside the database lock so metadata
+    // parsing cannot stall cached library reads while a watch scan runs.
+    let repaired_chapters = chapterless_books
+        .into_iter()
+        .filter_map(|book| {
+            parse_file(
+                std::path::Path::new(&book.file_path),
+                cache,
+                &book.fingerprint,
+            )
+            .ok()
+            .map(|metadata| {
+                (
+                    book.book_id.clone(),
+                    chapter_records(&book.book_id, metadata.chapters),
+                )
+            })
+        })
+        .collect::<Vec<_>>();
+
+    let summary = ScanSummary {
+        added_count: scan_result.added.len(),
+        removed_count: scan_result.removed.len(),
+        duplicate_count: scan_result.duplicates.len(),
+        failure_count: scan_result.failures.len(),
+    };
+    let removed_paths = scan_result.removed;
+    let removed_set = removed_paths
+        .iter()
+        .map(String::as_str)
+        .collect::<std::collections::HashSet<_>>();
+    let prior_by_path = prior_books
+        .iter()
+        .map(|book| (book.file_path.as_str(), book))
+        .collect::<std::collections::HashMap<_, _>>();
+    let moved_files = scan_result
+        .duplicates
+        .iter()
+        .filter(|duplicate| removed_set.contains(duplicate.of_path.as_str()))
+        .filter_map(|duplicate| {
+            let prior = prior_by_path.get(duplicate.of_path.as_str())?;
+            let metadata = std::fs::metadata(&duplicate.path).ok();
+            let file_size = metadata
+                .as_ref()
+                .map(|value| value.len() as i64)
+                .unwrap_or(prior.file_size);
+            let modified_at = metadata
+                .and_then(|value| value.modified().ok())
+                .and_then(|value| value.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|value| value.as_millis() as i64)
+                .unwrap_or(prior.modified_at);
+            Some((
+                duplicate.of_path.clone(),
+                duplicate.path.clone(),
+                file_size,
+                modified_at,
+            ))
+        })
+        .collect::<Vec<_>>();
+    let moved_from = moved_files
+        .iter()
+        .map(|(old_path, _, _, _)| old_path.clone())
+        .collect::<std::collections::HashSet<_>>();
+    if is_cancelled(cancelled) {
+        return Ok(None);
+    }
+    let mut database = database
+        .lock()
+        .map_err(|_| CoreError::DatabaseLockPoisoned)?;
+
+    for discovered in scan_result.added {
+        let chapters = chapter_records(&discovered.book_id, discovered.chapters);
+        let record = BookRecord {
+            book_id: discovered.book_id.clone(),
+            file_path: discovered.file_path,
+            fingerprint: discovered.fingerprint,
+            title: discovered.title,
+            author: discovered.author,
+            narrator: discovered.narrator,
+            series: discovered.series,
+            duration_ms: discovered.duration_ms,
+            format: discovered.format,
+            cover_art_path: discovered.cover_art_path,
+            file_size: discovered.file_size,
+            modified_at: discovered.modified_at,
+            added_at: discovered.added_at,
+            last_played_at: discovered.last_played_at,
+        };
+        database.upsert_book(&record)?;
+        database.save_chapters(&discovered.book_id, &chapters)?;
+    }
+    for (old_path, new_path, file_size, modified_at) in moved_files {
+        database.relocate_file(&old_path, &new_path, file_size, modified_at)?;
+    }
+    for (book_id, chapters) in repaired_chapters {
+        database.save_chapters(&book_id, &chapters)?;
+    }
+    for removed_path in removed_paths {
+        if !moved_from.contains(&removed_path) {
             database.remove_file(&removed_path)?;
         }
-
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as i64)
-            .unwrap_or(0);
-
-        database.set_scan_state(&ScanState {
-            root_path: folder_path,
-            last_scan_at: now_ms,
-        })?;
-
-        Ok(ScanSummary {
-            added_count,
-            removed_count,
-            duplicate_count,
-            failure_count,
-        })
     }
+
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0);
+    database.set_scan_state(&ScanState {
+        root_path: folder_path,
+        last_scan_at: now_ms,
+    })?;
+    Ok(Some(summary))
+}
+
+fn is_cancelled(cancelled: Option<&AtomicBool>) -> bool {
+    cancelled.is_some_and(|flag| flag.load(Ordering::Acquire))
+}
+
+fn chapter_records(
+    book_id: &str,
+    chapters: Vec<audiobool_metadata::ParsedChapter>,
+) -> Vec<audiobool_db::ChapterRecord> {
+    chapters
+        .into_iter()
+        .enumerate()
+        .map(|(index, chapter)| audiobool_db::ChapterRecord {
+            chapter_id: format!("{book_id}-ch-{index}"),
+            book_id: book_id.to_owned(),
+            title: chapter.title,
+            start_ms: chapter.start_ms,
+            end_ms: chapter.end_ms,
+            chapter_index: index,
+        })
+        .collect()
 }
 
 /// Initializes platform logging when generated bridge code starts the core.
@@ -415,6 +577,7 @@ pub fn init_core() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     fn sample_book() -> BookSummary {
         BookSummary {
@@ -513,6 +676,69 @@ mod tests {
 
         assert_eq!(summary.added_count, 0);
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn scan_preserves_playback_and_bookmarks_when_a_file_is_renamed() {
+        let store = LibraryStore::open_in_memory().unwrap();
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let temp_dir = std::env::temp_dir().join(format!(
+            "audiobool-core-rename-test-{}-{nonce}",
+            std::process::id()
+        ));
+        let library_dir = temp_dir.join("library");
+        let cache_dir = temp_dir.join("cache");
+        std::fs::create_dir_all(&library_dir).unwrap();
+        std::fs::create_dir_all(&cache_dir).unwrap();
+        let fixture =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/tagged_book.mp3");
+        let original = library_dir.join("original.mp3");
+        let renamed = library_dir.join("renamed.mp3");
+        std::fs::copy(fixture, &original).unwrap();
+
+        store
+            .scan_folder(
+                library_dir.to_string_lossy().into_owned(),
+                cache_dir.to_string_lossy().into_owned(),
+            )
+            .unwrap();
+        let book = store.list_books().unwrap().remove(0);
+        store
+            .save_playback_state(PlaybackState {
+                book_id: book.book_id.clone(),
+                position_ms: 90_000,
+                duration_ms: book.duration_ms,
+                updated_at: 456,
+            })
+            .unwrap();
+        store
+            .add_bookmark(book.book_id.clone(), 30_000, Some("keep me".to_string()))
+            .unwrap();
+
+        std::fs::rename(&original, &renamed).unwrap();
+        store
+            .scan_folder(
+                library_dir.to_string_lossy().into_owned(),
+                cache_dir.to_string_lossy().into_owned(),
+            )
+            .unwrap();
+
+        let relocated = store.list_books().unwrap().remove(0);
+        assert_eq!(relocated.book_id, book.book_id);
+        assert_eq!(relocated.file_path, renamed.to_string_lossy());
+        assert_eq!(
+            store
+                .playback_state(book.book_id.clone())
+                .unwrap()
+                .unwrap()
+                .position_ms,
+            90_000
+        );
+        assert_eq!(store.list_bookmarks(book.book_id).unwrap().len(), 1);
+        std::fs::remove_dir_all(temp_dir).unwrap();
     }
 
     #[test]

@@ -21,6 +21,10 @@ class RustLibraryRepository implements LibraryRepository, PlaybackStore {
   final rust_lib.LibraryStore _store;
   final StreamController<ScanStatus> _scanStatusController =
       StreamController<ScanStatus>.broadcast();
+  StreamSubscription<rust_models.LibraryWatchEvent>? _watchSubscription;
+  Completer<void>? _watchStartup;
+  var _watchGeneration = 0;
+  var _disposed = false;
 
   /// Opens the app-support SQLite database.
   static Future<RustLibraryRepository> create() async {
@@ -30,6 +34,15 @@ class RustLibraryRepository implements LibraryRepository, PlaybackStore {
         path: '${supportDirectory.path}/audiobool.sqlite',
       ),
     );
+    final selectedFolder = rust_api.libraryFolder(store: repository._store);
+    if (selectedFolder != null) {
+      unawaited(
+        repository._startWatcher(
+          selectedFolder.path,
+          '${supportDirectory.path}/scan-cache',
+        ),
+      );
+    }
     return repository;
   }
 
@@ -89,19 +102,76 @@ class RustLibraryRepository implements LibraryRepository, PlaybackStore {
 
     final supportDirectory = await getApplicationSupportDirectory();
     final cacheDirectory = '${supportDirectory.path}/scan-cache';
-    final summary = await rust_api.scanFolder(
+    await _startWatcher(folderPath, cacheDirectory);
+  }
+
+  Future<void> _startWatcher(String folderPath, String cacheDirectory) async {
+    if (_disposed) return;
+    _completePendingWatcherStartup();
+    final generation = ++_watchGeneration;
+    rust_api.stopLibraryWatch(store: _store);
+    await _watchSubscription?.cancel();
+    if (_disposed || generation != _watchGeneration) return;
+    final firstUpdate = Completer<void>();
+    _watchStartup = firstUpdate;
+    void completeStartup() {
+      if (!firstUpdate.isCompleted) firstUpdate.complete();
+      if (identical(_watchStartup, firstUpdate)) _watchStartup = null;
+    }
+
+    _watchSubscription = rust_api
+        .watchLibrary(
       store: _store,
       folderPath: folderPath,
       cacheDir: cacheDirectory,
+    )
+        .listen(
+      (event) {
+        if (_disposed || generation != _watchGeneration) {
+          completeStartup();
+          return;
+        }
+        final changed = (event.addedCount +
+                event.removedCount +
+                event.duplicateCount +
+                event.failureCount)
+            .toInt();
+        final scanError = event.error ??
+            (event.failureCount > BigInt.zero
+                ? '${event.failureCount} audiobook file(s) could not be read'
+                : null);
+        _scanStatusController.add(
+          ScanStatus(
+            isScanning: false,
+            progress: 1,
+            scannedCount: changed,
+            totalCount: changed,
+            errorMessage: scanError,
+          ),
+        );
+        completeStartup();
+      },
+      onError: (Object error) {
+        if (_disposed || generation != _watchGeneration) {
+          completeStartup();
+          return;
+        }
+        _scanStatusController.add(
+          ScanStatus(isScanning: false, errorMessage: error.toString()),
+        );
+        completeStartup();
+      },
+      onDone: () {
+        completeStartup();
+      },
     );
-    _scanStatusController.add(
-      ScanStatus(
-        isScanning: false,
-        progress: 1,
-        scannedCount: summary.addedCount.toInt(),
-        totalCount: summary.addedCount.toInt(),
-      ),
-    );
+    await firstUpdate.future;
+  }
+
+  void _completePendingWatcherStartup() {
+    final startup = _watchStartup;
+    _watchStartup = null;
+    if (startup != null && !startup.isCompleted) startup.complete();
   }
 
   @override
@@ -213,6 +283,12 @@ class RustLibraryRepository implements LibraryRepository, PlaybackStore {
 
   /// Releases the stream; the opaque Rust store is released with the app.
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _watchGeneration++;
+    _completePendingWatcherStartup();
+    rust_api.stopLibraryWatch(store: _store);
+    unawaited(_watchSubscription?.cancel());
     _scanStatusController.close();
   }
 
