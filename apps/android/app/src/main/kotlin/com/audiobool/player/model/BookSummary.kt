@@ -1,0 +1,21 @@
+package com.audiobool.player.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class BookSummary(
+    val book_id: String,
+    val file_path: String,
+    val fingerprint: String,
+    val title: String,
+    val author: String? = null,
+    val narrator: String? = null,
+    val series: String? = null,
+    val duration_ms: Long,
+    val format: String,
+    val cover_art_path: String? = null,
+    val file_size: Long,
+    val modified_at: Long,
+    val added_at: Long,
+    val last_played_at: Long? = null
+)
