@@ -10,6 +10,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -21,27 +23,42 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.book.player.playback.AudioEngine
 import com.book.player.ui.components.AudioboolBackground
 import com.book.player.ui.components.GlassCard
 import com.book.player.ui.theme.BookPlayerTheme
 import com.book.player.ui.theme.ThemePreset
+import com.book.player.ui.theme.badge
+import com.book.player.ui.theme.description
+import com.book.player.ui.theme.displayName
+import com.book.player.ui.theme.getThemeColors
+import com.book.player.ui.theme.harmonyType
+import com.book.player.ui.theme.isLight
 
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     onFolderClick: () -> Unit = {},
     onRepairClick: () -> Unit = {},
-    onAudioOutputClick: () -> Unit = {},
     onEqualizerClick: () -> Unit = {},
-    onEnhancementsClick: () -> Unit = {}
+    onEnhancementsClick: () -> Unit = {},
+    onMediaButtonsClick: () -> Unit = {},
+    onPaywallClick: () -> Unit = {},
+    onDonateClick: () -> Unit = {},
+    onWhyProClick: () -> Unit = {},
+    isProForAudio: Boolean = true,
+    onShowChapterMarksChanged: ((Boolean) -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val audioState by AudioEngine.state.collectAsState()
     val scrollState = rememberScrollState()
+    var showSmartRewindDialog by remember { mutableStateOf(false) }
 
     AudioboolBackground {
         Column(
@@ -142,17 +159,37 @@ fun SettingsScreen(
             SectionTitle("Theming")
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(BookPlayerTheme.spacing.large)) {
-                    Text(
-                        text = "Theme",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = BookPlayerTheme.colors.textPrimary
-                    )
-                    Text(
-                        text = "Choose your preferred theme",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = BookPlayerTheme.colors.textMuted
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "Theme",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = BookPlayerTheme.colors.textPrimary
+                            )
+                            Text(
+                                text = "Choose your preferred aesthetic",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = BookPlayerTheme.colors.textMuted
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.4f))
+                        ) {
+                            Text(
+                                text = "${uiState.themePreset.displayName} · ${uiState.themePreset.harmonyType}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = BookPlayerTheme.colors.accentSecondary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.medium))
                     ThemeCarousel(
                         selected = uiState.themePreset,
@@ -177,9 +214,30 @@ fun SettingsScreen(
                     SettingsItem(
                         title = "Smart Rewind",
                         subtitle = "Seconds to rewind on resume",
-                        value = "${uiState.smartRewindMs / 1000}s",
+                        value = if (uiState.smartRewindMs == 0L) "Off" else "${uiState.smartRewindMs / 1000}s",
                         icon = Icons.Default.Replay,
-                        onClick = {}
+                        onClick = { showSmartRewindDialog = true }
+                    )
+                    SettingsDivider()
+                    SettingsItem(
+                        title = "Chapter Marks",
+                        subtitle = "Show chapter dividers on player seekbar",
+                        icon = Icons.Default.Bookmarks,
+                        trailing = {
+                            Switch(
+                                checked = uiState.showChapterMarks,
+                                onCheckedChange = {
+                                    viewModel.onShowChapterMarksChanged(it)
+                                    onShowChapterMarksChanged?.invoke(it)
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = BookPlayerTheme.colors.accentPrimary,
+                                    uncheckedThumbColor = BookPlayerTheme.colors.textMuted,
+                                    uncheckedTrackColor = BookPlayerTheme.colors.bgCard
+                                )
+                            )
+                        }
                     )
                     SettingsDivider()
                     SettingsItem(
@@ -213,9 +271,12 @@ fun SettingsScreen(
                     SettingsDivider()
                     SettingsItem(
                         title = "Repair Audiobooks",
-                        subtitle = "Analyze and fix M4B metadata & structure",
+                        subtitle = if (isProForAudio) "Analyze and fix M4B metadata & structure" else "Pro feature · tap to see",
                         icon = Icons.Default.Build,
-                        onClick = onRepairClick
+                        onClick = onRepairClick,
+                        trailing = if (!isProForAudio) {
+                            { ProLockBadge() }
+                        } else null
                     )
                     SettingsDivider()
                     SettingsItem(
@@ -234,27 +295,67 @@ fun SettingsScreen(
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
                     SettingsItem(
-                        title = "Audio Output",
-                        subtitle = "Headphones, Bluetooth, and output settings",
-                        value = audioState.activeOutput?.uppercase() ?: "Auto",
-                        icon = Icons.Default.VolumeUp,
-                        onClick = onAudioOutputClick
-                    )
-                    SettingsDivider()
-                    SettingsItem(
                         title = "Equalizer",
-                        subtitle = "Adjust audio for your preference",
-                        value = audioState.eqPreset.displayName,
+                        subtitle = if (isProForAudio) "Adjust audio for your preference" else "Pro feature · tap to see",
+                        value = if (isProForAudio) audioState.eqPreset.displayName else null,
                         icon = Icons.Default.Equalizer,
-                        onClick = onEqualizerClick
+                        onClick = onEqualizerClick,
+                        trailing = if (!isProForAudio) {
+                            { ProLockBadge() }
+                        } else null
                     )
                     SettingsDivider()
                     SettingsItem(
                         title = "Audio Enhancements",
-                        subtitle = "Loudness, clarity, and normalization",
-                        value = if (audioState.loudnessEnabled || audioState.bassBoostEnabled) "On" else "Off",
+                        subtitle = if (isProForAudio) "Loudness, clarity, and normalization" else "Pro feature · tap to see",
+                        value = if (isProForAudio) {
+                            if (audioState.loudnessEnabled || audioState.bassBoostEnabled) "On" else "Off"
+                        } else null,
                         icon = Icons.Default.Tune,
-                        onClick = onEnhancementsClick
+                        onClick = onEnhancementsClick,
+                        trailing = if (!isProForAudio) {
+                            { ProLockBadge() }
+                        } else null
+                    )
+                    SettingsDivider()
+                    SettingsItem(
+                        title = "Headset Buttons",
+                        subtitle = "Single, double, and triple click actions",
+                        icon = Icons.Default.Headset,
+                        onClick = onMediaButtonsClick
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
+
+            SectionTitle("Audiobool Pro")
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                SettingsItem(
+                    title = "BookPlayer Pro",
+                    subtitle = "Buy once, own forever — unlock everything",
+                    icon = Icons.Default.WorkspacePremium,
+                    onClick = onPaywallClick
+                )
+            }
+
+            Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
+
+            SectionTitle("Support")
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
+                    SettingsItem(
+                        title = "Why Pro?",
+                        subtitle = "See what Pro unlocks & why it matters — support the project",
+                        icon = Icons.Default.Star,
+                        onClick = onWhyProClick
+                    )
+                    SettingsDivider()
+                    SettingsItem(
+                        title = "Donate",
+                        subtitle = "Support indie development — optional, never required",
+                        icon = Icons.Default.VolunteerActivism,
+                        onClick = onDonateClick
                     )
                 }
             }
@@ -289,6 +390,76 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
         }
+
+        if (showSmartRewindDialog) {
+            AlertDialog(
+                onDismissRequest = { showSmartRewindDialog = false },
+                containerColor = BookPlayerTheme.colors.bgElevated,
+                title = {
+                    Text(
+                        text = "Smart Rewind",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = BookPlayerTheme.colors.textPrimary
+                    )
+                },
+                text = {
+                    Column {
+                        Text(
+                            text = "Rewinds slightly when resuming after being paused, so you never miss a sentence.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BookPlayerTheme.colors.textMuted
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        listOf(
+                            0L to "Off (0s)",
+                            5_000L to "5 seconds",
+                            10_000L to "10 seconds",
+                            15_000L to "15 seconds (Default)",
+                            30_000L to "30 seconds"
+                        ).forEach { (ms, label) ->
+                            val selected = uiState.smartRewindMs == ms
+                            Surface(
+                                onClick = {
+                                    viewModel.onSmartRewindChanged(ms)
+                                    showSmartRewindDialog = false
+                                },
+                                shape = RoundedCornerShape(BookPlayerTheme.shapes.small),
+                                color = if (selected) BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.15f) else Color.Transparent,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp, horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (selected) BookPlayerTheme.colors.accentPrimary else BookPlayerTheme.colors.textPrimary,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = BookPlayerTheme.colors.accentPrimary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showSmartRewindDialog = false }) {
+                        Text("Cancel", color = BookPlayerTheme.colors.textSecondary)
+                    }
+                }
+            )
+        }
     }
 }
 
@@ -314,9 +485,10 @@ private fun ThemeCarousel(
     onSelected: (ThemePreset) -> Unit
 ) {
     LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(BookPlayerTheme.spacing.medium)
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(vertical = 4.dp)
     ) {
-        items(ThemePreset.values()) { preset ->
+        items(ThemePreset.entries.toTypedArray()) { preset ->
             ThemeCard(
                 preset = preset,
                 isSelected = preset == selected,
@@ -332,47 +504,205 @@ private fun ThemeCard(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
-    val name = preset.name.replace("([a-z])([A-Z])".toRegex(), "$1 $2")
+    val presetColors = getThemeColors(preset)
+    val haptic = LocalHapticFeedback.current
+
+    val cardBorderColor by animateColorAsState(
+        targetValue = if (isSelected) BookPlayerTheme.colors.accentSecondary else BookPlayerTheme.colors.borderColor,
+        label = "border"
+    )
+    val cardBgColor by animateColorAsState(
+        targetValue = if (isSelected) BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.12f) else BookPlayerTheme.colors.bgSurface,
+        label = "bg"
+    )
 
     Surface(
         modifier = Modifier
-            .width(110.dp)
-            .clickable(onClick = onClick),
-        color = if (isSelected) BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.14f) else BookPlayerTheme.colors.bgSurface,
-        shape = RoundedCornerShape(BookPlayerTheme.shapes.medium),
-        border = if (isSelected) BorderStroke(2.dp, BookPlayerTheme.colors.accentSecondary) else BorderStroke(1.dp, BookPlayerTheme.colors.borderColor)
+            .width(156.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onClick()
+            },
+        color = cardBgColor,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(if (isSelected) 2.dp else 1.dp, cardBorderColor)
     ) {
         Column(
-            modifier = Modifier.padding(BookPlayerTheme.spacing.medium),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier.padding(10.dp)
         ) {
+            // Miniature Theme Canvas Preview Box
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .background(getPresetColor(preset), RoundedCornerShape(10.dp))
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+                    .fillMaxWidth()
+                    .height(86.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(presetColors.bgBase)
+                    .border(1.dp, presetColors.borderColor, RoundedCornerShape(12.dp))
+                    .padding(8.dp)
+            ) {
+                // Top Tag & Check indicator
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(presetColors.accentPrimary.copy(alpha = 0.20f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = preset.badge,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.5.sp, fontWeight = FontWeight.Bold),
+                            color = presetColors.accentPrimary
+                        )
+                    }
+
+                    if (isSelected) {
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(BookPlayerTheme.colors.accentSecondary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = BookPlayerTheme.colors.onAccentSecondary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Mini Mock UI Surface inside Preview
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(presetColors.bgCard)
+                        .border(0.5.dp, presetColors.borderColor, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 7.dp, vertical = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        // Mini Title & Progress representation
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .width(42.dp)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(presetColors.textPrimary.copy(alpha = 0.85f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(26.dp)
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(1.5.dp))
+                                    .background(presetColors.accentHero)
+                            )
+                        }
+
+                        // Mini Play / Accent Button
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(presetColors.accentSecondary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                tint = presetColors.onAccentSecondary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(9.dp))
+
+            // Theme Name
             Text(
-                text = name,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                text = preset.displayName,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                 color = if (isSelected) BookPlayerTheme.colors.textPrimary else BookPlayerTheme.colors.textSecondary,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            // Color Theory Harmony
+            Text(
+                text = preset.harmonyType,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                color = presetColors.accentPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            // Theme Vibe Description
+            Text(
+                text = preset.description,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
+                color = BookPlayerTheme.colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
-private fun getPresetColor(preset: ThemePreset): Color {
-    return when (preset) {
-        ThemePreset.MoonlitKingdom -> Color(0xFF0D1230)
-        ThemePreset.ParchmentSaga -> Color(0xFFF5EEDC)
-        ThemePreset.AuroraRealms -> Color(0xFF120E2E)
-        ThemePreset.Obsidian -> Color(0xFF0F1115)
-        ThemePreset.MidnightCyber -> Color(0xFF08090E)
-        ThemePreset.NordicSlate -> Color(0xFF0F172A)
-        ThemePreset.SunsetEmber -> Color(0xFF180E10)
-        ThemePreset.OledBlack -> Color(0xFF000000)
+@Composable
+private fun ProLockBadge() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(BookPlayerTheme.shapes.pill),
+            color = BookPlayerTheme.colors.accentSecondary,
+            border = BorderStroke(1.dp, BookPlayerTheme.colors.accentSecondary)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(12.dp)
+                )
+                Text(
+                    text = "PRO",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            }
+        }
+        Icon(
+            imageVector = Icons.Default.ChevronRight,
+            contentDescription = null,
+            tint = BookPlayerTheme.colors.textMuted,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
@@ -397,7 +727,7 @@ private fun SettingsItem(
             modifier = Modifier
                 .size(36.dp)
                 .background(
-                    if (destructive) Color(0xFF7F1D1D).copy(alpha = 0.4f) else BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.12f),
+                    if (destructive) BookPlayerTheme.colors.statusError.copy(alpha = if (BookPlayerTheme.colors.isLightTheme) 0.12f else 0.22f) else BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.12f),
                     CircleShape
                 ),
             contentAlignment = Alignment.Center
@@ -405,7 +735,7 @@ private fun SettingsItem(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (destructive) Color(0xFFFCA5A5) else BookPlayerTheme.colors.accentPrimary,
+                tint = if (destructive) BookPlayerTheme.colors.statusError else BookPlayerTheme.colors.accentPrimary,
                 modifier = Modifier.size(17.dp)
             )
         }
@@ -415,7 +745,7 @@ private fun SettingsItem(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
-                color = if (destructive) Color(0xFFFECACA) else BookPlayerTheme.colors.textPrimary
+                color = if (destructive) BookPlayerTheme.colors.statusError else BookPlayerTheme.colors.textPrimary
             )
             Text(
                 text = subtitle,

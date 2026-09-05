@@ -1,15 +1,21 @@
 package com.book.player.ui.audio
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -18,6 +24,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -27,7 +34,11 @@ import com.book.player.ui.components.GlassCard
 import com.book.player.ui.theme.BookPlayerTheme
 
 @Composable
-fun AudioEnhancementsScreen(onBackClick: () -> Unit) {
+fun AudioEnhancementsScreen(
+    onBackClick: () -> Unit,
+    isPro: Boolean = true,
+    onProClick: () -> Unit = {}
+) {
     val state by AudioEngine.state.collectAsState()
     val scrollState = rememberScrollState()
 
@@ -61,8 +72,17 @@ fun AudioEnhancementsScreen(onBackClick: () -> Unit) {
             Column(
                 modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.medium)
             ) {
+                if (!isPro) {
+                    EnhancementsProBanner(onProClick = onProClick)
+                    Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.medium))
+                }
+
                 SectionTitle("Loudness Enhancer")
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                GlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (isPro) 1f else 0.5f)
+                ) {
                     Column(modifier = Modifier.padding(BookPlayerTheme.spacing.large)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -77,7 +97,10 @@ fun AudioEnhancementsScreen(onBackClick: () -> Unit) {
                             )
                             Switch(
                                 checked = state.loudnessEnabled,
-                                onCheckedChange = { AudioEngine.setLoudnessEnabled(it) },
+                                onCheckedChange = {
+                                    if (isPro) AudioEngine.setLoudnessEnabled(it) else onProClick()
+                                },
+                                enabled = isPro,
                                 colors = SwitchDefaults.colors(
                                     checkedTrackColor = BookPlayerTheme.colors.accentSecondary,
                                     checkedThumbColor = Color.White
@@ -92,8 +115,9 @@ fun AudioEnhancementsScreen(onBackClick: () -> Unit) {
                         if (state.loudnessEnabled) {
                             Slider(
                                 value = state.loudnessGain.toFloat(),
-                                onValueChange = { AudioEngine.setLoudnessGain(it.toInt()) },
+                                onValueChange = { if (isPro) AudioEngine.setLoudnessGain(it.toInt()) },
                                 valueRange = 0f..500f,
+                                enabled = isPro,
                                 colors = SliderDefaults.colors(
                                     thumbColor = BookPlayerTheme.colors.accentPrimary,
                                     activeTrackColor = BookPlayerTheme.colors.accentPrimary,
@@ -105,18 +129,20 @@ fun AudioEnhancementsScreen(onBackClick: () -> Unit) {
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "0 mB",
+                                    text = "+0.0 dB",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = BookPlayerTheme.colors.textMuted
                                 )
                                 Text(
-                                    text = "500 mB",
+                                    text = "+5.0 dB",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = BookPlayerTheme.colors.textMuted
                                 )
                             }
+                            val gainDb = state.loudnessGain / 100.0
+                            val gainLabel = if (gainDb > 0) String.format(java.util.Locale.US, "+%.1f dB", gainDb) else "0.0 dB"
                             Text(
-                                text = "Gain: ${state.loudnessGain} mB",
+                                text = "Gain: $gainLabel",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = BookPlayerTheme.colors.accentPrimary
                             )
@@ -127,7 +153,11 @@ fun AudioEnhancementsScreen(onBackClick: () -> Unit) {
                 Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.xlarge))
 
                 SectionTitle("Bass Boost")
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                GlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (isPro) 1f else 0.5f)
+                ) {
                     Column(modifier = Modifier.padding(BookPlayerTheme.spacing.large)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -142,7 +172,10 @@ fun AudioEnhancementsScreen(onBackClick: () -> Unit) {
                             )
                             Switch(
                                 checked = state.bassBoostEnabled,
-                                onCheckedChange = { AudioEngine.setBassBoostEnabled(it) },
+                                onCheckedChange = {
+                                    if (isPro) AudioEngine.setBassBoostEnabled(it) else onProClick()
+                                },
+                                enabled = isPro,
                                 colors = SwitchDefaults.colors(
                                     checkedTrackColor = BookPlayerTheme.colors.accentSecondary,
                                     checkedThumbColor = Color.White
@@ -157,8 +190,9 @@ fun AudioEnhancementsScreen(onBackClick: () -> Unit) {
                         if (state.bassBoostEnabled) {
                             Slider(
                                 value = state.bassBoostStrength.toFloat(),
-                                onValueChange = { AudioEngine.setBassBoostStrength(it.toInt()) },
+                                onValueChange = { if (isPro) AudioEngine.setBassBoostStrength(it.toInt()) },
                                 valueRange = 0f..1000f,
+                                enabled = isPro,
                                 colors = SliderDefaults.colors(
                                     thumbColor = BookPlayerTheme.colors.accentPrimary,
                                     activeTrackColor = BookPlayerTheme.colors.accentPrimary,
@@ -166,7 +200,7 @@ fun AudioEnhancementsScreen(onBackClick: () -> Unit) {
                                 )
                             )
                             Text(
-                                text = "Strength: ${state.bassBoostStrength}",
+                                text = "Strength: ${(state.bassBoostStrength / 10)}%",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = BookPlayerTheme.colors.accentPrimary
                             )
@@ -175,6 +209,76 @@ fun AudioEnhancementsScreen(onBackClick: () -> Unit) {
                 }
 
                 Spacer(modifier = Modifier.height(32.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun EnhancementsProBanner(onProClick: () -> Unit) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(BookPlayerTheme.spacing.large),
+            verticalArrangement = Arrangement.spacedBy(BookPlayerTheme.spacing.medium)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(BookPlayerTheme.spacing.small)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = BookPlayerTheme.colors.accentSecondary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = "Audio Enhancements is Pro",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = BookPlayerTheme.colors.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    shape = RoundedCornerShape(BookPlayerTheme.shapes.pill),
+                    color = BookPlayerTheme.colors.accentSecondary,
+                    border = BorderStroke(1.dp, BookPlayerTheme.colors.accentSecondary)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "PRO",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+            Button(
+                onClick = onProClick,
+                shape = RoundedCornerShape(BookPlayerTheme.shapes.button),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BookPlayerTheme.colors.accentSecondary,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Unlock Pro",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

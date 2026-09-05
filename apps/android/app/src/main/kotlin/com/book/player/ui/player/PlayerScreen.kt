@@ -1,0 +1,1194 @@
+package com.book.player.ui.player
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.book.player.model.Chapter
+import com.book.player.playback.PlayerController
+import com.book.player.playback.PlaybackState
+import com.book.player.playback.SleepTimerMode
+import com.book.player.ui.components.AudioboolBackground
+import com.book.player.ui.components.GlassCard
+import com.book.player.ui.player.components.BookmarkSheet
+import com.book.player.ui.player.components.ChapterSelectionSheet
+import com.book.player.ui.player.components.SleepTimerSheet
+import com.book.player.ui.player.components.SlimSeekBar
+import com.book.player.ui.player.components.SpeedSheet
+import com.book.player.ui.player.fluid.AmbientEngine
+import com.book.player.ui.player.fluid.AmbientFluidBackdrop
+import com.book.player.ui.player.fluid.CoverPalette
+import com.book.player.ui.player.fluid.FluidPalette
+import com.book.player.ui.theme.BookPlayerTheme
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+@Composable
+fun PlayerScreen(
+    controller: PlayerController,
+    onBackClick: () -> Unit,
+    isPro: Boolean = true,
+    onProClick: () -> Unit = {}
+) {
+    val book by controller.currentBook.collectAsState()
+    val peaks by controller.waveformPeaks.collectAsState()
+    val chapters by controller.chapters.collectAsState()
+    val currentChapter by controller.currentChapter.collectAsState()
+    val bookmarks by controller.bookmarks.collectAsState()
+    val completedBook by controller.completedBook.collectAsState()
+    val sleepTimerMode by controller.sleepTimerMode.collectAsState()
+    val sleepTimerRemaining by controller.sleepTimerRemaining.collectAsState()
+    val shakeToSnoozeEnabled by controller.shakeToSnoozeEnabled.collectAsState()
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    // Rarely-changing playback flags, split from the hot position flow so the
+    // 500 ms position ticks never recompose this screen body.
+    val playing by produceState(false, controller) {
+        controller.playbackState.map { it.isPlaying }.distinctUntilChanged().collect { value = it }
+    }
+    val buffering by produceState(false, controller) {
+        controller.playbackState.map { it.isBuffering }.distinctUntilChanged().collect { value = it }
+    }
+
+    // Fluid engine + palette (spec: palette extracted once per cover, state lives in engine).
+    // Playback-driven values (isPlaying, energy target) are pushed from a flow
+    // collector below — the screen body no longer recomposes on every tick.
+    val fluidEngine = remember { AmbientEngine() }
+    FluidBinding(controller, fluidEngine, peaks)
+    val themeBgInt = BookPlayerTheme.colors.bgBase.toArgb()
+    val themeAcInt = BookPlayerTheme.colors.accentSecondary.toArgb()
+    val fluidPalette by produceState<FluidPalette>(
+        initialValue = FluidPalette.fallback(
+            android.graphics.Color.red(themeBgInt) / 255f, android.graphics.Color.green(themeBgInt) / 255f, android.graphics.Color.blue(themeBgInt) / 255f,
+            android.graphics.Color.red(themeAcInt) / 255f, android.graphics.Color.green(themeAcInt) / 255f, android.graphics.Color.blue(themeAcInt) / 255f,
+            android.graphics.Color.red(themeAcInt) / 255f, android.graphics.Color.green(themeAcInt) / 255f, android.graphics.Color.blue(themeAcInt) / 255f
+        ),
+        key1 = book?.cover_art_path
+    ) {
+        val path = book?.cover_art_path
+        value = if (path != null && File(path).exists()) {
+            withContext(Dispatchers.IO) { CoverPalette.extract(path, themeBgInt, themeAcInt) } ?: value
+        } else value
+    }
+
+    // Cover geometry for the fluid's cover-centered field (normalized 0..1).
+    var rootSize by remember { mutableStateOf(IntSize.Zero) }
+    var coverCenterX by remember { mutableFloatStateOf(0.5f) }
+    var coverCenterY by remember { mutableFloatStateOf(0.32f) }
+    var coverRadiusW by remember { mutableFloatStateOf(0.38f) }
+
+    var showChapterSheet by remember { mutableStateOf(false) }
+    var showBookmarkSheet by remember { mutableStateOf(false) }
+    var showSpeedSheet by remember { mutableStateOf(false) }
+    var showSleepSheet by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+
+    if (book == null) {
+        EmptyPlayerView(onBackClick)
+        return
+    }
+
+    AudioboolBackground {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { rootSize = it }
+        ) {
+            // Immersive backdrop: blurred cover at low opacity
+            if (book?.cover_art_path != null && coverFileExists(book?.cover_art_path)) {
+                AsyncImage(
+                    model = File(book?.cover_art_path!!),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blur(50.dp),
+                    contentScale = ContentScale.Crop,
+                    alpha = 0.13f
+                )
+            }
+
+            // Fluid atmosphere — drawn above the cover blur so it reads (spec: 1/2 res, GPU shader).
+            AmbientFluidBackdrop(
+                engine = fluidEngine,
+                palette = fluidPalette,
+                coverCenterX = coverCenterX,
+                coverCenterY = coverCenterY,
+                coverRadiusW = coverRadiusW,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // Feathered gradient — very light so fluid colour breathes
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                BookPlayerTheme.colors.bgBase.copy(alpha = 0.02f),
+                                BookPlayerTheme.colors.bgBase.copy(alpha = 0.08f),
+                                BookPlayerTheme.colors.bgBase.copy(alpha = 0.28f)
+                            )
+                        )
+                    )
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+            ) {
+                // Top Bar (pinned with soft scrim gradient)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    BookPlayerTheme.colors.bgBase.copy(alpha = 0.92f),
+                                    BookPlayerTheme.colors.bgBase.copy(alpha = 0.60f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = BookPlayerTheme.spacing.large, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PillIconButton(onClick = onBackClick) {
+                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close", tint = BookPlayerTheme.colors.textPrimary)
+                        }
+                        Text(
+                            text = "Now Playing",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BookPlayerTheme.colors.textSecondary
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            SleepChip(controller, onChipClick = { showSleepSheet = true })
+                            Box {
+                                PillIconButton(onClick = { showMoreMenu = true }) {
+                                    Icon(Icons.Default.MoreVert, contentDescription = "More", tint = BookPlayerTheme.colors.textPrimary)
+                                }
+                                DropdownMenu(
+                                    expanded = showMoreMenu,
+                                    onDismissRequest = { showMoreMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Chapters") },
+                                        leadingIcon = { Icon(Icons.Default.MenuBook, contentDescription = null) },
+                                        onClick = { showMoreMenu = false; showChapterSheet = true }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Playback Speed") },
+                                        leadingIcon = { Icon(Icons.Default.Speed, contentDescription = null) },
+                                        onClick = { showMoreMenu = false; showSpeedSheet = true }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Sleep Timer") },
+                                        leadingIcon = { Icon(Icons.Default.Bedtime, contentDescription = null) },
+                                        onClick = { showMoreMenu = false; showSleepSheet = true }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Bookmarks") },
+                                        leadingIcon = { Icon(Icons.Default.Bookmark, contentDescription = null) },
+                                        onClick = { showMoreMenu = false; showBookmarkSheet = true }
+                                    )
+                                    SkipSilenceMenuItem(controller)
+                                    ChapterMarksMenuItem(controller)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Playback error banner (self-collecting: recomposes only on error changes)
+                ErrorBanner(controller)
+
+                // Scrollable content
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = BookPlayerTheme.spacing.large)
+                        .padding(top = 4.dp, bottom = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    // Artwork with glow — also feeds the fluid's cover center.
+                    Box(
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            if (rootSize == IntSize.Zero) return@onGloballyPositioned
+                            val pos = coords.positionInRoot()
+                            val size = coords.size
+                            val cx = (pos.x + size.width / 2f) / rootSize.width
+                            val cy = (pos.y + size.height / 2f) / rootSize.height
+                            coverCenterX = cx.coerceIn(0f, 1f)
+                            coverCenterY = cy.coerceIn(0f, 1f)
+                            coverRadiusW = (size.width * 0.55f / rootSize.width).coerceIn(0.12f, 0.6f)
+                        }
+                    ) {
+                        PlayerArtwork(
+                            coverArtPath = book?.cover_art_path,
+                            isPlaying = playing,
+                            onRewind = { controller.skipBy(-15) },
+                            onForward = { controller.skipBy(30) }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // Metadata
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = book?.title ?: "",
+                            style = BookPlayerTheme.typography.serifTitle,
+                            color = BookPlayerTheme.colors.textPrimary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.clickable(onClick = {})
+                        ) {
+                            Text(
+                                text = book?.author ?: "Unknown Author",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = BookPlayerTheme.colors.accentPrimary
+                            )
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = BookPlayerTheme.colors.accentPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        if (book?.narrator != null || book?.series != null) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = listOfNotNull(
+                                    book?.series,
+                                    book?.narrator?.let { "Narrated by $it" }
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BookPlayerTheme.colors.textMuted,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Chapter card (single entry point to the chapter sheet)
+                    if (chapters.isNotEmpty()) {
+                        GlassCard(
+                            onClick = { showChapterSheet = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Chapter ${(currentChapter?.chapter_index ?: 0) + 1} of ${chapters.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = BookPlayerTheme.colors.accentSecondary,
+                                        maxLines = 1
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = currentChapter?.title ?: chapters.firstOrNull()?.title ?: "",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = BookPlayerTheme.colors.textPrimary
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = BookPlayerTheme.colors.textMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
+                    }
+
+                    // Slim Seeker + timestamps (self-collecting leaves)
+                    SeekSection(controller)
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Transport Controls
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PlayerIconButton(Icons.Default.Replay30, "Rewind 30s") { controller.skipBy(-30) }
+                        PlayerIconButton(Icons.Default.SkipPrevious, "Previous Chapter", large = true) { controller.jumpToChapter(-1) }
+
+                        Surface(
+                            onClick = { controller.togglePlayPause() },
+                            modifier = Modifier
+                                .size(72.dp)
+                                .shadow(
+                                    elevation = 20.dp,
+                                    shape = RoundedCornerShape(50),
+                                    ambientColor = BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.5f),
+                                    spotColor = BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.5f)
+                                ),
+                            shape = RoundedCornerShape(50),
+                            color = BookPlayerTheme.colors.accentSecondary
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                if (buffering && !playing) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(32.dp),
+                                        color = BookPlayerTheme.colors.onAccentSecondary,
+                                        strokeWidth = 3.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                        contentDescription = "Play/Pause",
+                                        modifier = Modifier.size(36.dp),
+                                        tint = BookPlayerTheme.colors.onAccentSecondary
+                                    )
+                                }
+                            }
+                        }
+
+                        PlayerIconButton(Icons.Default.SkipNext, "Next Chapter", large = true) { controller.jumpToChapter(1) }
+                        PlayerIconButton(Icons.Default.Forward30, "Forward 30s") { controller.skipBy(30) }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Secondary glass panel: speed / sleep / bookmark / chapters
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SpeedPanelAction(controller, onOpen = { showSpeedSheet = true }, modifier = Modifier.weight(1f))
+                            PanelDivider()
+                            SleepPanelAction(controller, onOpen = { showSleepSheet = true }, modifier = Modifier.weight(1f))
+                            PanelDivider()
+                            PanelAction(
+                                icon = Icons.Default.BookmarkBorder,
+                                label = "Bookmarks",
+                                modifier = Modifier.weight(1f)
+                            ) { showBookmarkSheet = true }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Stats glass panel (self-collecting: position-driven values only)
+                    StatsPanel(
+                        controller = controller,
+                        totalMs = book?.duration_ms ?: 0L,
+                        chaptersTotal = chapters.size,
+                        currentChapterIndex = currentChapter?.chapter_index
+                    )
+                }
+            }
+        }
+
+        // Sheets
+        if (showChapterSheet) {
+            ChapterSelectionSheet(
+                chapters = chapters,
+                currentChapterId = currentChapter?.chapter_id,
+                onChapterClick = {
+                    controller.seek(it.start_ms)
+                    showChapterSheet = false
+                },
+                onDismiss = { showChapterSheet = false }
+            )
+        }
+
+        if (showBookmarkSheet) {
+            BookmarkSheet(
+                bookmarks = bookmarks,
+                onBookmarkClick = {
+                    controller.seek(it.position_ms)
+                    showBookmarkSheet = false
+                },
+                onDeleteClick = { controller.deleteBookmark(it.id) },
+                onDismiss = { showBookmarkSheet = false },
+                isPro = isPro,
+                onProClick = onProClick,
+                controller = controller
+            )
+        }
+
+        if (showSpeedSheet) {
+            // Only collected while the sheet is open.
+            val sheetSpeed by controller.playbackState.map { it.speed }
+                .distinctUntilChanged().collectAsState(initial = 1f)
+            SpeedSheet(
+                currentSpeed = sheetSpeed,
+                onSpeedSelected = { controller.setSpeed(it) },
+                onDismiss = { showSpeedSheet = false }
+            )
+        }
+
+        if (showSleepSheet) {
+            SleepTimerSheet(
+                onSelectCountdown = { controller.setSleepTimer(it) },
+                onSelectEndOfChapter = { controller.setSleepTimerEndOfChapter() },
+                onTurnOff = { controller.cancelSleepTimer() },
+                shakeToSnoozeEnabled = shakeToSnoozeEnabled,
+                onToggleShakeToSnooze = { controller.setShakeToSnooze(it) },
+                isTimerActive = sleepTimerMode != SleepTimerMode.Off && sleepTimerRemaining > 0,
+                onSnoozeClick = { controller.snoozeSleepTimer() },
+                onDismiss = { showSleepSheet = false }
+            )
+        }
+
+        completedBook?.let { finished ->
+            val sizeMb = finished.file_size / (1024 * 1024)
+            AlertDialog(
+                onDismissRequest = { controller.consumeCompleted() },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = BookPlayerTheme.colors.accentSecondary,
+                        modifier = Modifier.size(36.dp)
+                    )
+                },
+                title = {
+                    Text(
+                        text = "Book Completed!",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = BookPlayerTheme.colors.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                text = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "You've finished listening to \"${finished.title}\".",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = BookPlayerTheme.colors.textPrimary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = if (sizeMb > 0) {
+                                "Would you like to keep this in your library or free up $sizeMb MB of device storage?"
+                            } else {
+                                "Would you like to keep this in your library or remove the file?"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BookPlayerTheme.colors.textMuted,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            coroutineScope.launch {
+                                controller.deleteFinishedBook(context, finished)
+                                onBackClick()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error
+                        ),
+                        shape = RoundedCornerShape(BookPlayerTheme.shapes.pill)
+                    ) {
+                        Text(
+                            text = if (sizeMb > 0) "Free $sizeMb MB" else "Delete File",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                },
+                dismissButton = {
+                    OutlinedButton(
+                        onClick = { controller.consumeCompleted() },
+                        shape = RoundedCornerShape(BookPlayerTheme.shapes.pill),
+                        border = BorderStroke(1.dp, BookPlayerTheme.colors.borderColor)
+                    ) {
+                        Text(
+                            text = "Keep in Library",
+                            color = BookPlayerTheme.colors.textPrimary
+                        )
+                    }
+                },
+                containerColor = BookPlayerTheme.colors.bgElevated
+            )
+        }
+    }
+}
+
+@Composable
+private fun PillIconButton(
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(BookPlayerTheme.shapes.pill),
+        color = BookPlayerTheme.colors.bgGlass,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+    ) {
+        Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun PanelDivider() {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .height(34.dp)
+            .background(Color.White.copy(alpha = 0.08f))
+    )
+}
+
+@Composable
+private fun PanelAction(
+    icon: ImageVector,
+    label: String,
+    value: String? = null,
+    active: Boolean = false,
+    iconVisible: Boolean = true,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier.clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (iconVisible) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (active) BookPlayerTheme.colors.accentPrimary else BookPlayerTheme.colors.textSecondary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Text(
+            text = value ?: label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (active) BookPlayerTheme.colors.accentPrimary else BookPlayerTheme.colors.textPrimary,
+            maxLines = 1
+        )
+        Text(
+            text = if (value != null) label else "",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (active) BookPlayerTheme.colors.accentPrimary else BookPlayerTheme.colors.textMuted,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun StatSegment(
+    icon: ImageVector,
+    value: String,
+    label: String,
+    showRing: Int? = null,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        if (showRing != null) {
+            val ringAccent = BookPlayerTheme.colors.accentPrimary
+            Box(
+                modifier = Modifier.size(22.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val stroke = 3.dp.toPx()
+                    drawArc(
+                        color = Color.White.copy(alpha = 0.1f),
+                        startAngle = -90f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                        size = Size(size.width, size.height)
+                    )
+                    drawArc(
+                        color = ringAccent,
+                        startAngle = -90f,
+                        sweepAngle = 360f * (showRing / 100f),
+                        useCenter = false,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                        size = Size(size.width, size.height)
+                    )
+                }
+            }
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = BookPlayerTheme.colors.textMuted,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(7.dp))
+        Column {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = BookPlayerTheme.colors.textPrimary,
+                maxLines = 1
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = BookPlayerTheme.colors.textMuted,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyPlayerView(onBackClick: () -> Unit) {
+    AudioboolBackground {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .padding(horizontal = BookPlayerTheme.spacing.large),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PillIconButton(onClick = onBackClick) {
+                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close", tint = BookPlayerTheme.colors.textPrimary)
+                }
+                Text(
+                    text = "Now Playing",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = BookPlayerTheme.colors.textSecondary
+                )
+                Spacer(modifier = Modifier.size(40.dp))
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            Box(
+                modifier = Modifier
+                    .size(120.dp)
+                    .shadow(
+                        elevation = 20.dp,
+                        shape = RoundedCornerShape(BookPlayerTheme.shapes.card),
+                        ambientColor = BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.35f),
+                        spotColor = BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.35f)
+                    )
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(BookPlayerTheme.colors.bgElevated, BookPlayerTheme.colors.bgCard)
+                        ),
+                        RoundedCornerShape(BookPlayerTheme.shapes.card)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Headphones,
+                    contentDescription = null,
+                    modifier = Modifier.size(48.dp),
+                    tint = BookPlayerTheme.colors.accentPrimary
+                )
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Text(
+                text = "Nothing playing yet",
+                style = BookPlayerTheme.typography.serifTitle,
+                color = BookPlayerTheme.colors.textPrimary,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Pick a book from your library\nto start listening",
+                style = MaterialTheme.typography.bodyMedium,
+                color = BookPlayerTheme.colors.textSecondary,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun PlayerArtwork(
+    coverArtPath: String?,
+    isPlaying: Boolean,
+    onRewind: (() -> Unit)? = null,
+    onForward: (() -> Unit)? = null
+) {
+    val ringColor by animateColorAsState(
+        targetValue = BookPlayerTheme.colors.accentSecondary.copy(alpha = if (isPlaying) 0.5f else 0.15f),
+        animationSpec = tween(durationMillis = 400),
+        label = "ring"
+    )
+    val glow by animateFloatAsState(
+        targetValue = if (isPlaying) 34f else 12f,
+        animationSpec = tween(durationMillis = 400),
+        label = "glow"
+    )
+    val haptics = LocalHapticFeedback.current
+    var gestureHint by remember { mutableStateOf<String?>(null) }
+    var gestureSide by remember { mutableStateOf<Alignment>(Alignment.Center) }
+
+    LaunchedEffect(gestureHint) {
+        if (gestureHint != null) {
+            kotlinx.coroutines.delay(650)
+            gestureHint = null
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .size(230.dp)
+            .shadow(
+                elevation = glow.dp,
+                shape = RoundedCornerShape(BookPlayerTheme.shapes.card),
+                ambientColor = ringColor,
+                spotColor = ringColor
+            )
+            .clip(RoundedCornerShape(BookPlayerTheme.shapes.card))
+            .background(
+                brush = Brush.verticalGradient(
+                    listOf(BookPlayerTheme.colors.bgElevated, BookPlayerTheme.colors.bgCard)
+                ),
+                shape = RoundedCornerShape(BookPlayerTheme.shapes.card)
+            )
+            .pointerInput(onRewind, onForward) {
+                detectTapGestures(
+                    onDoubleTap = { offset ->
+                        if (offset.x < size.width / 2f) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            gestureHint = "-15s"
+                            gestureSide = Alignment.CenterStart
+                            onRewind?.invoke()
+                        } else {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            gestureHint = "+30s"
+                            gestureSide = Alignment.CenterEnd
+                            onForward?.invoke()
+                        }
+                    }
+                )
+            }
+    ) {
+        if (coverFileExists(coverArtPath)) {
+            AsyncImage(
+                model = coverArtPath?.let { File(it) },
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AutoStories,
+                    contentDescription = null,
+                    modifier = Modifier.size(80.dp),
+                    tint = BookPlayerTheme.colors.textMuted
+                )
+            }
+        }
+
+        // Double-tap visual feedback pill overlay
+        if (gestureHint != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.35f)),
+                contentAlignment = gestureSide
+            ) {
+                Surface(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    shape = RoundedCornerShape(50),
+                    color = BookPlayerTheme.colors.bgElevated.copy(alpha = 0.92f),
+                    border = BorderStroke(1.dp, BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.6f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (gestureHint == "-15s") Icons.Default.Replay else Icons.Default.FastForward,
+                            contentDescription = null,
+                            tint = BookPlayerTheme.colors.accentSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = gestureHint ?: "",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = BookPlayerTheme.colors.textPrimary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerIconButton(
+    icon: ImageVector,
+    description: String,
+    large: Boolean = false,
+    onClick: () -> Unit
+) {
+    IconButton(onClick = onClick) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            modifier = Modifier.size(if (large) 38.dp else 30.dp),
+            tint = BookPlayerTheme.colors.textPrimary
+        )
+    }
+}
+
+/**
+ * Pushes playback-driven values into the ambient engine from a flow
+ * collector. Runs per tick without recomposing any UI.
+ */
+@Composable
+private fun FluidBinding(controller: PlayerController, engine: AmbientEngine, peaks: List<Float>) {
+    LaunchedEffect(controller, peaks) {
+        controller.playbackState.collect { st ->
+            engine.setPlaying(st.isPlaying)
+            val raw = if (peaks.isEmpty() || st.durationMs <= 0L) 0.35f
+            else peaks.getOrElse(((st.positionMs.toFloat() / st.durationMs) * (peaks.size - 1)).toInt().coerceIn(0, peaks.size - 1)) { 0.35f }
+            engine.setAudioTarget(raw)
+        }
+    }
+}
+
+/** Countdown chip in the top bar; recomposes only while a timer runs. */
+@Composable
+private fun SleepChip(controller: PlayerController, onChipClick: () -> Unit) {
+    val mode by controller.sleepTimerMode.collectAsState()
+    val remaining by controller.sleepTimerRemaining.collectAsState()
+    if (mode == SleepTimerMode.Off || remaining <= 0) return
+    Surface(
+        onClick = onChipClick,
+        shape = RoundedCornerShape(BookPlayerTheme.shapes.pill),
+        color = BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.3f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.Bedtime,
+                contentDescription = null,
+                tint = BookPlayerTheme.colors.accentPrimary,
+                modifier = Modifier.size(14.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = formatSleepTime(remaining),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = BookPlayerTheme.colors.accentPrimary
+            )
+        }
+    }
+    Spacer(modifier = Modifier.width(8.dp))
+}
+
+@Composable
+private fun SkipSilenceMenuItem(controller: PlayerController) {
+    val skipSilence by controller.playbackState.map { it.skipSilence }
+        .distinctUntilChanged().collectAsState(initial = false)
+    DropdownMenuItem(
+        text = { Text("Skip Silence") },
+        trailingIcon = {
+            if (skipSilence) {
+                Icon(Icons.Default.Check, contentDescription = null, tint = BookPlayerTheme.colors.accentPrimary)
+            }
+        },
+        leadingIcon = { Icon(Icons.Default.FastForward, contentDescription = null) },
+        onClick = { controller.setSkipSilence(!skipSilence) }
+    )
+}
+
+@Composable
+private fun ChapterMarksMenuItem(controller: PlayerController) {
+    val showMarks by controller.showChapterMarks.collectAsState()
+    DropdownMenuItem(
+        text = { Text("Chapter Marks on Bar") },
+        trailingIcon = {
+            if (showMarks) {
+                Icon(Icons.Default.Check, contentDescription = null, tint = BookPlayerTheme.colors.accentPrimary)
+            }
+        },
+        leadingIcon = { Icon(Icons.Default.Bookmarks, contentDescription = null) },
+        onClick = { controller.setShowChapterMarks(!showMarks) }
+    )
+}
+
+@Composable
+private fun ErrorBanner(controller: PlayerController) {
+    val state by controller.playbackState.collectAsState()
+    state.error?.let { error ->
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = BookPlayerTheme.spacing.large, vertical = 4.dp),
+            shape = RoundedCornerShape(BookPlayerTheme.shapes.card),
+            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.9f)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ErrorOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Playback error: ${error.lowercase().replace('_', ' ')}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Dismiss",
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clickable { controller.clearError() }
+                )
+            }
+        }
+    }
+}
+
+/** Seek bar + elapsed/remaining labels; the only per-tick UI on this screen. */
+@Composable
+private fun SeekSection(controller: PlayerController) {
+    val state by controller.playbackState.collectAsState()
+    val chapters by controller.chapters.collectAsState()
+    val showChapterMarks by controller.showChapterMarks.collectAsState()
+    val progress = if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else 0f
+    SlimSeekBar(
+        progress = progress,
+        onSeek = { controller.seek((it * state.durationMs).toLong()) },
+        durationMs = state.durationMs,
+        chapters = chapters,
+        showChapterMarks = showChapterMarks,
+        previewFormatter = ::formatTime
+    )
+
+    Spacer(modifier = Modifier.height(6.dp))
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(formatTime(state.positionMs), style = MaterialTheme.typography.labelSmall, color = BookPlayerTheme.colors.textSecondary)
+        Text("-" + formatTime(maxOf(0, state.durationMs - state.positionMs)), style = MaterialTheme.typography.labelSmall, color = BookPlayerTheme.colors.textMuted)
+    }
+}
+
+@Composable
+private fun SpeedPanelAction(
+    controller: PlayerController,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val speed by controller.playbackState.map { it.speed }
+        .distinctUntilChanged().collectAsState(initial = 1f)
+    PanelAction(
+        icon = Icons.Default.Speed,
+        iconVisible = false,
+        label = "Speed",
+        value = "${formatSpeed(speed)}x",
+        modifier = modifier
+    ) { onOpen() }
+}
+
+@Composable
+private fun SleepPanelAction(
+    controller: PlayerController,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val mode by controller.sleepTimerMode.collectAsState()
+    val remaining by controller.sleepTimerRemaining.collectAsState()
+    val active = mode != SleepTimerMode.Off && remaining > 0
+    PanelAction(
+        icon = Icons.Default.Bedtime,
+        label = "Sleep",
+        value = if (active) formatSleepTime(remaining) else null,
+        active = active,
+        modifier = modifier
+    ) { onOpen() }
+}
+
+@Composable
+private fun StatsPanel(
+    controller: PlayerController,
+    totalMs: Long,
+    chaptersTotal: Int,
+    currentChapterIndex: Int?
+) {
+    val state by controller.playbackState.collectAsState()
+    val completed = if (state.durationMs > 0) ((state.positionMs * 100) / state.durationMs).toInt() else 0
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            StatSegment(
+                icon = Icons.Default.Schedule,
+                value = formatTotal(totalMs),
+                label = "Total Time",
+                modifier = Modifier.weight(1f)
+            )
+            PanelDivider()
+            StatSegment(
+                icon = Icons.Default.BarChart,
+                value = "$completed%",
+                label = "Completed",
+                showRing = completed,
+                modifier = Modifier.weight(1f)
+            )
+            PanelDivider()
+            StatSegment(
+                icon = Icons.Default.Headphones,
+                value = formatTotal(maxOf(0L, totalMs - state.positionMs)),
+                label = "Left in Book",
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+private fun formatSpeed(speed: Float): String {
+    return if (speed == speed.toInt().toFloat()) speed.toInt().toString() else "%.2f".format(speed)
+}
+
+/** Cached existence check — avoids disk stat on every recomposition (position ticker recomposes 2x/s). */
+@Composable
+private fun coverFileExists(path: String?): Boolean =
+    path != null && androidx.compose.runtime.remember(path) { File(path).exists() }
+
+private fun formatSleepTime(ms: Long): String {
+    val totalSec = ms / 1000
+    val hours = totalSec / 3600
+    val minutes = (totalSec % 3600) / 60
+    val seconds = totalSec % 60
+    return if (hours > 0) {
+        "%d:%02d:%02d".format(hours, minutes, seconds)
+    } else {
+        "%d:%02d".format(minutes, seconds)
+    }
+}
+
+private fun formatTime(ms: Long): String {
+    val seconds = (ms / 1000) % 60
+    val minutes = (ms / (1000 * 60)) % 60
+    val hours = ms / (1000 * 60 * 60)
+    return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%02d:%02d".format(minutes, seconds)
+}
+
+private fun formatTotal(ms: Long): String {
+    val totalSeconds = ms / 1000
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    return if (hours > 0) "${hours}h ${minutes}m" else "${minutes}m"
+}
