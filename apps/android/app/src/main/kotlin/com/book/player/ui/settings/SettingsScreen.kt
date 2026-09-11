@@ -29,6 +29,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,6 +60,7 @@ private sealed interface SettingsDestination {
     object Premium : SettingsDestination
     object AboutHelp : SettingsDestination
     object Preferences : SettingsDestination
+    object About : SettingsDestination
 }
 
 private data class SearchEntry(
@@ -100,6 +102,7 @@ fun SettingsScreen(
     var cleanupReport by remember { mutableStateOf<CleanupReport?>(null) }
     var isAnalyzingCleanup by remember { mutableStateOf(false) }
     var infoDialog by remember { mutableStateOf<InfoMessage?>(null) }
+    var aboutTrustTaps by remember { mutableIntStateOf(0) }
     val cleanupScope = rememberCoroutineScope()
 
     BackHandler(enabled = destination != SettingsDestination.Hub) {
@@ -117,10 +120,6 @@ fun SettingsScreen(
         title = "Privacy",
         message = "BookPlayer is local-first. Your library, positions, bookmarks and settings stay on this device. No accounts, no ads, no tracking. Backups are plain files you own — share them nowhere unless you choose to."
     )
-    val aboutMessage = InfoMessage(
-        title = "About BookPlayer",
-        message = "BookPlayer 0.1.0 — a local-first audiobook player. It scans your audiobook folders, remembers your place, and plays everything offline. Built with passion, tuned for long listening sessions."
-    )
 
     BookPlayerBackground {
         when (destination) {
@@ -129,7 +128,8 @@ fun SettingsScreen(
                 playbackSummary = "$speedLabel · $rewindLabel",
                 audioSummary = if (isProForAudio) "$eqValue · $enhValue" else "Equalizer & enhancements",
                 isPro = isProForAudio,
-                onNavigate = { destination = it }
+                onNavigate = { destination = it },
+                onSecretFound = { viewModel.markSecretFound(it) }
             )
 
             SettingsDestination.Appearance -> SubScreen(
@@ -493,9 +493,9 @@ fun SettingsScreen(
                         SettingsDivider()
                         SettingsItem(
                             title = "About BookPlayer",
-                            subtitle = "Version 0.1.0 — built with passion",
+                            subtitle = "Version ${BookPlayerRelease.VERSION_LABEL} — explorers welcome",
                             icon = Icons.Default.Info,
-                            onClick = { infoDialog = aboutMessage }
+                            onClick = { destination = SettingsDestination.About }
                         )
                     }
                 }
@@ -506,7 +506,11 @@ fun SettingsScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.clickable {
+                            aboutTrustTaps++
+                            if (aboutTrustTaps >= 5) viewModel.markSecretFound(AboutSecret.TRUST_FALL.id)
+                        }
                     ) {
                         Icon(
                             imageVector = Icons.Default.Shield,
@@ -522,11 +526,24 @@ fun SettingsScreen(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "BookPlayer · Version 0.1.0",
+                        text = "BookPlayer · Version ${BookPlayerRelease.VERSION_LABEL}",
                         style = MaterialTheme.typography.labelSmall,
                         color = BookPlayerTheme.colors.textMuted
                     )
                 }
+            }
+
+            SettingsDestination.About -> SubScreen(
+                title = "About BookPlayer",
+                subtitle = "Version ${BookPlayerRelease.VERSION_LABEL}",
+                onBack = { destination = SettingsDestination.AboutHelp }
+            ) {
+                AboutContent(
+                    secretsFound = uiState.secretsFound,
+                    onSecretFound = { viewModel.markSecretFound(it) },
+                    crownedForCompletion = uiState.crownedForCompletion,
+                    onCrowned = { viewModel.markCrownedForCompletion() }
+                )
             }
 
             SettingsDestination.Preferences -> {
@@ -583,12 +600,12 @@ fun SettingsScreen(
                             SettingsDivider()
                             SettingsItem(
                                 title = "App updates",
-                                subtitle = "Version 0.1.0 · check for updates",
+                                subtitle = "Version ${BookPlayerRelease.VERSION_NAME} · check for updates",
                                 icon = Icons.Default.SystemUpdate,
                                 onClick = {
                                     infoDialog = InfoMessage(
                                         title = "App updates",
-                                        message = "BookPlayer 0.1.0 is installed. Updates arrive via the Play Store or your sideloaded APK — your library and settings are preserved."
+                                        message = "BookPlayer ${BookPlayerRelease.VERSION_LABEL} is installed. Updates arrive via the Play Store or your sideloaded APK — your library and settings are preserved."
                                     )
                                 }
                             )
@@ -879,10 +896,16 @@ private fun SettingsHub(
     playbackSummary: String,
     audioSummary: String,
     isPro: Boolean,
-    onNavigate: (SettingsDestination) -> Unit
+    onNavigate: (SettingsDestination) -> Unit,
+    onSecretFound: (String) -> Unit = {}
 ) {
     var searchQuery by remember { mutableStateOf("") }
+    var hubTrustTaps by remember { mutableIntStateOf(0) }
     val scrollState = rememberScrollState()
+    val secretWordHit = searchQuery.trim().lowercase() in SECRET_SEARCH_WORDS
+    LaunchedEffect(secretWordHit, searchQuery) {
+        if (secretWordHit) onSecretFound(AboutSecret.SECRET_WORD.id)
+    }
 
     fun matches(title: String, subtitle: String): Boolean {
         if (searchQuery.isBlank()) return true
@@ -911,7 +934,7 @@ private fun SettingsHub(
         SearchEntry(SettingsDestination.Premium, "Premium & Support", "Donate", "Support indie development", Icons.Default.VolunteerActivism),
         SearchEntry(SettingsDestination.Preferences, "About & Help", "Preferences", "Language, notifications, updates", Icons.Default.Settings),
         SearchEntry(SettingsDestination.AboutHelp, "About & Help", "Privacy", "Local-first policy and data handling", Icons.Default.PrivacyTip),
-        SearchEntry(SettingsDestination.AboutHelp, "About & Help", "About BookPlayer", "Version 0.1.0 — built with passion", Icons.Default.Info)
+        SearchEntry(SettingsDestination.About, "About & Help", "About BookPlayer", "Version ${BookPlayerRelease.VERSION_LABEL} — secrets inside", Icons.Default.Info)
     )
     val results = index.filter { matches(it.title, it.subtitle) }
     val isSearching = searchQuery.isNotBlank()
@@ -994,7 +1017,31 @@ private fun SettingsHub(
         Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
 
         if (isSearching) {
-            if (results.isEmpty()) {
+            if (secretWordHit) {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp, horizontal = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "\uD83D\uDC41 You whispered “$searchQuery”",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BookPlayerTheme.colors.accentSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "The search box pretends it heard nothing. The ledger knows better — check About.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BookPlayerTheme.colors.textMuted,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else if (results.isEmpty()) {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
@@ -1194,7 +1241,7 @@ private fun SettingsHub(
                 }
             }
 
-            // ---- Footer trust line ----
+            // ---- Footer trust line (poke it and see) ----
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1203,7 +1250,11 @@ private fun SettingsHub(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.clickable {
+                        hubTrustTaps++
+                        if (hubTrustTaps >= 5) onSecretFound(AboutSecret.TRUST_FALL.id)
+                    }
                 ) {
                     Icon(
                         imageVector = Icons.Default.Shield,
@@ -1219,7 +1270,7 @@ private fun SettingsHub(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "BookPlayer · Version 0.1.0",
+                    text = "BookPlayer · Version ${BookPlayerRelease.VERSION_LABEL}",
                     style = MaterialTheme.typography.labelSmall,
                     color = BookPlayerTheme.colors.textMuted
                 )

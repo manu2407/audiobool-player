@@ -17,7 +17,11 @@ data class SettingsUiState(
     val defaultSpeed: Float = 1.0f,
     val showChapterMarks: Boolean = false,
     /** Global skip-silence default. Per-book choices (player menu) override this. */
-    val skipSilenceDefault: Boolean = false
+    val skipSilenceDefault: Boolean = false,
+    /** About-page Easter egg progress — found secret ids. */
+    val secretsFound: Set<String> = emptySet(),
+    /** True once the 5/5 crowning celebration has fired. */
+    val crownedForCompletion: Boolean = false
 )
 
 class SettingsViewModel(
@@ -45,14 +49,18 @@ class SettingsViewModel(
                 ?: playbackStore.getSetting("default_speed")?.toFloatOrNull()
                 ?: 1.0f
             val skipDefault = playbackStore.getSetting("skip_silence")?.toBooleanStrictOrNull() ?: false
-            
+            val secrets = parseSecretsFound(playbackStore.getSetting(SECRETS_STORE_KEY))
+            val crowned = playbackStore.getSetting(CROWNED_STORE_KEY)?.toBooleanStrictOrNull() ?: false
+
             _uiState.update { state ->
                 state.copy(
                     themePreset = theme?.let { try { ThemePreset.valueOf(it) } catch(e: Exception) { null } } ?: ThemePreset.MoonlitKingdom,
                     smartRewindMs = rewind,
                     showChapterMarks = marks,
                     defaultSpeed = speed,
-                    skipSilenceDefault = skipDefault
+                    skipSilenceDefault = skipDefault,
+                    secretsFound = secrets,
+                    crownedForCompletion = crowned
                 )
             }
         }
@@ -83,6 +91,26 @@ class SettingsViewModel(
         _uiState.update { it.copy(defaultSpeed = speed) }
         viewModelScope.launch {
             playbackStore.setSetting("playback_speed", speed.toString())
+        }
+    }
+
+    /** Records an About-page Easter egg. Idempotent — repeats are no-ops. */
+    fun markSecretFound(id: String) {
+        val current = _uiState.value.secretsFound
+        if (id in current) return
+        val updated = withSecretFound(current, id)
+        _uiState.update { it.copy(secretsFound = current + id) }
+        viewModelScope.launch {
+            playbackStore.setSetting(SECRETS_STORE_KEY, updated)
+        }
+    }
+
+    /** Fires the one-time 5/5 crowning. Idempotent — repeats are no-ops. */
+    fun markCrownedForCompletion() {
+        if (_uiState.value.crownedForCompletion) return
+        _uiState.update { it.copy(crownedForCompletion = true) }
+        viewModelScope.launch {
+            playbackStore.setSetting(CROWNED_STORE_KEY, true.toString())
         }
     }
 
