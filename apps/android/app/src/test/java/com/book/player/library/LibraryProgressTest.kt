@@ -1,0 +1,97 @@
+package com.book.player.library
+
+import com.book.player.model.BookSummary
+import com.book.player.ui.library.LibraryCategory
+import com.book.player.ui.library.SortOption
+import com.book.player.ui.library.bookProgress
+import com.book.player.ui.library.isFinished
+import com.book.player.ui.library.matchesCategory
+import com.book.player.ui.library.toSql
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Unit tests for the pure Library helpers: progress math, completion
+ * detection, category matching and the UI-sort to SQL-sort mapping.
+ */
+class LibraryProgressTest {
+
+    private fun book(
+        position: Long? = null,
+        duration: Long = 3_600_000L,
+        lastPlayed: Long? = null,
+        favorite: Boolean = false
+    ) = BookSummary(
+        book_id = "b1",
+        file_path = "/lib/b.m4b",
+        fingerprint = "fp",
+        title = "T",
+        duration_ms = duration,
+        format = "m4b",
+        file_size = 100L,
+        modified_at = 0L,
+        added_at = 0L,
+        last_played_at = lastPlayed,
+        resume_position_ms = position,
+        is_favorite = favorite
+    )
+
+    @Test
+    fun `progress is null without a saved position`() {
+        assertNull(bookProgress(book(position = null)))
+    }
+
+    @Test
+    fun `progress is a clamped fraction`() {
+        assertEquals(0.5f, bookProgress(book(position = 1_800_000L))!!)
+        assertEquals(0f, bookProgress(book(position = -10L))!!)
+        assertEquals(1f, bookProgress(book(position = 9_999_999L))!!)
+    }
+
+    @Test
+    fun `progress needs a positive duration`() {
+        assertNull(bookProgress(book(position = 100L, duration = 0L)))
+    }
+
+    @Test
+    fun `finished means within the last two seconds`() {
+        assertTrue(isFinished(book(position = 3_599_000L)))
+        assertTrue(isFinished(book(position = 3_600_000L)))
+        assertFalse(isFinished(book(position = 3_000_000L)))
+        assertFalse(isFinished(book(position = null)))
+        assertFalse(isFinished(book(position = 100L, duration = 0L)))
+    }
+
+    @Test
+    fun `in progress excludes finished books`() {
+        val done = book(position = 3_599_500L, lastPlayed = 5L)
+        assertTrue(matchesCategory(done, LibraryCategory.Finished))
+        assertFalse(matchesCategory(done, LibraryCategory.InProgress))
+
+        val started = book(position = 1_000L, lastPlayed = 5L)
+        assertTrue(matchesCategory(started, LibraryCategory.InProgress))
+        assertFalse(matchesCategory(started, LibraryCategory.Finished))
+
+        val fresh = book()
+        assertFalse(matchesCategory(fresh, LibraryCategory.InProgress))
+        assertTrue(matchesCategory(fresh, LibraryCategory.All))
+    }
+
+    @Test
+    fun `favorites filter follows the flag`() {
+        assertTrue(matchesCategory(book(favorite = true), LibraryCategory.Favorites))
+        assertFalse(matchesCategory(book(favorite = false), LibraryCategory.Favorites))
+    }
+
+    @Test
+    fun `sort options map to SQL columns`() {
+        assertEquals("added_at" to true, SortOption.RecentlyAdded.toSql())
+        assertEquals("title" to false, SortOption.Title.toSql())
+        assertEquals("author" to false, SortOption.Author.toSql())
+        assertEquals("duration_ms" to true, SortOption.Duration.toSql())
+        assertEquals("file_size" to true, SortOption.Size.toSql())
+    }
+}

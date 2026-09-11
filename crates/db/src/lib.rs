@@ -6,7 +6,7 @@ use rusqlite::types::Value;
 use thiserror::Error;
 
 /// The schema version used by the first local database release.
-pub const CURRENT_SCHEMA_VERSION: u32 = 6;
+pub const CURRENT_SCHEMA_VERSION: u32 = 7;
 
 const MIGRATIONS: &[(u32, &str)] = &[
     (
@@ -115,6 +115,12 @@ ALTER TABLE book_files ADD COLUMN bitrate INTEGER;
 ALTER TABLE book_files ADD COLUMN sample_rate INTEGER;
 "#,
     ),
+    (
+        7,
+        r#"
+ALTER TABLE books ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0;
+"#,
+    ),
 ];
 
 /// A database-level book record. The core crate maps this to its public DTO.
@@ -141,6 +147,12 @@ pub struct BookRecord {
     pub modified_at: i64,
     pub added_at: i64,
     pub last_played_at: Option<i64>,
+    /// Last saved playback position in ms, joined from playback_state.
+    /// `None` when the book was never played; not stored on the row itself.
+    pub resume_position_ms: Option<i64>,
+    /// User-marked favorite. Preserved across rescans (never overwritten by
+    /// scan upserts, mirroring added_at/last_played_at semantics).
+    pub is_favorite: bool,
 }
 
 /// A database-level chapter record.
@@ -205,6 +217,7 @@ pub enum BookSort {
     Narrator,
     LastPlayedAt,
     DurationMs,
+    FileSize,
 }
 
 impl BookSort {
@@ -217,6 +230,7 @@ impl BookSort {
             Self::Narrator => "b.narrator",
             Self::LastPlayedAt => "b.last_played_at",
             Self::DurationMs => "b.duration_ms",
+            Self::FileSize => "f.file_size",
         }
     }
 
@@ -230,22 +244,28 @@ impl BookSort {
             "narrator" => Some(Self::Narrator),
             "last_played_at" => Some(Self::LastPlayedAt),
             "duration_ms" => Some(Self::DurationMs),
+            "file_size" => Some(Self::FileSize),
             _ => None,
         }
     }
 }
 
-/// The shared SELECT column list for book queries.
+/// The shared SELECT column list for book queries. New columns go last so
+/// positional readers stay obvious. Playback position rides along via a
+/// LEFT JOIN so every listing (including search) carries progress + favorite
+/// state without extra queries.
 const BOOK_SELECT: &str = "
 SELECT
     b.book_id, f.file_path, f.fingerprint, b.title, b.author, b.album,
     b.narrator, b.series, b.publisher, b.genre, b.year, b.description,
     b.duration_ms, f.format, f.bitrate, f.sample_rate, b.cover_art_path,
-    f.file_size, f.modified_at, b.added_at, b.last_played_at
+    f.file_size, f.modified_at, b.added_at, b.last_played_at,
+    ps.position_ms, b.is_favorite
 FROM books AS b
 JOIN book_files AS f ON f.file_path = (
     SELECT MIN(file_path) FROM book_files WHERE book_id = b.book_id
 )
+LEFT JOIN playback_state AS ps ON ps.book_id = b.book_id
 ";
 
 impl Database {
@@ -292,8 +312,8 @@ impl Database {
 INSERT INTO books (
     book_id, title, author, album, narrator, series, publisher, genre,
     year, description, duration_ms,
-    cover_art_path, added_at, last_played_at
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+    cover_art_path, added_at, last_played_at, is_favorite
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
 ON CONFLICT(book_id) DO UPDATE SET
     title = excluded.title,
     author = excluded.author,
@@ -307,7 +327,8 @@ ON CONFLICT(book_id) DO UPDATE SET
     duration_ms = excluded.duration_ms,
     cover_art_path = excluded.cover_art_path,
     added_at = MIN(books.added_at, excluded.added_at),
-    last_played_at = COALESCE(excluded.last_played_at, books.last_played_at)
+    last_played_at = COALESCE(excluded.last_played_at, books.last_played_at),
+    is_favorite = books.is_favorite
 "#,
             params![
                 book.book_id,
@@ -324,6 +345,7 @@ ON CONFLICT(book_id) DO UPDATE SET
                 book.cover_art_path,
                 book.added_at,
                 book.last_played_at,
+                book.is_favorite as i64,
             ],
         )?;
         transaction.execute(
@@ -353,6 +375,16 @@ ON CONFLICT(file_path) DO UPDATE SET
             ],
         )?;
         transaction.commit()?;
+        Ok(())
+    }
+
+    /// Marks or unmarks a book as favorite. Scan upserts never touch this
+    /// flag, so user favorites survive rescans and remuxes.
+    pub fn set_favorite(&mut self, book_id: &str, favorite: bool) -> Result<(), DatabaseError> {
+        self.connection.execute(
+            "UPDATE books SET is_favorite = ?1 WHERE book_id = ?2",
+            params![favorite as i64, book_id],
+        )?;
         Ok(())
     }
 
@@ -430,20 +462,9 @@ pub fn search_books(
 
 /// Returns books ordered by most recently added, then title.
 pub fn list_books(&self) -> Result<Vec<BookRecord>, DatabaseError> {
-    let mut statement = self.connection.prepare(
-        r#"
-SELECT
-    b.book_id, f.file_path, f.fingerprint, b.title, b.author, b.album,
-    b.narrator, b.series, b.publisher, b.genre, b.year, b.description,
-    b.duration_ms, f.format, f.bitrate, f.sample_rate, b.cover_art_path,
-    f.file_size, f.modified_at, b.added_at, b.last_played_at
-FROM books AS b
-JOIN book_files AS f ON f.file_path = (
-    SELECT MIN(file_path) FROM book_files WHERE book_id = b.book_id
-)
-ORDER BY b.added_at DESC, b.title COLLATE NOCASE ASC
-"#,
-    )?;
+    let mut statement = self.connection.prepare(&format!(
+        "{BOOK_SELECT}ORDER BY b.added_at DESC, b.title COLLATE NOCASE ASC"
+    ))?;
     let rows = statement.query_map([], book_from_row)?;
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(DatabaseError::from)
@@ -867,6 +888,8 @@ fn book_from_row(row: &Row<'_>) -> rusqlite::Result<BookRecord> {
         modified_at: row.get(18)?,
         added_at: row.get(19)?,
         last_played_at: row.get(20)?,
+        resume_position_ms: row.get(21)?,
+        is_favorite: row.get::<_, i64>(22)? != 0,
     })
 }
 
@@ -906,6 +929,8 @@ mod tests {
             modified_at: 100,
             added_at: 100,
             last_played_at: None,
+            resume_position_ms: None,
+            is_favorite: false,
         }
     }
 
@@ -1247,5 +1272,83 @@ mod tests {
             .search_books(None, BookSort::AddedAt, true, None, 0)
             .unwrap();
         assert_eq!(all.len(), 3);
+    }
+
+    #[test]
+    fn favorites_round_trip_and_survive_upserts() {
+        let mut database = Database::open_in_memory().unwrap();
+        assert_eq!(database.schema_version().unwrap(), CURRENT_SCHEMA_VERSION);
+
+        let book = sample_book();
+        database.upsert_book(&book).unwrap();
+        assert!(!database.list_books().unwrap()[0].is_favorite);
+
+        database.set_favorite(&book.book_id, true).unwrap();
+        assert!(database.list_books().unwrap()[0].is_favorite);
+
+        // A rescan upsert (fresh discovery, favorite=false) must not clear it.
+        let mut rediscovered = book.clone();
+        rediscovered.title = "A Book (Remuxed)".to_string();
+        database.upsert_book(&rediscovered).unwrap();
+        let kept = &database.list_books().unwrap()[0];
+        assert!(kept.is_favorite);
+        assert_eq!(kept.title, "A Book (Remuxed)");
+
+        database.set_favorite(&book.book_id, false).unwrap();
+        assert!(!database.list_books().unwrap()[0].is_favorite);
+    }
+
+    #[test]
+    fn listings_carry_resume_position_and_sort_by_file_size() {
+        let mut database = Database::open_in_memory().unwrap();
+
+        let mut small = sample_book();
+        small.book_id = "small".into();
+        small.file_path = "/library/small.m4b".into();
+        small.file_size = 10_000_000;
+        database.upsert_book(&small).unwrap();
+
+        let mut big = sample_book();
+        big.book_id = "big".into();
+        big.file_path = "/library/big.m4b".into();
+        big.file_size = 900_000_000;
+        database.upsert_book(&big).unwrap();
+
+        // No playback yet: no resume position on either row.
+        assert!(database.list_books().unwrap().iter().all(|b| b.resume_position_ms.is_none()));
+
+        database
+            .save_playback_state(&PlaybackRecord {
+                book_id: "big".into(),
+                position_ms: 1_800_000,
+                duration_ms: 3_600_000,
+                updated_at: 999,
+            })
+            .unwrap();
+
+        // list_books and search_books both carry the joined position.
+        let listed = database.list_books().unwrap();
+        let big_row = listed.iter().find(|b| b.book_id == "big").unwrap();
+        assert_eq!(big_row.resume_position_ms, Some(1_800_000));
+        let small_row = listed.iter().find(|b| b.book_id == "small").unwrap();
+        assert_eq!(small_row.resume_position_ms, None);
+
+        let searched = database
+            .search_books(None, BookSort::AddedAt, true, None, 0)
+            .unwrap();
+        assert_eq!(
+            searched.iter().find(|b| b.book_id == "big").unwrap().resume_position_ms,
+            Some(1_800_000)
+        );
+
+        // Size sort, descending: biggest file first.
+        let by_size = database
+            .search_books(None, BookSort::FileSize, true, None, 0)
+            .unwrap();
+        assert_eq!(
+            by_size.iter().map(|b| b.book_id.as_str()).collect::<Vec<_>>(),
+            ["big", "small"]
+        );
+        assert_eq!(BookSort::parse("file_size"), Some(BookSort::FileSize));
     }
 }

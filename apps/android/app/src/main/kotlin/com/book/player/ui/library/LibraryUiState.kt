@@ -13,7 +13,8 @@ enum class SortOption {
     RecentlyAdded,
     Title,
     Author,
-    Duration
+    Duration,
+    Size
 }
 
 enum class LibraryCategory {

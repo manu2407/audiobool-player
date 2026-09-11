@@ -36,6 +36,7 @@ object NativeBridge {
     external fun addBookmark(bookId: String, positionMs: Long, note: String?): String
     external fun listBookmarks(bookId: String): String
     external fun deleteBookmark(id: Long): String
+    external fun setFavorite(bookId: String, favorite: Boolean): String
     external fun setSetting(key: String, value: String): String
     external fun setting(key: String): String
     external fun libraryFolder(): String

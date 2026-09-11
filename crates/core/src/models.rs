@@ -25,6 +25,11 @@ pub struct BookSummary {
     pub modified_at: i64,
     pub added_at: i64,
     pub last_played_at: Option<i64>,
+    /// Last saved playback position in ms (`None` when never played).
+    /// Read-only: written by playback state saves, surfaced on every listing.
+    pub resume_position_ms: Option<i64>,
+    /// User-marked favorite. Preserved across rescans.
+    pub is_favorite: bool,
 }
 
 /// The stable library-folder DTO shared with Flutter.
@@ -235,6 +240,8 @@ impl From<BookSummary> for BookRecord {
             modified_at: book.modified_at,
             added_at: book.added_at,
             last_played_at: book.last_played_at,
+            resume_position_ms: book.resume_position_ms,
+            is_favorite: book.is_favorite,
         }
     }
 }
@@ -263,6 +270,8 @@ impl From<BookRecord> for BookSummary {
             modified_at: book.modified_at,
             added_at: book.added_at,
             last_played_at: book.last_played_at,
+            resume_position_ms: book.resume_position_ms,
+            is_favorite: book.is_favorite,
         }
     }
 }

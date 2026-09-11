@@ -1273,6 +1273,8 @@ impl SseDecode for crate::models::BookSummary {
         let mut var_modifiedAt = <i64>::sse_decode(deserializer);
         let mut var_addedAt = <i64>::sse_decode(deserializer);
         let mut var_lastPlayedAt = <Option<i64>>::sse_decode(deserializer);
+        let mut var_resumePositionMs = <Option<i64>>::sse_decode(deserializer);
+        let mut var_isFavorite = <bool>::sse_decode(deserializer);
         return crate::models::BookSummary {
             book_id: var_bookId,
             file_path: var_filePath,
@@ -1295,6 +1297,8 @@ impl SseDecode for crate::models::BookSummary {
             modified_at: var_modifiedAt,
             added_at: var_addedAt,
             last_played_at: var_lastPlayedAt,
+            resume_position_ms: var_resumePositionMs,
+            is_favorite: var_isFavorite,
         };
     }
 }
@@ -1739,6 +1743,8 @@ impl flutter_rust_bridge::IntoDart for crate::models::BookSummary {
             self.modified_at.into_into_dart().into_dart(),
             self.added_at.into_into_dart().into_dart(),
             self.last_played_at.into_into_dart().into_dart(),
+            self.resume_position_ms.into_into_dart().into_dart(),
+            self.is_favorite.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -1986,6 +1992,8 @@ impl SseEncode for crate::models::BookSummary {
         <i64>::sse_encode(self.modified_at, serializer);
         <i64>::sse_encode(self.added_at, serializer);
         <Option<i64>>::sse_encode(self.last_played_at, serializer);
+        <Option<i64>>::sse_encode(self.resume_position_ms, serializer);
+        <bool>::sse_encode(self.is_favorite, serializer);
     }
 }
 

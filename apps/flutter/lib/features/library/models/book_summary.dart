@@ -19,6 +19,12 @@ class BookSummary {
   final String? coverArtPath;
   final DateTime addedAt;
   final DateTime? lastPlayedAt;
+  /// Last saved playback position in ms; null when never played.
+  /// Populated from the FRB bridge after `flutter_rust_bridge_codegen`
+  /// picks up the new core fields (see _toBookSummary mapping).
+  final int? resumePositionMs;
+  /// User-marked favorite; preserved across rescans.
+  final bool isFavorite;
 
   const BookSummary({
     required this.bookId,
@@ -40,6 +46,8 @@ class BookSummary {
     this.coverArtPath,
     required this.addedAt,
     this.lastPlayedAt,
+    this.resumePositionMs,
+    this.isFavorite = false,
   });
 
   /// Formatted duration in human-readable format (e.g., "4h 12m" or "45m").
@@ -78,6 +86,8 @@ class BookSummary {
     String? coverArtPath,
     DateTime? addedAt,
     DateTime? lastPlayedAt,
+    int? resumePositionMs,
+    bool? isFavorite,
   }) {
     return BookSummary(
       bookId: bookId ?? this.bookId,
@@ -99,6 +109,8 @@ class BookSummary {
       coverArtPath: coverArtPath ?? this.coverArtPath,
       addedAt: addedAt ?? this.addedAt,
       lastPlayedAt: lastPlayedAt ?? this.lastPlayedAt,
+      resumePositionMs: resumePositionMs ?? this.resumePositionMs,
+      isFavorite: isFavorite ?? this.isFavorite,
     );
   }
 }

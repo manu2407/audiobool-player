@@ -211,6 +211,12 @@ class AudioboolRepository(
         }
     }
 
+    suspend fun setFavorite(bookId: String, favorite: Boolean) {
+        withContext(Dispatchers.IO) {
+            NativeBridge.setFavorite(bookId, favorite)
+        }
+    }
+
     override suspend fun savePlaybackSpeed(bookId: String, speed: Double) {
         withContext(Dispatchers.IO) {
             NativeBridge.savePlaybackSpeed(bookId, speed)

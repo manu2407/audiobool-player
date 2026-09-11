@@ -35,6 +35,42 @@ internal fun formatFileSize(bytes: Long): String {
     }
 }
 
+/** Playing into the last 2 seconds of a book counts as finished. */
+internal const val FINISHED_TAIL_MS = 2_000L
+
+/** Fraction listened in 0..1, or null when position/duration is unknown. */
+internal fun bookProgress(book: BookSummary): Float? {
+    val position = book.resume_position_ms ?: return null
+    if (book.duration_ms <= 0L) return null
+    return (position.toFloat() / book.duration_ms).coerceIn(0f, 1f)
+}
+
+/** Finished = saved position within the last 2 seconds of the book. */
+internal fun isFinished(book: BookSummary): Boolean {
+    val position = book.resume_position_ms ?: return false
+    if (book.duration_ms <= 0L) return false
+    return position >= book.duration_ms - FINISHED_TAIL_MS
+}
+
+internal fun matchesCategory(book: BookSummary, category: LibraryCategory): Boolean =
+    when (category) {
+        LibraryCategory.All -> true
+        // Started but not finished: excludes completed books so the two
+        // shelves never show the same title.
+        LibraryCategory.InProgress -> book.last_played_at != null && !isFinished(book)
+        LibraryCategory.Finished -> isFinished(book)
+        LibraryCategory.Favorites -> book.is_favorite
+    }
+
+/** SQL sort column + direction per UI sort option. */
+internal fun SortOption.toSql(): Pair<String, Boolean> = when (this) {
+    SortOption.RecentlyAdded -> "added_at" to true
+    SortOption.Title -> "title" to false
+    SortOption.Author -> "author" to false
+    SortOption.Duration -> "duration_ms" to true
+    SortOption.Size -> "file_size" to true
+}
+
 @OptIn(FlowPreview::class)
 class LibraryViewModel(
     private val repository: AudioboolRepository
@@ -43,10 +79,9 @@ class LibraryViewModel(
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
 
-    // Storage P1: sort-by-size state (separate from SortOption enum to avoid touching
-    // LibraryUiState.kt which is off-limits; defaults to false so existing callers unchanged)
-    private val _isSizeSort = MutableStateFlow(false)
-    val isSizeSort: StateFlow<Boolean> = _isSizeSort.asStateFlow()
+    // Bumped whenever the listing must re-query even though the query, sort
+    // and book list are unchanged (favorite toggles, deletes, manual refresh).
+    private val refreshTick = MutableStateFlow(0)
 
     // Storage P1: total library size computation — sum of BookSummary.file_size
     // Exposed as StateFlow<Long> for header "X books • Y GB total".
@@ -55,30 +90,41 @@ class LibraryViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
     init {
-        // Filter/sort only react to books or real filter changes — scan-progress
-        // ticks no longer trigger redundant re-filtering on every emission.
-        // Added isSizeSort to support Storage P1 "Size" sort descending by file_size.
-        val filteredBooksFlow = combine(
-            repository.books,
-            _uiState.map { it.searchQuery }.distinctUntilChanged(),
+        // Text search + sort run in SQL (debounced so fast typing issues one
+        // query); category stays a cheap in-memory filter on the result.
+        // repository.books is a key so watcher-driven changes re-query too.
+        val searchedFlow = combine(
+            _uiState.map { it.searchQuery }.distinctUntilChanged().debounce(250),
             _uiState.map { it.sortOption }.distinctUntilChanged(),
-            _uiState.map { it.category }.distinctUntilChanged(),
-            _isSizeSort
-        ) { books, query, sort, category, isSizeSort ->
-            filterAndSortBooks(books, query, sort, category, isSizeSort)
-        }.distinctUntilChanged()
+            refreshTick,
+            repository.books
+        ) { query, sort, _, _ -> query to sort }
+            .flatMapLatest { (query, sort) ->
+                flow {
+                    val (column, desc) = sort.toSql()
+                    emit(repository.searchBooks(query.ifBlank { null }, column, desc, 1000L, 0L))
+                }
+            }
 
         viewModelScope.launch {
-            combine(repository.books, filteredBooksFlow, repository.scanStatus) { books, filtered, scanStatus ->
+            combine(
+                repository.books,
+                searchedFlow,
+                _uiState.map { it.category }.distinctUntilChanged(),
+                repository.scanStatus
+            ) { books, searched, category, scanStatus ->
+                val filtered = searched.filter { matchesCategory(it, category) }
                 Triple(books, filtered, scanStatus)
             }.collect { (books, filtered, scanStatus) ->
                 _uiState.update { it.copy(books = books, filteredBooks = filtered, scanStatus = scanStatus) }
             }
         }
-        
+
         // Warm the playback-prep cache for upcoming books so first taps are instant.
         viewModelScope.launch {
-            filteredBooksFlow
+            uiState
+                .map { it.filteredBooks }
+                .distinctUntilChanged()
                 .debounce(300)
                 .collect { books ->
                     books.take(30).forEach { book ->
@@ -109,18 +155,7 @@ class LibraryViewModel(
     }
 
     fun onSortOptionChanged(sort: SortOption) {
-        // Preserve existing sort; clearing size-sort when a regular option is picked.
-        _isSizeSort.value = false
         _uiState.update { it.copy(sortOption = sort) }
-    }
-
-    /**
-     * Storage P1: select Size sort — descending by file_size.
-     * Kept as separate method with default-free signature; UI calls this for "Size".
-     * Add params with defaults in callers keeps MainActivity compatible.
-     */
-    fun onSizeSortSelected() {
-        _isSizeSort.value = true
     }
 
     fun onCategoryChanged(category: LibraryCategory) {
@@ -135,59 +170,24 @@ class LibraryViewModel(
     }
 
     fun refreshBooks() {
+        refreshTick.value += 1
         viewModelScope.launch {
             repository.fetchBooks()
+        }
+    }
+
+    fun setFavorite(bookId: String, favorite: Boolean) {
+        viewModelScope.launch {
+            repository.setFavorite(bookId, favorite)
+            refreshBooks()
         }
     }
 
     fun onFolderSelected(path: String) {
         viewModelScope.launch {
             repository.setSelectedFolder(com.book.player.model.LibraryFolder(path, System.currentTimeMillis()))
-            repository.fetchBooks()
+            refreshBooks()
         }
-    }
-
-    private fun filterAndSortBooks(
-        books: List<BookSummary>,
-        query: String,
-        sort: SortOption,
-        category: LibraryCategory,
-        isSizeSort: Boolean = false
-    ): List<BookSummary> {
-        return books
-            .asSequence()
-            .filter { book ->
-                val matchesQuery = if (query.isBlank()) true else {
-                    book.title.contains(query, ignoreCase = true) ||
-                    (book.author?.contains(query, ignoreCase = true) == true)
-                }
-                
-                val matchesCategory = when (category) {
-                    LibraryCategory.All -> true
-                    LibraryCategory.InProgress -> {
-                        // Logic for in progress (pos > 0 && pos < duration)
-                        // This might need resume info from repository if not in BookSummary
-                        // For now just return true or implement simple logic if last_played_at is present
-                        book.last_played_at != null
-                    }
-                    LibraryCategory.Finished -> false // Need progress info
-                    LibraryCategory.Favorites -> false // Need favorites info
-                }
-                
-                matchesQuery && matchesCategory
-            }
-            .sortedWith(
-                if (isSizeSort) {
-                    // Storage P1: Size sort descending by file_size
-                    compareByDescending { it.file_size }
-                } else when (sort) {
-                    SortOption.RecentlyAdded -> compareByDescending { it.added_at }
-                    SortOption.Title -> compareBy { it.title }
-                    SortOption.Author -> compareBy { it.author ?: "" }
-                    SortOption.Duration -> compareByDescending { it.duration_ms }
-                }
-            )
-            .toList()
     }
 
     suspend fun deleteBook(context: Context, book: BookSummary): Boolean {

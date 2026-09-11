@@ -102,7 +102,7 @@ impl LibraryStore {
 
     /// Searches the library in SQL with optional filtering, sorting, and
     /// pagination. `sort` is one of `added_at`, `title`, `author`,
-    /// `narrator`, `last_played_at`, `duration_ms` (unknown names fall back
+    /// `narrator`, `last_played_at`, `duration_ms`, `file_size` (unknown names fall back
     /// to `added_at`); `desc` reverses the order; `limit`/`offset` page the
     /// results.
     #[frb(sync)]
@@ -370,6 +370,17 @@ impl LibraryStore {
             .lock()
             .map_err(|_| CoreError::DatabaseLockPoisoned)?;
         Ok(database.setting(&key)?)
+    }
+
+    /// Marks or unmarks a book as favorite. Scan upserts preserve the flag.
+    #[frb(sync)]
+    pub fn set_favorite(&self, book_id: String, favorite: bool) -> Result<(), CoreError> {
+        let mut database = self
+            .database
+            .lock()
+            .map_err(|_| CoreError::DatabaseLockPoisoned)?;
+        database.set_favorite(&book_id, favorite)?;
+        Ok(())
     }
 
     /// Scans a library folder on disk incrementally, updating the database with discovered books
@@ -698,6 +709,10 @@ fn scan_and_persist_inner(
             modified_at: discovered.modified_at,
             added_at: discovered.added_at,
             last_played_at: discovered.last_played_at,
+            // Fresh discoveries are never favorites; rescan upserts preserve
+            // the stored flag, so this only applies to brand-new rows.
+            resume_position_ms: None,
+            is_favorite: false,
         };
         database.upsert_book(&record)?;
         database.save_chapters(&discovered.book_id, &chapters)?;
@@ -787,6 +802,8 @@ mod tests {
             modified_at: 100,
             added_at: 100,
             last_played_at: None,
+            resume_position_ms: None,
+            is_favorite: false,
         }
     }
 
@@ -1076,6 +1093,40 @@ Some(expected_version.as_str())
         assert_eq!(
             store.setting("sleep_timer".to_string()).unwrap().as_deref(),
             Some("15")
+        );
+    }
+
+    #[test]
+    fn store_toggles_favorite_without_touching_playback_state() {
+        let store = LibraryStore::open_in_memory().unwrap();
+        let book = sample_book();
+        store.upsert_book(book.clone()).unwrap();
+        store
+            .save_playback_state(PlaybackState {
+                book_id: book.book_id.clone(),
+                position_ms: 90_000,
+                duration_ms: book.duration_ms,
+                updated_at: 456,
+            })
+            .unwrap();
+
+        assert!(!store.list_books().unwrap()[0].is_favorite);
+        store.set_favorite(book.book_id.clone(), true).unwrap();
+        let marked = store.list_books().unwrap().remove(0);
+        assert!(marked.is_favorite);
+        // Progress join rides along on the same listing.
+        assert_eq!(marked.resume_position_ms, Some(90_000));
+
+        store.set_favorite(book.book_id.clone(), false).unwrap();
+        assert!(!store.list_books().unwrap()[0].is_favorite);
+        // Playback position is untouched by favorite toggles.
+        assert_eq!(
+            store
+                .playback_state(book.book_id)
+                .unwrap()
+                .unwrap()
+                .position_ms,
+            90_000
         );
     }
 }

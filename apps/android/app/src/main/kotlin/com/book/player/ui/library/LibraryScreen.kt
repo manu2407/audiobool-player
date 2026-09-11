@@ -67,8 +67,6 @@ fun LibraryScreen(
     onProfileClick: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    // Storage P1: size sort flag + total size (ViewModel exposes StateFlows with defaults)
-    val isSizeSort by viewModel.isSizeSort.collectAsState()
     val totalBytes by viewModel.totalLibrarySizeBytes.collectAsState()
     // UI-only gating: single folder free, multi-folder is Pro. We infer existing
     // folder via viewModel state (books present). No repo change; this stays in UI.
@@ -201,8 +199,11 @@ fun LibraryScreen(
                             onBookClick = onBookClick,
                             onPlayClick = onPlayClick,
                             onDeleteClick = { pendingDelete = it },
-                            isSizeSort = isSizeSort,
-                            onSizeSortSelected = viewModel::onSizeSortSelected,
+                            onFavoriteClick = { book ->
+                                scope.launch {
+                                    viewModel.setFavorite(book.book_id, !book.is_favorite)
+                                }
+                            },
                             searchQuery = uiState.searchQuery,
                             category = uiState.category,
                             onClearSearch = { viewModel.onSearchQueryChanged("") },
@@ -579,8 +580,7 @@ private fun LibraryContent(
     onBookClick: (BookSummary) -> Unit,
     onPlayClick: (BookSummary) -> Unit,
     onDeleteClick: (BookSummary) -> Unit = {},
-    isSizeSort: Boolean = false,
-    onSizeSortSelected: () -> Unit = {},
+    onFavoriteClick: (BookSummary) -> Unit = {},
     searchQuery: String = "",
     category: LibraryCategory = LibraryCategory.All,
     onClearSearch: () -> Unit = {},
@@ -621,13 +621,11 @@ private fun LibraryContent(
                     viewMode = viewMode,
                     onViewModeChanged = onViewModeChanged,
                     currentSort = currentSort,
-                    onSortOptionChanged = onSortOptionChanged,
-                    isSizeSort = isSizeSort,
-                    onSizeSortSelected = onSizeSortSelected
+                    onSortOptionChanged = onSortOptionChanged
                 )
             }
             items(filteredBooks, key = { it.book_id }) { book ->
-                GridBookItem(book, onClick = { onBookClick(book) }, onPlayClick = { onPlayClick(book) }, onDeleteClick = { onDeleteClick(book) })
+                GridBookItem(book, onClick = { onBookClick(book) }, onPlayClick = { onPlayClick(book) }, onDeleteClick = { onDeleteClick(book) }, onFavoriteClick = { onFavoriteClick(book) })
             }
         }
     } else {
@@ -646,13 +644,11 @@ private fun LibraryContent(
                     viewMode = viewMode,
                     onViewModeChanged = onViewModeChanged,
                     currentSort = currentSort,
-                    onSortOptionChanged = onSortOptionChanged,
-                    isSizeSort = isSizeSort,
-                    onSizeSortSelected = onSizeSortSelected
+                    onSortOptionChanged = onSortOptionChanged
                 )
             }
             items(filteredBooks, key = { it.book_id }) { book ->
-                ListBookItem(book, onClick = { onBookClick(book) }, onPlayClick = { onPlayClick(book) }, onDeleteClick = { onDeleteClick(book) })
+                ListBookItem(book, onClick = { onBookClick(book) }, onPlayClick = { onPlayClick(book) }, onDeleteClick = { onDeleteClick(book) }, onFavoriteClick = { onFavoriteClick(book) })
             }
         }
     }
@@ -788,6 +784,23 @@ private fun ContinueListeningCard(
                     .align(Alignment.TopCenter)
                     .background(BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.85f))
             )
+            // Real listen progress along the bottom edge of the cover.
+            bookProgress(book)?.let { progress ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(Color.White.copy(alpha = 0.25f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .height(3.dp)
+                            .background(BookPlayerTheme.colors.accentSecondary)
+                    )
+                }
+            }
         }
     }
 }
@@ -797,9 +810,7 @@ private fun YourBooksHeader(
     viewMode: LibraryViewMode,
     onViewModeChanged: (LibraryViewMode) -> Unit,
     currentSort: SortOption,
-    onSortOptionChanged: (SortOption) -> Unit,
-    isSizeSort: Boolean = false,
-    onSizeSortSelected: () -> Unit = {}
+    onSortOptionChanged: (SortOption) -> Unit
 ) {
     var sortExpanded by remember { mutableStateOf(false) }
 
@@ -842,11 +853,12 @@ private fun YourBooksHeader(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (isSizeSort) "Size" else when (currentSort) {
+                        text = when (currentSort) {
                             SortOption.RecentlyAdded -> "Recently Added"
                             SortOption.Title -> "Title"
                             SortOption.Author -> "Author"
                             SortOption.Duration -> "Duration"
+                            SortOption.Size -> "Size"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = BookPlayerTheme.colors.textPrimary
@@ -873,13 +885,6 @@ private fun YourBooksHeader(
                         }
                     )
                 }
-                DropdownMenuItem(
-                    text = { Text("Size") },
-                    onClick = {
-                        onSizeSortSelected()
-                        sortExpanded = false
-                    }
-                )
             }
         }
     }
@@ -916,7 +921,8 @@ private fun GridBookItem(
     book: BookSummary,
     onClick: () -> Unit,
     onPlayClick: () -> Unit,
-    onDeleteClick: () -> Unit = {}
+    onDeleteClick: () -> Unit = {},
+    onFavoriteClick: () -> Unit = {}
 ) {
     var showMenu by remember { mutableStateOf(false) }
     Column(
@@ -964,6 +970,19 @@ private fun GridBookItem(
                     modifier = Modifier.background(BookPlayerTheme.colors.bgElevated)
                 ) {
                     DropdownMenuItem(
+                        text = { Text(if (book.is_favorite) "Unfavorite" else "Favorite") },
+                        leadingIcon = {
+                            Icon(
+                                if (book.is_favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            showMenu = false
+                            onFavoriteClick()
+                        }
+                    )
+                    DropdownMenuItem(
                         text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
                         leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                         onClick = {
@@ -971,6 +990,26 @@ private fun GridBookItem(
                             onDeleteClick()
                         }
                     )
+                }
+            }
+            if (book.is_favorite) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 6.dp, top = 6.dp)
+                        .size(28.dp),
+                    shape = CircleShape,
+                    color = BookPlayerTheme.colors.bgBase.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, BookPlayerTheme.colors.borderColor.copy(alpha = 0.5f))
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Favorite,
+                            contentDescription = "Favorite",
+                            tint = BookPlayerTheme.colors.accentSecondary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
             }
             // Duration chip
@@ -1021,6 +1060,23 @@ private fun GridBookItem(
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
+        bookProgress(book)?.let { progress ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(BookPlayerTheme.colors.bgCard)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .height(3.dp)
+                        .background(BookPlayerTheme.colors.accentSecondary)
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+        }
         Text(
             text = book.title,
             style = MaterialTheme.typography.bodySmall,
@@ -1052,7 +1108,8 @@ private fun ListBookItem(
     book: BookSummary,
     onClick: () -> Unit,
     onPlayClick: () -> Unit,
-    onDeleteClick: () -> Unit = {}
+    onDeleteClick: () -> Unit = {},
+    onFavoriteClick: () -> Unit = {}
 ) {
     var showMenu by remember { mutableStateOf(false) }
     Surface(
@@ -1100,6 +1157,23 @@ private fun ListBookItem(
                     style = MaterialTheme.typography.labelSmall,
                     color = BookPlayerTheme.colors.textMuted
                 )
+                bookProgress(book)?.let { progress ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(BookPlayerTheme.colors.bgElevated)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progress)
+                                .height(3.dp)
+                                .background(BookPlayerTheme.colors.accentSecondary)
+                        )
+                    }
+                }
             }
 
             // Overflow menu for Delete (SAF document delete + confirm per features.md Storage P1)
@@ -1117,6 +1191,19 @@ private fun ListBookItem(
                     onDismissRequest = { showMenu = false },
                     modifier = Modifier.background(BookPlayerTheme.colors.bgElevated)
                 ) {
+                    DropdownMenuItem(
+                        text = { Text(if (book.is_favorite) "Unfavorite" else "Favorite") },
+                        leadingIcon = {
+                            Icon(
+                                if (book.is_favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            showMenu = false
+                            onFavoriteClick()
+                        }
+                    )
                     DropdownMenuItem(
                         text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
                         leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },

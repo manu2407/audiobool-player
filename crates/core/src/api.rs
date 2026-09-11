@@ -138,6 +138,16 @@ pub fn save_playback_speed(
     store.save_playback_speed(book_id, speed)
 }
 
+/// Marks or unmarks a book as favorite. Scan upserts preserve the flag.
+#[frb(sync)]
+pub fn set_favorite(
+    store: &LibraryStore,
+    book_id: String,
+    favorite: bool,
+) -> Result<(), CoreError> {
+    store.set_favorite(book_id, favorite)
+}
+
 /// Reads the speed preference for one book.
 #[frb(sync)]
 pub fn playback_speed(store: &LibraryStore, book_id: String) -> Result<f64, CoreError> {

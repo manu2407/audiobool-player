@@ -35,6 +35,8 @@ fn book(id: usize) -> audiobool_db::BookRecord {
         modified_at: 1_000,
         added_at: 1_000,
         last_played_at: None,
+        resume_position_ms: None,
+        is_favorite: false,
     }
 }
 

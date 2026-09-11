@@ -24,5 +24,11 @@ data class BookSummary(
     val file_size: Long,
     val modified_at: Long,
     val added_at: Long,
-    val last_played_at: Long? = null
+    val last_played_at: Long? = null,
+    /** Last saved playback position in ms; null when never played. Joined
+     * from playback_state on every listing — drives progress bars and the
+     * Finished shelf. */
+    val resume_position_ms: Long? = null,
+    /** User-marked favorite; preserved across rescans. */
+    val is_favorite: Boolean = false
 )

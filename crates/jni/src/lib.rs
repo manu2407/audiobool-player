@@ -234,6 +234,22 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_savePlaybackSpee
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_book_player_bridge_NativeBridge_setFavorite(
+    mut env: JNIEnv,
+    _class: JClass,
+    book_id: JString,
+    favorite: jboolean,
+) -> jstring {
+    let result = get_string(&mut env, &book_id).and_then(|book_id| {
+        get_store()
+            .and_then(|store| api::set_favorite(store, book_id, favorite != 0).map_err(|e| e.to_string()))
+            .map(|_| "ok".to_string())
+    });
+
+    to_json_jstring(&mut env, result)
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_book_player_bridge_NativeBridge_playbackSpeed(
     mut env: JNIEnv,
     _class: JClass,

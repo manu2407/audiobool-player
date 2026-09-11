@@ -12,6 +12,7 @@ fn main() {
         duration_ms: 36_000_000, format: "m4b".into(), bitrate_kbps: None,
         sample_rate_hz: None, cover_art_path: None, file_size: 1,
         modified_at: 0, added_at: 0, last_played_at: None,
+        resume_position_ms: None, is_favorite: false,
     };
     db.upsert_book(&book).unwrap();
     let chapters: Vec<ChapterRecord> = (0..120).map(|i| ChapterRecord {
