@@ -1,8 +1,10 @@
 package com.book.player.ui.library
 
+import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.book.player.model.BookSummary
@@ -211,33 +213,124 @@ class LibraryViewModel(
 
     suspend fun deleteBook(context: Context, book: BookSummary): Boolean {
         return withContext(Dispatchers.IO) {
-            var success = false
+            // Attempt 1: direct delete. Works for app-private storage and on
+            // old platforms; on modern scoped storage the shared Download
+            // folder is not directly writable, so fall through to SAF.
             try {
                 val file = File(book.file_path)
-                if (file.exists()) {
-                    success = file.delete()
+                if (file.exists() && file.delete()) {
+                    Log.i(TAG_DELETE, "direct delete ok: ${book.file_path}")
+                    repository.fetchBooks()
+                    return@withContext true
                 }
-            } catch (_: Throwable) {}
+            } catch (e: Throwable) {
+                Log.w(TAG_DELETE, "direct delete threw for ${book.file_path}", e)
+            }
 
-            if (!success) {
+            // Attempt 2+3: Storage Access Framework via the persisted tree
+            // grant from the folder picker (MainActivity stores it as
+            // `library_tree_uri`). Every failure is logged — a silent false
+            // here once stranded a finished test book on disk.
+            try {
+                val treeUriStr = repository.getSetting("library_tree_uri")
+                if (treeUriStr.isNullOrBlank()) {
+                    Log.w(TAG_DELETE, "no library_tree_uri grant stored")
+                    return@withContext false
+                }
+                val treeUri = Uri.parse(treeUriStr)
+                val held = context.contentResolver.persistedUriPermissions
+                    .firstOrNull { it.uri == treeUri }
+                Log.i(TAG_DELETE, "grant read=${held?.isReadPermission} write=${held?.isWritePermission} uri=$treeUriStr")
+                val root = StoragePathResolver.resolveTreeUri(context, treeUri)
+                if (root == null || !book.file_path.startsWith(root)) {
+                    Log.w(TAG_DELETE, "path outside granted tree root=$root path=${book.file_path}")
+                    return@withContext false
+                }
+                val rel = book.file_path.removePrefix(root).trimStart('/')
+                if (rel.isBlank()) {
+                    Log.w(TAG_DELETE, "refusing to delete the tree root itself")
+                    return@withContext false
+                }
+                // 2: cheap path — document id is tree id + relative path.
                 try {
-                    val treeUriStr = repository.getSetting("library_tree_uri")
-                    if (treeUriStr != null) {
-                        val treeUri = Uri.parse(treeUriStr)
-                        val root = StoragePathResolver.resolveTreeUri(context, treeUri)
-                        if (root != null && book.file_path.startsWith(root)) {
-                            val rel = book.file_path.removePrefix(root).trimStart('/')
-                            val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
-                            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, "$rootDocId/$rel")
-                            success = DocumentsContract.deleteDocument(context.contentResolver, docUri)
-                        }
+                    val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, "$rootDocId/$rel")
+                    if (DocumentsContract.deleteDocument(context.contentResolver, docUri)) {
+                        Log.i(TAG_DELETE, "SAF direct delete ok: $rel")
+                        repository.fetchBooks()
+                        return@withContext true
                     }
-                } catch (_: Throwable) {}
+                } catch (e: Throwable) {
+                    Log.w(TAG_DELETE, "SAF direct delete threw for rel=$rel", e)
+                }
+                // 3: traversal fallback — walk children segment by segment so
+                // provider-specific id encoding can't break the lookup.
+                try {
+                    val docUri = findDocumentBySegments(context.contentResolver, treeUri, rel)
+                    if (docUri != null && DocumentsContract.deleteDocument(context.contentResolver, docUri)) {
+                        Log.i(TAG_DELETE, "SAF traversal delete ok: $rel")
+                        repository.fetchBooks()
+                        return@withContext true
+                    }
+                    Log.w(TAG_DELETE, "SAF traversal found nothing for rel=$rel")
+                } catch (e: Throwable) {
+                    Log.w(TAG_DELETE, "SAF traversal delete threw for rel=$rel", e)
+                }
+            } catch (e: Throwable) {
+                Log.w(TAG_DELETE, "SAF delete threw for ${book.file_path}", e)
             }
-            if (success) {
-                repository.fetchBooks()
-            }
-            success
+            false
         }
     }
+
+    companion object {
+        private const val TAG_DELETE = "AudioboolDelete"
+    }
+}
+
+/**
+ * Resolves [relativePath] (e.g. `Author/Book/file.m4b`) under SAF [treeUri]
+ * by listing children at each level and matching display names.
+ *
+ * Returns the document Uri, or null when any segment is missing. Never throws
+ * for missing files — only for resolver failures, which callers log.
+ */
+private fun findDocumentBySegments(
+    resolver: ContentResolver,
+    treeUri: Uri,
+    relativePath: String
+): Uri? {
+    val segments = relativePath.split('/').filter { it.isNotEmpty() }
+    if (segments.isEmpty()) return null
+    var childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+        treeUri, DocumentsContract.getTreeDocumentId(treeUri)
+    )
+    var found: Uri? = null
+    for ((index, segment) in segments.withIndex()) {
+        found = null
+        resolver.query(
+            childrenUri,
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME
+            ),
+            null, null, null
+        )?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            while (cursor.moveToNext()) {
+                if (cursor.getString(nameCol) == segment) {
+                    found = DocumentsContract.buildDocumentUriUsingTree(treeUri, cursor.getString(idCol))
+                    break
+                }
+            }
+        }
+        val current = found ?: return null
+        if (index < segments.lastIndex) {
+            childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+                treeUri, DocumentsContract.getDocumentId(current)
+            )
+        }
+    }
+    return found
 }
