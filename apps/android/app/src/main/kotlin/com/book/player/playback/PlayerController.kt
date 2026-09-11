@@ -1,6 +1,8 @@
 package com.book.player.playback
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.lifecycle.ViewModel
@@ -16,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.math.abs
 
@@ -271,6 +274,11 @@ class PlayerController(
                 _waveformPeaks.value = waveformDeferred.await()
             }
 
+            // Notification/lockscreen artwork: downscaled JPEG bytes carried inline.
+            // URI-only art never reaches some surfaces (private files), while
+            // artworkData is embedded in the session metadata everywhere.
+            val artworkData = loadArtworkData(book.cover_art_path)
+
             // ONE native round trip replaces three sequential JNI calls
             // (rewind setting → resume lookup → per-book speed). Served from
             // the in-memory cache whenever the library screen prefetched it.
@@ -294,7 +302,10 @@ class PlayerController(
                     uri = book.file_path,
                     title = book.title,
                     artist = book.author,
-                    startPositionMs = prepared.resume_position_ms
+                    startPositionMs = prepared.resume_position_ms,
+                    artworkUri = book.cover_art_path?.let { Uri.fromFile(File(it)) },
+                    artworkData = artworkData,
+                    album = book.album
                 )
             } else {
                 // Native path unavailable: legacy fallback so playback never blocks.
@@ -308,7 +319,10 @@ class PlayerController(
                     uri = book.file_path,
                     title = book.title,
                     artist = book.author,
-                    startPositionMs = resume?.resume_position_ms
+                    startPositionMs = resume?.resume_position_ms,
+                    artworkUri = book.cover_art_path?.let { Uri.fromFile(File(it)) },
+                    artworkData = artworkData,
+                    album = book.album
                 )
             }
         }
@@ -316,6 +330,27 @@ class PlayerController(
 
     private suspend fun loadWaveform(bookId: String): List<Float> {
         return repository.waveformForBook(bookId) ?: repository.generateWaveform(bookId) ?: emptyList()
+    }
+
+    /** Cover art as ≤512px JPEG bytes, or null when missing/unreadable. */
+    private suspend fun loadArtworkData(coverPath: String?): ByteArray? = withContext(Dispatchers.IO) {
+        try {
+            if (coverPath.isNullOrBlank()) return@withContext null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(coverPath, bounds)
+            val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
+            if (maxSide <= 0) return@withContext null
+            var sample = 1
+            while (maxSide / sample > 512) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bitmap = BitmapFactory.decodeFile(coverPath, opts) ?: return@withContext null
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
+            bitmap.recycle()
+            out.toByteArray().takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun savePosition(positionMs: Long) {

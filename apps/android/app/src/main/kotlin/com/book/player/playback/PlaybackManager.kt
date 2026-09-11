@@ -185,7 +185,15 @@ class PlaybackManager(context: Context) {
         )
     }
 
-    fun loadMediaItem(uri: String, title: String, artist: String?, startPositionMs: Long? = null) {
+    fun loadMediaItem(
+        uri: String,
+        title: String,
+        artist: String?,
+        startPositionMs: Long? = null,
+        artworkUri: Uri? = null,
+        artworkData: ByteArray? = null,
+        album: String? = null
+    ) {
         val player = controller
         if (player == null) {
             // Controller still connecting; replay once it is ready instead of dropping the request.
@@ -195,6 +203,11 @@ class PlaybackManager(context: Context) {
         val metadata = MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(artist)
+            .setAlbumTitle(album)
+            .setArtworkUri(artworkUri)
+            .apply {
+                if (artworkData != null) setArtworkData(artworkData, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            }
             .build()
         val bookUri = if (uri.startsWith("content://")) {
             Uri.parse(uri)

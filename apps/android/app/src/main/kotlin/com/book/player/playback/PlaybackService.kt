@@ -1,14 +1,27 @@
 package com.book.player.playback
 
+import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.view.KeyEvent
 import androidx.core.content.IntentCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CommandButton
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.book.player.MainActivity
+import com.book.player.R
 import com.book.player.BookPlayerApp
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,6 +36,12 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        // Must be installed before the session is created: the notification
+        // manager captures the provider on first use, and swapping the field
+        // afterwards has no effect on the already-built manager.
+        setMediaNotificationProvider(
+            BookNotificationProvider(this, listOf(rewindButton(), forwardButton()))
+        )
         val player = ExoPlayer.Builder(this)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -43,9 +62,70 @@ class PlaybackService : MediaSessionService() {
         }
 
         mediaSession = MediaSession.Builder(this, player)
+            .setSessionActivity(buildSessionActivity())
             .setCallback(mediaButtonCallback)
             .build()
+        // Audiobook-appropriate shade/lockscreen actions alongside the default
+        // transport: tapping the notification body deep-links to the Player
+        // screen via the session activity above.
+        mediaSession?.setCustomLayout(listOf(rewindButton(), forwardButton()))
     }
+
+    /**
+     * Appends the ±30s audiobook actions to every notification update.
+     * Uses the designed [DefaultMediaNotificationProvider.getMediaButtons]
+     * extension point: the base list already carries play/pause/prev/next,
+     * we only guarantee our custom buttons survive regardless of what
+     * controller-synced custom layout the manager happens to hold.
+     */
+    private class BookNotificationProvider(
+        context: Context,
+        private val audiobookActions: List<CommandButton>
+    ) : DefaultMediaNotificationProvider(context) {
+
+        override fun getMediaButtons(
+            session: MediaSession,
+            playerCommands: Player.Commands,
+            customLayout: ImmutableList<CommandButton>,
+            showPauseButton: Boolean
+        ): ImmutableList<CommandButton> {
+            val merged = super
+                .getMediaButtons(session, playerCommands, customLayout, showPauseButton)
+                .toMutableList()
+            for (button in audiobookActions) {
+                val action = button.sessionCommand?.customAction
+                if (action != null && merged.none { it.sessionCommand?.customAction == action }) {
+                    merged.add(button)
+                }
+            }
+            return ImmutableList.copyOf(merged)
+        }
+    }
+
+    /** Tapping the notification/lockscreen player opens the in-app Player. */
+    private fun buildSessionActivity(): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java)
+            .setAction(MainActivity.ACTION_OPEN_PLAYER)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return PendingIntent.getActivity(
+            this,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun rewindButton(): CommandButton = CommandButton.Builder()
+        .setDisplayName("Back 30 seconds")
+        .setSessionCommand(SessionCommand(ACTION_REWIND_30, Bundle.EMPTY))
+        .setIconResId(R.drawable.ic_notif_rewind_30)
+        .build()
+
+    private fun forwardButton(): CommandButton = CommandButton.Builder()
+        .setDisplayName("Forward 30 seconds")
+        .setSessionCommand(SessionCommand(ACTION_FORWARD_30, Bundle.EMPTY))
+        .setIconResId(R.drawable.ic_notif_forward_30)
+        .build()
 
     /**
      * Intercepts only the toggle-style codes (PLAY_PAUSE toggle + wired HEADSETHOOK).
@@ -69,6 +149,24 @@ class PlaybackService : MediaSessionService() {
                 return true
             }
             return super.onMediaButtonEvent(mediaSession, controllerInfo, intent)
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle
+        ): ListenableFuture<SessionResult> {
+            val player = PlayerRef.player
+            if (player != null) {
+                when (customCommand.customAction) {
+                    ACTION_REWIND_30 -> seekBy(player, -NOTIF_SKIP_MS)
+                    ACTION_FORWARD_30 -> seekBy(player, NOTIF_SKIP_MS)
+                    else -> return super.onCustomCommand(session, controller, customCommand, args)
+                }
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            return super.onCustomCommand(session, controller, customCommand, args)
         }
     }
 
@@ -118,6 +216,10 @@ class PlaybackService : MediaSessionService() {
     companion object {
         private const val SKIP_FORWARD_MS = 30_000L
         private const val SKIP_BACK_MS = 15_000L
+        // Shade/lockscreen custom actions mirror the in-app ±30s transport.
+        private const val NOTIF_SKIP_MS = 30_000L
+        private const val ACTION_REWIND_30 = "com.book.player.action.REWIND_30"
+        private const val ACTION_FORWARD_30 = "com.book.player.action.FORWARD_30"
         private val SPEED_STEPS = floatArrayOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
     }
 }

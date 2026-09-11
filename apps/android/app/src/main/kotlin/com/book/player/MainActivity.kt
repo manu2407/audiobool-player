@@ -68,8 +68,23 @@ enum class Screen(val label: String, val icon: ImageVector, val selectedIcon: Im
 
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        /** Fired by the media notification/lockscreen session activity. */
+        const val ACTION_OPEN_PLAYER = "com.book.player.action.OPEN_PLAYER"
+    }
+
+    /** Set from the launch intent or onNewIntent; consumed once into currentScreen. */
+    private val pendingOpenPlayer = mutableStateOf(false)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == ACTION_OPEN_PLAYER) pendingOpenPlayer.value = true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.action == ACTION_OPEN_PLAYER) pendingOpenPlayer.value = true
         
         val app = application as BookPlayerApp
         val repository = app.repository
@@ -219,6 +234,13 @@ class MainActivity : ComponentActivity() {
                 }
                 if (showWhyProNudge) {
                     BackHandler { showWhyProNudge = false }
+                }
+                // Notification/lockscreen tap: jump straight to the Player screen.
+                LaunchedEffect(pendingOpenPlayer.value) {
+                    if (pendingOpenPlayer.value) {
+                        currentScreen = Screen.Player
+                        pendingOpenPlayer.value = false
+                    }
                 }
                 // Daily Why-Pro nudge: once per calendar day when Library is the home,
                 // only after consent and when trial is expired/declined and not Pro.
