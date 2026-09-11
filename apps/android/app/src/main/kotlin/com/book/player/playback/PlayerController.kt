@@ -9,7 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.book.player.model.*
 import com.book.player.playback.AudioEngine
-import com.book.player.repository.AudioboolRepository
+import com.book.player.repository.BookPlayerRepository
 import com.book.player.util.StoragePathResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,7 +45,7 @@ import kotlin.math.abs
 
 @OptIn(kotlinx.coroutines.FlowPreview::class)
 class PlayerController(
-    private val repository: AudioboolRepository,
+    private val repository: BookPlayerRepository,
     private val playbackManager: PlaybackManager,
     private val context: Context? = null
 ) : ViewModel() {
@@ -61,6 +61,12 @@ class PlayerController(
         // Global keys remain "audio_eq_preset" / "audio_eq_bands" in AudioEngine; per-book overrides global on load.
         const val EQ_PRESET_PREFIX = "eq_preset_"
         const val EQ_BANDS_PREFIX = "eq_bands_"
+        // Per-book overrides follow the same pattern. Trailing underscores keep
+        // per-book keys disjoint from the globals ("skip_silence" vs "skip_silence_<id>").
+        // Rule: Settings UI writes globals only; player UI writes per-book only.
+        // Resolution everywhere is per-book ?? global ?? default.
+        const val SKIP_SILENCE_BOOK_PREFIX = "skip_silence_"
+        const val BOOK_SPEED_PREFIX = "book_speed_"
         private const val SETTING_EQ_PRESET_GLOBAL = "audio_eq_preset"
         private const val SETTING_EQ_BANDS_GLOBAL = "audio_eq_bands"
         // Finished-book archive (features.md Storage P1): visible BookPlayer/DataStatics/
@@ -69,6 +75,20 @@ class PlayerController(
         private const val ARCHIVE_COVERS_DIR = "covers"
         private const val ARCHIVE_INDEX_FILE = "archive.jsonl"
         private val archiveJson = Json { ignoreUnknownKeys = true }
+    }
+
+    /** Deep-link target from Settings (Sleep Timer / Bookmarks rows). */
+    enum class PlayerSheetRequest { None, Sleep, Bookmarks }
+
+    private val _sheetRequest = MutableStateFlow(PlayerSheetRequest.None)
+    val sheetRequest = _sheetRequest.asStateFlow()
+
+    fun requestSheet(request: PlayerSheetRequest) {
+        _sheetRequest.value = request
+    }
+
+    fun consumeSheetRequest() {
+        _sheetRequest.value = PlayerSheetRequest.None
     }
 
     private val _currentBook = MutableStateFlow<BookSummary?>(null)
@@ -309,6 +329,16 @@ class PlayerController(
                 if (savedSpeed != null && abs(savedSpeed - playbackState.value.speed) > 0.01f) {
                     playbackManager.setSpeed(savedSpeed)
                 }
+                // Skip silence is a live engine flag (not position-critical like speed/
+                // resume), so it resolves off the tap-to-play path: per-book ?? global.
+                // Guarded to the loaded book so a fast book-switch can't apply stale state.
+                val skipBookId = book.book_id
+                viewModelScope.launch {
+                    val effective = effectiveSkipSilence(skipBookId)
+                    if (_currentBook.value?.book_id == skipBookId) {
+                        playbackManager.setSkipSilence(effective)
+                    }
+                }
                 playbackManager.loadMediaItem(
                     uri = book.file_path,
                     title = book.title,
@@ -405,20 +435,55 @@ class PlayerController(
         seek(list[target].start_ms)
     }
 
-    fun setSpeed(speed: Float) {
+    /**
+     * Player-layer speed: per-book ONLY. The global default is owned exclusively
+     * by Settings (SettingsViewModel.onDefaultSpeedChanged) — this never touches
+     * it, so changing speed mid-book can't silently rewrite the default.
+     */
+    fun setSpeedForBook(speed: Float) {
         playbackManager.setSpeed(speed)
         val book = _currentBook.value ?: return
         viewModelScope.launch {
             repository.savePlaybackSpeed(book.book_id, speed.toDouble())
             _currentBook.value?.let { PlaybackPrepCache.invalidate(it.book_id) }
-            repository.setSetting(SETTING_PLAYBACK_SPEED, speed.toString())
         }
     }
 
-    fun setSkipSilence(enabled: Boolean) {
+    /**
+     * Single resolver for skip silence: per-book override ?? global default ?? off.
+     * Both layers funnel through here, so writer and reader can never disagree
+     * about precedence.
+     */
+    suspend fun effectiveSkipSilence(bookId: String): Boolean {
+        repository.getSetting(SKIP_SILENCE_BOOK_PREFIX + bookId)?.toBooleanStrictOrNull()?.let { return it }
+        return repository.getSetting(SETTING_SKIP_SILENCE)?.toBooleanStrictOrNull() ?: false
+    }
+
+    /**
+     * Player-layer toggle: per-book ONLY. Applies live immediately.
+     * With no book loaded there is nothing to scope to — flips live playback,
+     * persists nothing.
+     */
+    fun setSkipSilenceForBook(enabled: Boolean) {
         playbackManager.setSkipSilence(enabled)
+        val book = _currentBook.value ?: return
+        viewModelScope.launch {
+            repository.setSetting(SKIP_SILENCE_BOOK_PREFIX + book.book_id, enabled.toString())
+        }
+    }
+
+    /**
+     * Settings-layer default: global ONLY. Applies live only when the current
+     * book carries no per-book override, so flipping the default never yanks
+     * playback out from under an explicit per-book choice.
+     */
+    fun setDefaultSkipSilence(enabled: Boolean) {
         viewModelScope.launch {
             repository.setSetting(SETTING_SKIP_SILENCE, enabled.toString())
+            val book = _currentBook.value
+            if (book == null || repository.getSetting(SKIP_SILENCE_BOOK_PREFIX + book.book_id) == null) {
+                playbackManager.setSkipSilence(enabled)
+            }
         }
     }
 

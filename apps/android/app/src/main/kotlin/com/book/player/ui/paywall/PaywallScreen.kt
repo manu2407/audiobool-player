@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.book.player.entitlement.EntitlementRepository
 import com.book.player.entitlement.EntitlementState
-import com.book.player.ui.components.AudioboolBackground
+import com.book.player.ui.components.BookPlayerBackground
 import com.book.player.ui.components.GlassCard
 import com.book.player.ui.theme.BookPlayerTheme
 import kotlinx.coroutines.launch
@@ -84,7 +84,7 @@ fun PaywallScreen(
         }
     }
 
-    AudioboolBackground {
+    BookPlayerBackground {
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(BookPlayerTheme.spacing.medium)

@@ -8,7 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.book.player.bridge.M4bBookInfo
 import com.book.player.bridge.M4bToolBridge
 import com.book.player.model.BookSummary
-import com.book.player.repository.AudioboolRepository
+import com.book.player.repository.BookPlayerRepository
 import com.book.player.repository.LibraryRepository
 import com.book.player.util.StoragePathResolver
 import kotlinx.coroutines.delay
@@ -39,7 +39,7 @@ data class RepairUiState(
 )
 
 class RepairViewModel(
-    private val repository: AudioboolRepository,
+    private val repository: BookPlayerRepository,
     private val application: Application
 ) : ViewModel() {
 

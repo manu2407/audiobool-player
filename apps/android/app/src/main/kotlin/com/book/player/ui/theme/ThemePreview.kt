@@ -7,12 +7,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.book.player.ui.components.AudioboolBackground
+import com.book.player.ui.components.BookPlayerBackground
 import com.book.player.ui.components.GlassCard
 
 @Composable
 fun ThemePreviewContent(name: String) {
-    AudioboolBackground {
+    BookPlayerBackground {
         Column(
             modifier = Modifier
                 .fillMaxSize()

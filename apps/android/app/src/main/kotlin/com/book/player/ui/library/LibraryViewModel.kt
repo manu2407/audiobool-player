@@ -9,7 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.book.player.model.BookSummary
 import com.book.player.playback.PlaybackPrepCache
-import com.book.player.repository.AudioboolRepository
+import com.book.player.repository.BookPlayerRepository
 import com.book.player.util.StoragePathResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -87,7 +87,7 @@ internal fun computeIsLibraryLoading(booksEmpty: Boolean, isScanning: Boolean): 
 
 @OptIn(FlowPreview::class)
 class LibraryViewModel(
-    private val repository: AudioboolRepository
+    private val repository: BookPlayerRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LibraryUiState(isLoading = true))
@@ -284,7 +284,7 @@ class LibraryViewModel(
     }
 
     companion object {
-        private const val TAG_DELETE = "AudioboolDelete"
+        private const val TAG_DELETE = "BookPlayerDelete"
     }
 }
 

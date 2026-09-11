@@ -29,7 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.book.player.playback.AudioEngine
-import com.book.player.ui.components.AudioboolBackground
+import com.book.player.ui.components.BookPlayerBackground
 import com.book.player.ui.components.GlassCard
 import com.book.player.ui.theme.BookPlayerTheme
 
@@ -42,7 +42,7 @@ fun AudioEnhancementsScreen(
     val state by AudioEngine.state.collectAsState()
     val scrollState = rememberScrollState()
 
-    AudioboolBackground {
+    BookPlayerBackground {
         Column(
             modifier = Modifier
                 .fillMaxSize()

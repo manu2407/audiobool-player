@@ -1,17 +1,19 @@
 package com.book.player.ui.settings
 
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.border
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -24,14 +26,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.book.player.playback.AudioEngine
-import com.book.player.ui.components.AudioboolBackground
+import com.book.player.ui.components.BookPlayerBackground
 import com.book.player.ui.components.GlassCard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.book.player.ui.theme.BookPlayerTheme
 import com.book.player.ui.theme.ThemePreset
 import com.book.player.ui.theme.badge
@@ -40,6 +46,28 @@ import com.book.player.ui.theme.displayName
 import com.book.player.ui.theme.getThemeColors
 import com.book.player.ui.theme.harmonyType
 import com.book.player.ui.theme.isLight
+
+private data class InfoMessage(val title: String, val message: String)
+
+/** Drill-down destinations inside Settings — hub first, like a real settings app. */
+private sealed interface SettingsDestination {
+    object Hub : SettingsDestination
+    object Appearance : SettingsDestination
+    object Playback : SettingsDestination
+    object Library : SettingsDestination
+    object Audio : SettingsDestination
+    object Premium : SettingsDestination
+    object AboutHelp : SettingsDestination
+    object Preferences : SettingsDestination
+}
+
+private data class SearchEntry(
+    val destination: SettingsDestination,
+    val sectionLabel: String,
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector
+)
 
 @Composable
 fun SettingsScreen(
@@ -56,369 +84,525 @@ fun SettingsScreen(
     onBackupClick: () -> Unit = {},
     onRestoreClick: () -> Unit = {},
     isProForAudio: Boolean = true,
-    onShowChapterMarksChanged: ((Boolean) -> Unit)? = null
+    onShowChapterMarksChanged: ((Boolean) -> Unit)? = null,
+    onSkipSilenceDefaultChanged: ((Boolean) -> Unit)? = null,
+    booksForCleanup: List<com.book.player.model.BookSummary> = emptyList(),
+    onCleanupRescan: () -> Unit = {},
+    onOpenSleepTimer: () -> Unit = {},
+    onOpenBookmarks: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val audioState by AudioEngine.state.collectAsState()
-    val scrollState = rememberScrollState()
+    var destination by remember { mutableStateOf<SettingsDestination>(SettingsDestination.Hub) }
     var showSmartRewindDialog by remember { mutableStateOf(false) }
+    var showSpeedDialog by remember { mutableStateOf(false) }
+    var showCleanupDialog by remember { mutableStateOf(false) }
+    var cleanupReport by remember { mutableStateOf<CleanupReport?>(null) }
+    var isAnalyzingCleanup by remember { mutableStateOf(false) }
+    var infoDialog by remember { mutableStateOf<InfoMessage?>(null) }
+    val cleanupScope = rememberCoroutineScope()
 
-    AudioboolBackground {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = BookPlayerTheme.spacing.medium)
-                .verticalScroll(scrollState)
-        ) {
-            // Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = BookPlayerTheme.spacing.small)
-                    .padding(top = BookPlayerTheme.spacing.xlarge, bottom = BookPlayerTheme.spacing.large),
-                verticalAlignment = Alignment.CenterVertically
+    BackHandler(enabled = destination != SettingsDestination.Hub) {
+        destination = SettingsDestination.Hub
+    }
+
+    val goHub = { destination = SettingsDestination.Hub }
+
+    val rewindLabel = if (uiState.smartRewindMs == 0L) "Off" else "${uiState.smartRewindMs / 1000}s"
+    val speedLabel = "${uiState.defaultSpeed}x"
+    val eqValue = audioState.eqPreset.displayName
+    val enhValue = if (audioState.loudnessEnabled || audioState.bassBoostEnabled) "On" else "Off"
+
+    val privacyMessage = InfoMessage(
+        title = "Privacy",
+        message = "BookPlayer is local-first. Your library, positions, bookmarks and settings stay on this device. No accounts, no ads, no tracking. Backups are plain files you own — share them nowhere unless you choose to."
+    )
+    val aboutMessage = InfoMessage(
+        title = "About BookPlayer",
+        message = "BookPlayer 0.1.0 — a local-first audiobook player. It scans your audiobook folders, remembers your place, and plays everything offline. Built with passion, tuned for long listening sessions."
+    )
+
+    BookPlayerBackground {
+        when (destination) {
+            SettingsDestination.Hub -> SettingsHub(
+                themeName = uiState.themePreset.displayName,
+                playbackSummary = "$speedLabel · $rewindLabel",
+                audioSummary = if (isProForAudio) "$eqValue · $enhValue" else "Equalizer & enhancements",
+                isPro = isProForAudio,
+                onNavigate = { destination = it }
+            )
+
+            SettingsDestination.Appearance -> SubScreen(
+                title = "Appearance",
+                subtitle = "Themes for every mood",
+                onBack = goHub
             ) {
-                Text(
-                    text = "Settings",
-                    style = BookPlayerTheme.typography.serifHeader,
-                    color = BookPlayerTheme.colors.textPrimary
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                Surface(
-                    shape = CircleShape,
-                    color = BookPlayerTheme.colors.bgCard,
-                    border = BorderStroke(1.dp, BookPlayerTheme.colors.borderColor)
-                ) {
-                    Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = null,
-                            tint = BookPlayerTheme.colors.textSecondary,
-                            modifier = Modifier.size(20.dp)
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(BookPlayerTheme.spacing.large)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Theme",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = BookPlayerTheme.colors.textPrimary
+                                )
+                                Text(
+                                    text = "Choose your preferred aesthetic",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = BookPlayerTheme.colors.textMuted,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.4f))
+                            ) {
+                                Text(
+                                    text = uiState.themePreset.displayName,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = BookPlayerTheme.colors.accentSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.medium))
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            ThemePreset.entries.toTypedArray().toList().chunked(2).forEach { row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    row.forEach { preset ->
+                                        ThemeCard(
+                                            preset = preset,
+                                            isSelected = preset == uiState.themePreset,
+                                            onClick = { viewModel.onThemeChanged(preset) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (row.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.medium))
+                        Text(
+                            text = uiState.themePreset.harmonyType + " · " + uiState.themePreset.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BookPlayerTheme.colors.textMuted,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
 
-            // Profile banner
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.padding(BookPlayerTheme.spacing.large),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .shadow(
-                                elevation = 10.dp,
-                                shape = CircleShape,
-                                ambientColor = BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.5f),
-                                spotColor = BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.5f)
-                            )
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        BookPlayerTheme.colors.accentSecondary,
-                                        BookPlayerTheme.colors.accentHero
+            SettingsDestination.Playback -> SubScreen(
+                title = "Playback",
+                subtitle = "Speed, rewind & timers",
+                onBack = goHub
+            ) {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
+                        SettingsItem(
+                            title = "Playback Speed",
+                            subtitle = "Default speed for new books",
+                            value = speedLabel,
+                            icon = Icons.Default.Speed,
+                            onClick = { showSpeedDialog = true }
+                        )
+                        SettingsDivider()
+                        SettingsItem(
+                            title = "Smart Rewind",
+                            subtitle = "Rewind a little when resuming, so you never miss a sentence",
+                            value = rewindLabel,
+                            icon = Icons.Default.Replay,
+                            onClick = { showSmartRewindDialog = true }
+                        )
+                        SettingsDivider()
+                        SettingsItem(
+                            title = "Chapter Marks",
+                            subtitle = "Show chapter dividers on the player seekbar",
+                            icon = Icons.Default.Bookmarks,
+                            onClick = {
+                                val next = !uiState.showChapterMarks
+                                viewModel.onShowChapterMarksChanged(next)
+                                onShowChapterMarksChanged?.invoke(next)
+                            },
+                            trailing = {
+                                Switch(
+                                    checked = uiState.showChapterMarks,
+                                    onCheckedChange = {
+                                        viewModel.onShowChapterMarksChanged(it)
+                                        onShowChapterMarksChanged?.invoke(it)
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = BookPlayerTheme.colors.accentPrimary,
+                                        uncheckedThumbColor = BookPlayerTheme.colors.textMuted,
+                                        uncheckedTrackColor = BookPlayerTheme.colors.bgCard
                                     )
-                                ),
-                                CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoStories,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        )
+                        SettingsDivider()
+                        SettingsItem(
+                            title = "Sleep Timer",
+                            subtitle = "Countdown or end-of-chapter stop · opens Player",
+                            value = "Open",
+                            icon = Icons.Default.Bedtime,
+                            onClick = onOpenSleepTimer
+                        )
+                        SettingsDivider()
+                        SettingsItem(
+                            title = "Bookmarks & Notes",
+                            subtitle = "Save your place with a note, per book · opens Player",
+                            icon = Icons.Default.Bookmark,
+                            onClick = onOpenBookmarks
                         )
                     }
-                    Spacer(modifier = Modifier.width(BookPlayerTheme.spacing.medium))
-                    Column(modifier = Modifier.weight(1f)) {
+                }
+            }
+
+            SettingsDestination.Library -> SubScreen(
+                title = "Library & Storage",
+                subtitle = "Books, repairs & backups",
+                onBack = goHub
+            ) {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
+                        SettingsItem(
+                            title = "Library Management",
+                            subtitle = "Scan folders, organize and back up your library",
+                            icon = Icons.Default.FolderOpen,
+                            onClick = onFolderClick
+                        )
+                        SettingsDivider()
+                        SettingsItem(
+                            title = "Fix Book Files",
+                            subtitle = if (isProForAudio) "Analyze and fix M4B metadata and structure" else "Pro feature — tap to see",
+                            icon = Icons.Default.Build,
+                            onClick = onRepairClick,
+                            trailing = if (!isProForAudio) {
+                                { ProLockBadge() }
+                            } else null
+                        )
+                        SettingsDivider()
+                        SettingsItem(
+                            title = "Statistics",
+                            subtitle = "Hours banked, finished books, library size",
+                            icon = Icons.Default.BarChart,
+                            onClick = onStatsClick
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.padding(BookPlayerTheme.spacing.large),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .background(
+                                    BookPlayerTheme.colors.accentPrimary.copy(alpha = 0.12f),
+                                    RoundedCornerShape(12.dp)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Shield,
+                                contentDescription = null,
+                                tint = BookPlayerTheme.colors.accentPrimary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "AUDIOBOOL",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = BookPlayerTheme.colors.textPrimary
+                            text = "Backups are plain files stored wherever you choose. Nothing ever leaves this device on its own.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BookPlayerTheme.colors.textMuted,
+                            lineHeight = 19.sp
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
+                        SettingsItem(
+                            title = "Backup library data",
+                            subtitle = "Save positions, bookmarks and settings to a file you own",
+                            icon = Icons.Default.Save,
+                            onClick = onBackupClick
+                        )
+                        SettingsDivider()
+                        SettingsItem(
+                            title = "Restore",
+                            subtitle = "Restore positions, bookmarks and settings from a backup file",
+                            icon = Icons.Default.Restore,
+                            onClick = onRestoreClick
+                        )
+                        SettingsDivider()
+                        SettingsItem(
+                            title = "Clean Up Library",
+                            subtitle = "Analyze invalid entries and duplicates, then rescan",
+                            icon = Icons.Default.Delete,
+                            onClick = {
+                                showCleanupDialog = true
+                                cleanupReport = null
+                                isAnalyzingCleanup = true
+                                cleanupScope.launch {
+                                    val report = withContext(Dispatchers.IO) {
+                                        analyzeLibraryCleanup(booksForCleanup)
+                                    }
+                                    cleanupReport = report
+                                    isAnalyzingCleanup = false
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            SettingsDestination.Audio -> SubScreen(
+                title = "Audio",
+                subtitle = "Tuned for narration",
+                onBack = goHub
+            ) {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
+                        SettingsItem(
+                            title = "Equalizer",
+                            subtitle = if (isProForAudio) "Audiobook-tailored presets for your taste" else "Pro feature — tap to see",
+                            value = if (isProForAudio) eqValue else null,
+                            icon = Icons.Default.Equalizer,
+                            onClick = onEqualizerClick,
+                            trailing = if (!isProForAudio) {
+                                { ProLockBadge() }
+                            } else null
+                        )
+                        SettingsDivider()
+                        SettingsItem(
+                            title = "Audio Enhancements",
+                            subtitle = if (isProForAudio) "Loudness, clarity and normalization" else "Pro feature — tap to see",
+                            value = if (isProForAudio) enhValue else null,
+                            icon = Icons.Default.Tune,
+                            onClick = onEnhancementsClick,
+                            trailing = if (!isProForAudio) {
+                                { ProLockBadge() }
+                            } else null
+                        )
+                        SettingsDivider()
+                        SettingsItem(
+                            title = "Skip Silence",
+                            subtitle = "Trim quiet pauses · default for new books",
+                            icon = Icons.Default.FastForward,
+                            onClick = {
+                                val next = !uiState.skipSilenceDefault
+                                viewModel.onSkipSilenceDefaultChanged(next)
+                                onSkipSilenceDefaultChanged?.invoke(next)
+                            },
+                            trailing = {
+                                Switch(
+                                    checked = uiState.skipSilenceDefault,
+                                    onCheckedChange = {
+                                        viewModel.onSkipSilenceDefaultChanged(it)
+                                        onSkipSilenceDefaultChanged?.invoke(it)
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = BookPlayerTheme.colors.accentPrimary,
+                                        uncheckedThumbColor = BookPlayerTheme.colors.textMuted,
+                                        uncheckedTrackColor = BookPlayerTheme.colors.bgCard
+                                    )
+                                )
+                            }
+                        )
+                        SettingsDivider()
+                        SettingsItem(
+                            title = "Headphone Controls",
+                            subtitle = "Single, double and triple click actions",
+                            icon = Icons.Default.Headset,
+                            onClick = onMediaButtonsClick
+                        )
+                    }
+                }
+            }
+
+            SettingsDestination.Premium -> SubScreen(
+                title = "Premium & Support",
+                subtitle = "Keep BookPlayer independent",
+                onBack = goHub
+            ) {
+                ProHeroCard(
+                    isPro = isProForAudio,
+                    onClick = onPaywallClick
+                )
+                Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
+                        SettingsItem(
+                            title = "Why Pro?",
+                            subtitle = "What Pro unlocks and why it keeps BookPlayer independent",
+                            icon = Icons.Default.Star,
+                            onClick = onWhyProClick
+                        )
+                        SettingsDivider()
+                        SettingsItem(
+                            title = "Donate",
+                            subtitle = "Support indie development — optional, never required",
+                            icon = Icons.Default.VolunteerActivism,
+                            onClick = onDonateClick
+                        )
+                    }
+                }
+            }
+
+            SettingsDestination.AboutHelp -> SubScreen(
+                title = "About & Help",
+                subtitle = "About, privacy & policies",
+                onBack = goHub
+            ) {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
+                        SettingsItem(
+                            title = "Preferences",
+                            subtitle = "Language, notifications, updates",
+                            icon = Icons.Default.Settings,
+                            onClick = { destination = SettingsDestination.Preferences }
+                        )
+                        SettingsDivider()
+                        SettingsItem(
+                            title = "Privacy",
+                            subtitle = "Local-first policy and data handling",
+                            icon = Icons.Default.PrivacyTip,
+                            onClick = { infoDialog = privacyMessage }
+                        )
+                        SettingsDivider()
+                        SettingsItem(
+                            title = "About BookPlayer",
+                            subtitle = "Version 0.1.0 — built with passion",
+                            icon = Icons.Default.Info,
+                            onClick = { infoDialog = aboutMessage }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Shield,
+                            contentDescription = null,
+                            tint = BookPlayerTheme.colors.textMuted,
+                            modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "Your personal listening space",
+                            text = "Offline playback · No accounts · No tracking",
                             style = MaterialTheme.typography.bodySmall,
                             color = BookPlayerTheme.colors.textMuted
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = BookPlayerTheme.colors.textMuted,
-                        modifier = Modifier.size(20.dp)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "BookPlayer · Version 0.1.0",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = BookPlayerTheme.colors.textMuted
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.xlarge))
-
-            // Theming
-            SectionTitle("Theming")
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(BookPlayerTheme.spacing.large)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "Theme",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = BookPlayerTheme.colors.textPrimary
+            SettingsDestination.Preferences -> {
+                val context = LocalContext.current
+                fun openSystemSettings(intent: Intent, fallbackMessage: String) {
+                    try {
+                        context.startActivity(intent)
+                    } catch (_: Exception) {
+                        infoDialog = InfoMessage(
+                            title = "Preferences",
+                            message = fallbackMessage
+                        )
+                    }
+                }
+                SubScreen(
+                    title = "Preferences",
+                    subtitle = "Language, notifications, updates",
+                    onBack = { destination = SettingsDestination.AboutHelp }
+                ) {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
+                            SettingsItem(
+                                title = "Language",
+                                subtitle = "Follows your system language",
+                                icon = Icons.Default.Language,
+                                onClick = {
+                                    openSystemSettings(
+                                        Intent(Settings.ACTION_LOCALE_SETTINGS),
+                                        "Language follows your system language. Change it in Android Settings → System → Languages."
+                                    )
+                                }
                             )
-                            Text(
-                                text = "Choose your preferred aesthetic",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = BookPlayerTheme.colors.textMuted
+                            SettingsDivider()
+                            SettingsItem(
+                                title = "Notifications",
+                                subtitle = "Playback controls and recommendations",
+                                icon = Icons.Default.Notifications,
+                                onClick = {
+                                    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                        }
+                                    } else {
+                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                            data = android.net.Uri.parse("package:${context.packageName}")
+                                        }
+                                    }
+                                    openSystemSettings(
+                                        intent,
+                                        "Open Android Settings → Apps → BookPlayer → Notifications to control playback controls."
+                                    )
+                                }
                             )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.4f))
-                        ) {
-                            Text(
-                                text = "${uiState.themePreset.displayName} · ${uiState.themePreset.harmonyType}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = BookPlayerTheme.colors.accentSecondary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            SettingsDivider()
+                            SettingsItem(
+                                title = "App updates",
+                                subtitle = "Version 0.1.0 · check for updates",
+                                icon = Icons.Default.SystemUpdate,
+                                onClick = {
+                                    infoDialog = InfoMessage(
+                                        title = "App updates",
+                                        message = "BookPlayer 0.1.0 is installed. Updates arrive via the Play Store or your sideloaded APK — your library and settings are preserved."
+                                    )
+                                }
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.medium))
-                    ThemeCarousel(
-                        selected = uiState.themePreset,
-                        onSelected = viewModel::onThemeChanged
-                    )
                 }
             }
-
-            Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
-
-            SectionTitle("Playback")
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
-                    SettingsItem(
-                        title = "Playback Speed",
-                        subtitle = "Default speed, skip intervals",
-                        value = "${uiState.defaultSpeed}x",
-                        icon = Icons.Default.Speed,
-                        onClick = {}
-                    )
-                    SettingsDivider()
-                    SettingsItem(
-                        title = "Smart Rewind",
-                        subtitle = "Seconds to rewind on resume",
-                        value = if (uiState.smartRewindMs == 0L) "Off" else "${uiState.smartRewindMs / 1000}s",
-                        icon = Icons.Default.Replay,
-                        onClick = { showSmartRewindDialog = true }
-                    )
-                    SettingsDivider()
-                    SettingsItem(
-                        title = "Chapter Marks",
-                        subtitle = "Show chapter dividers on player seekbar",
-                        icon = Icons.Default.Bookmarks,
-                        trailing = {
-                            Switch(
-                                checked = uiState.showChapterMarks,
-                                onCheckedChange = {
-                                    viewModel.onShowChapterMarksChanged(it)
-                                    onShowChapterMarksChanged?.invoke(it)
-                                },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = BookPlayerTheme.colors.accentPrimary,
-                                    uncheckedThumbColor = BookPlayerTheme.colors.textMuted,
-                                    uncheckedTrackColor = BookPlayerTheme.colors.bgCard
-                                )
-                            )
-                        }
-                    )
-                    SettingsDivider()
-                    SettingsItem(
-                        title = "Sleep Timer",
-                        subtitle = "Set a timer to stop playback",
-                        value = "Off",
-                        icon = Icons.Default.Bedtime,
-                        onClick = {}
-                    )
-                    SettingsDivider()
-                    SettingsItem(
-                        title = "Bookmarks & Notes",
-                        subtitle = "Manage your bookmarks and notes",
-                        icon = Icons.Default.Bookmark,
-                        onClick = {}
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
-
-            SectionTitle("Library")
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
-                    SettingsItem(
-                        title = "Library Management",
-                        subtitle = "Scan, organize and backup your library",
-                        icon = Icons.Default.FolderOpen,
-                        onClick = onFolderClick
-                    )
-                    SettingsDivider()
-                    SettingsItem(
-                        title = "Repair Audiobooks",
-                        subtitle = if (isProForAudio) "Analyze and fix M4B metadata & structure" else "Pro feature · tap to see",
-                        icon = Icons.Default.Build,
-                        onClick = onRepairClick,
-                        trailing = if (!isProForAudio) {
-                            { ProLockBadge() }
-                        } else null
-                    )
-                    SettingsDivider()
-                    SettingsItem(
-                        title = "Clean Up Library",
-                        subtitle = "Remove duplicates and invalid files",
-                        icon = Icons.Default.Delete,
-                        destructive = true,
-                        onClick = {}
-                    )
-                    SettingsDivider()
-                    SettingsItem(
-                        title = "Statistics",
-                        subtitle = "Hours banked, finished books, library size",
-                        icon = Icons.Default.BarChart,
-                        onClick = onStatsClick
-                    )
-                    SettingsDivider()
-                    SettingsItem(
-                        title = "Backup library data",
-                        subtitle = "Save positions, bookmarks and settings to a file",
-                        icon = Icons.Default.Save,
-                        onClick = onBackupClick
-                    )
-                    SettingsDivider()
-                    SettingsItem(
-                        title = "Restore",
-                        subtitle = "Restore positions, bookmarks and settings from a file",
-                        icon = Icons.Default.Restore,
-                        onClick = onRestoreClick
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
-
-            SectionTitle("Audio")
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
-                    SettingsItem(
-                        title = "Equalizer",
-                        subtitle = if (isProForAudio) "Adjust audio for your preference" else "Pro feature · tap to see",
-                        value = if (isProForAudio) audioState.eqPreset.displayName else null,
-                        icon = Icons.Default.Equalizer,
-                        onClick = onEqualizerClick,
-                        trailing = if (!isProForAudio) {
-                            { ProLockBadge() }
-                        } else null
-                    )
-                    SettingsDivider()
-                    SettingsItem(
-                        title = "Audio Enhancements",
-                        subtitle = if (isProForAudio) "Loudness, clarity, and normalization" else "Pro feature · tap to see",
-                        value = if (isProForAudio) {
-                            if (audioState.loudnessEnabled || audioState.bassBoostEnabled) "On" else "Off"
-                        } else null,
-                        icon = Icons.Default.Tune,
-                        onClick = onEnhancementsClick,
-                        trailing = if (!isProForAudio) {
-                            { ProLockBadge() }
-                        } else null
-                    )
-                    SettingsDivider()
-                    SettingsItem(
-                        title = "Headset Buttons",
-                        subtitle = "Single, double, and triple click actions",
-                        icon = Icons.Default.Headset,
-                        onClick = onMediaButtonsClick
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
-
-            SectionTitle("Audiobool Pro")
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                SettingsItem(
-                    title = "BookPlayer Pro",
-                    subtitle = "Buy once, own forever — unlock everything",
-                    icon = Icons.Default.WorkspacePremium,
-                    onClick = onPaywallClick
-                )
-            }
-
-            Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
-
-            SectionTitle("Support")
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
-                    SettingsItem(
-                        title = "Why Pro?",
-                        subtitle = "See what Pro unlocks & why it matters — support the project",
-                        icon = Icons.Default.Star,
-                        onClick = onWhyProClick
-                    )
-                    SettingsDivider()
-                    SettingsItem(
-                        title = "Donate",
-                        subtitle = "Support indie development — optional, never required",
-                        icon = Icons.Default.VolunteerActivism,
-                        onClick = onDonateClick
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
-
-            SectionTitle("General")
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
-                    SettingsItem(
-                        title = "General",
-                        subtitle = "Language, notifications, updates",
-                        icon = Icons.Default.Settings,
-                        onClick = {}
-                    )
-                    SettingsDivider()
-                    SettingsItem(
-                        title = "Privacy",
-                        subtitle = "Privacy policy and data handling",
-                        icon = Icons.Default.PrivacyTip,
-                        onClick = {}
-                    )
-                    SettingsDivider()
-                    SettingsItem(
-                        title = "About Audiobool",
-                        subtitle = "Version 0.1.0 · Built with passion",
-                        icon = Icons.Default.Info,
-                        onClick = {}
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(32.dp))
         }
 
         if (showSmartRewindDialog) {
             AlertDialog(
                 onDismissRequest = { showSmartRewindDialog = false },
                 containerColor = BookPlayerTheme.colors.bgElevated,
+                shape = RoundedCornerShape(BookPlayerTheme.shapes.dialog),
                 title = {
                     Text(
                         text = "Smart Rewind",
@@ -484,49 +668,638 @@ fun SettingsScreen(
                 }
             )
         }
-    }
-}
 
-@Composable
-private fun SectionTitle(title: String) {
-    Text(
-        text = title.uppercase(),
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = BookPlayerTheme.colors.accentPrimary,
-        modifier = Modifier.padding(start = BookPlayerTheme.spacing.small, bottom = BookPlayerTheme.spacing.small)
-    )
-}
+        if (showSpeedDialog) {
+            AlertDialog(
+                onDismissRequest = { showSpeedDialog = false },
+                containerColor = BookPlayerTheme.colors.bgElevated,
+                shape = RoundedCornerShape(BookPlayerTheme.shapes.dialog),
+                title = {
+                    Text(
+                        text = "Default Playback Speed",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = BookPlayerTheme.colors.textPrimary
+                    )
+                },
+                text = {
+                    Column {
+                        Text(
+                            text = "Applied to new books. You can still change speed per book in the Player.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BookPlayerTheme.colors.textMuted
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).forEach { speed ->
+                            val selected = uiState.defaultSpeed == speed
+                            Surface(
+                                onClick = {
+                                    viewModel.onDefaultSpeedChanged(speed)
+                                    showSpeedDialog = false
+                                },
+                                shape = RoundedCornerShape(BookPlayerTheme.shapes.small),
+                                color = if (selected) BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.15f) else Color.Transparent,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp, horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "${speed}x" + if (speed == 1.0f) " (Default)" else "",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (selected) BookPlayerTheme.colors.accentPrimary else BookPlayerTheme.colors.textPrimary,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = BookPlayerTheme.colors.accentPrimary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showSpeedDialog = false }) {
+                        Text("Cancel", color = BookPlayerTheme.colors.textSecondary)
+                    }
+                }
+            )
+        }
 
-@Composable
-private fun SettingsDivider() {
-    Divider(color = BookPlayerTheme.colors.borderColor)
-}
+        if (showCleanupDialog) {
+            AlertDialog(
+                onDismissRequest = { showCleanupDialog = false },
+                containerColor = BookPlayerTheme.colors.bgElevated,
+                shape = RoundedCornerShape(BookPlayerTheme.shapes.dialog),
+                title = {
+                    Text(
+                        text = "Clean up library",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = BookPlayerTheme.colors.textPrimary
+                    )
+                },
+                text = {
+                    Column {
+                        if (isAnalyzingCleanup || cleanupReport == null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = BookPlayerTheme.colors.accentPrimary,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = "Analyzing ${booksForCleanup.size} books…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = BookPlayerTheme.colors.textMuted
+                                )
+                            }
+                        } else {
+                            val report = cleanupReport!!
+                            if (report.isClean) {
+                                Text(
+                                    text = "Library looks clean — no missing files or duplicates found in ${booksForCleanup.size} books.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = BookPlayerTheme.colors.textMuted
+                                )
+                            } else {
+                                if (report.invalid.isNotEmpty()) {
+                                    Text(
+                                        text = "${report.invalid.size} entr${if (report.invalid.size == 1) "y points" else "ies point"} to missing files — cleared automatically on rescan. Your audio files are never deleted.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = BookPlayerTheme.colors.textSecondary
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    report.invalid.take(3).forEach { book ->
+                                        Text(
+                                            text = "• ${book.title}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = BookPlayerTheme.colors.textMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (report.invalid.size > 3) {
+                                        Text(
+                                            text = "+ ${report.invalid.size - 3} more",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = BookPlayerTheme.colors.textMuted
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                }
+                                if (report.duplicateGroups.isNotEmpty()) {
+                                    Text(
+                                        text = "${report.duplicateCount} possible duplicate${if (report.duplicateCount == 1) "" else "s"} in ${report.duplicateGroups.size} group${if (report.duplicateGroups.size == 1) "" else "s"} — review and delete extras from the Library. Clean Up never deletes audio itself.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = BookPlayerTheme.colors.textSecondary
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    report.duplicateGroups.take(2).forEach { group ->
+                                        Text(
+                                            text = "• ${group.first().title} (${group.size} copies)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = BookPlayerTheme.colors.textMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    val report = cleanupReport
+                    TextButton(
+                        onClick = {
+                            showCleanupDialog = false
+                            onCleanupRescan()
+                        },
+                        enabled = !isAnalyzingCleanup && report != null && !report.isClean
+                    ) {
+                        Text(
+                            "Rescan now",
+                            color = if (!isAnalyzingCleanup && report != null && !report.isClean)
+                                BookPlayerTheme.colors.accentPrimary
+                            else BookPlayerTheme.colors.textMuted,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showCleanupDialog = false }) {
+                        Text("Close", color = BookPlayerTheme.colors.textSecondary)
+                    }
+                }
+            )
+        }
 
-@Composable
-private fun ThemeCarousel(
-    selected: ThemePreset,
-    onSelected: (ThemePreset) -> Unit
-) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(vertical = 4.dp)
-    ) {
-        items(ThemePreset.entries.toTypedArray()) { preset ->
-            ThemeCard(
-                preset = preset,
-                isSelected = preset == selected,
-                onClick = { onSelected(preset) }
+        infoDialog?.let { dialog ->
+            AlertDialog(
+                onDismissRequest = { infoDialog = null },
+                containerColor = BookPlayerTheme.colors.bgElevated,
+                shape = RoundedCornerShape(BookPlayerTheme.shapes.dialog),
+                title = {
+                    Text(
+                        text = dialog.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = BookPlayerTheme.colors.textPrimary
+                    )
+                },
+                text = {
+                    Text(
+                        text = dialog.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BookPlayerTheme.colors.textSecondary,
+                        lineHeight = 20.sp
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { infoDialog = null }) {
+                        Text("Got it", color = BookPlayerTheme.colors.accentPrimary, fontWeight = FontWeight.Bold)
+                    }
+                }
             )
         }
     }
 }
 
 @Composable
+private fun SettingsHub(
+    themeName: String,
+    playbackSummary: String,
+    audioSummary: String,
+    isPro: Boolean,
+    onNavigate: (SettingsDestination) -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    val scrollState = rememberScrollState()
+
+    fun matches(title: String, subtitle: String): Boolean {
+        if (searchQuery.isBlank()) return true
+        val q = searchQuery.trim().lowercase()
+        return title.lowercase().contains(q) || subtitle.lowercase().contains(q)
+    }
+
+    val index = listOf(
+        SearchEntry(SettingsDestination.Appearance, "Appearance", "Theme", "Choose your preferred aesthetic", Icons.Default.Palette),
+        SearchEntry(SettingsDestination.Playback, "Playback", "Playback Speed", "Default speed for new books", Icons.Default.Speed),
+        SearchEntry(SettingsDestination.Playback, "Playback", "Smart Rewind", "Rewind a little when resuming", Icons.Default.Replay),
+        SearchEntry(SettingsDestination.Playback, "Playback", "Chapter Marks", "Chapter dividers on the player seekbar", Icons.Default.Bookmarks),
+        SearchEntry(SettingsDestination.Playback, "Playback", "Sleep Timer", "Countdown or end-of-chapter stop", Icons.Default.Bedtime),
+        SearchEntry(SettingsDestination.Playback, "Playback", "Bookmarks & Notes", "Save your place with a note", Icons.Default.Bookmark),
+        SearchEntry(SettingsDestination.Library, "Library & Storage", "Library Management", "Scan folders, organize and back up", Icons.Default.FolderOpen),
+        SearchEntry(SettingsDestination.Library, "Library & Storage", "Fix Book Files", "Fix M4B metadata and structure", Icons.Default.Build),
+        SearchEntry(SettingsDestination.Library, "Library & Storage", "Clean Up Library", "Analyze invalid entries and duplicates", Icons.Default.Delete),
+        SearchEntry(SettingsDestination.Library, "Library & Storage", "Statistics", "Hours banked, finished books", Icons.Default.BarChart),
+        SearchEntry(SettingsDestination.Library, "Library & Storage", "Backup library data", "Save positions and settings to a file", Icons.Default.Save),
+        SearchEntry(SettingsDestination.Library, "Library & Storage", "Restore", "Restore from a backup file", Icons.Default.Restore),
+        SearchEntry(SettingsDestination.Audio, "Audio", "Equalizer", "Audiobook-tailored presets", Icons.Default.Equalizer),
+        SearchEntry(SettingsDestination.Audio, "Audio", "Audio Enhancements", "Loudness, clarity, normalization", Icons.Default.Tune),
+        SearchEntry(SettingsDestination.Audio, "Audio", "Skip Silence", "Trim quiet pauses", Icons.Default.FastForward),
+        SearchEntry(SettingsDestination.Audio, "Audio", "Headphone Controls", "Single, double and triple click actions", Icons.Default.Headset),        SearchEntry(SettingsDestination.Premium, "Premium & Support", "BookPlayer Pro", "Buy once, own forever", Icons.Default.WorkspacePremium),
+        SearchEntry(SettingsDestination.Premium, "Premium & Support", "Why Pro?", "What Pro unlocks", Icons.Default.Star),
+        SearchEntry(SettingsDestination.Premium, "Premium & Support", "Donate", "Support indie development", Icons.Default.VolunteerActivism),
+        SearchEntry(SettingsDestination.Preferences, "About & Help", "Preferences", "Language, notifications, updates", Icons.Default.Settings),
+        SearchEntry(SettingsDestination.AboutHelp, "About & Help", "Privacy", "Local-first policy and data handling", Icons.Default.PrivacyTip),
+        SearchEntry(SettingsDestination.AboutHelp, "About & Help", "About BookPlayer", "Version 0.1.0 — built with passion", Icons.Default.Info)
+    )
+    val results = index.filter { matches(it.title, it.subtitle) }
+    val isSearching = searchQuery.isNotBlank()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = BookPlayerTheme.spacing.medium)
+            .verticalScroll(scrollState)
+    ) {
+        // ---- Hub header ----
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = BookPlayerTheme.spacing.small)
+                .padding(top = BookPlayerTheme.spacing.xlarge, bottom = BookPlayerTheme.spacing.medium)
+        ) {
+            Text(
+                text = "Settings",
+                style = BookPlayerTheme.typography.serifHeader,
+                color = BookPlayerTheme.colors.textPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Tune your listening space",
+                style = MaterialTheme.typography.bodyMedium,
+                color = BookPlayerTheme.colors.textMuted
+            )
+        }
+
+        TextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = BookPlayerTheme.spacing.small),
+            placeholder = {
+                Text(
+                    "Search settings — try “sleep”, “backup”, “theme”…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = BookPlayerTheme.colors.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    tint = BookPlayerTheme.colors.textMuted,
+                    modifier = Modifier.size(20.dp)
+                )
+            },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Clear search",
+                            tint = BookPlayerTheme.colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(18.dp),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = BookPlayerTheme.colors.bgCard,
+                unfocusedContainerColor = BookPlayerTheme.colors.bgCard,
+                disabledContainerColor = BookPlayerTheme.colors.bgCard,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                focusedTextColor = BookPlayerTheme.colors.textPrimary,
+                unfocusedTextColor = BookPlayerTheme.colors.textPrimary,
+                cursorColor = BookPlayerTheme.colors.accentPrimary
+            )
+        )
+
+        Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
+
+        if (isSearching) {
+            if (results.isEmpty()) {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp, horizontal = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = BookPlayerTheme.colors.textMuted,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "No settings match “$searchQuery”",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BookPlayerTheme.colors.textPrimary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Try “audio”, “library”, “backup” or clear the search.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BookPlayerTheme.colors.textMuted
+                        )
+                    }
+                }
+            } else {
+                var lastSection = ""
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
+                        var firstRow = true
+                        results.forEach { entry ->
+                            if (entry.sectionLabel != lastSection) {
+                                if (!firstRow) SettingsDivider()
+                                firstRow = false
+                                lastSection = entry.sectionLabel
+                                Text(
+                                    text = entry.sectionLabel.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp,
+                                    color = BookPlayerTheme.colors.textMuted,
+                                    modifier = Modifier.padding(top = 12.dp, bottom = 2.dp)
+                                )
+                            } else {
+                                SettingsDivider()
+                            }
+                            SettingsItem(
+                                title = entry.title,
+                                subtitle = entry.subtitle,
+                                icon = entry.icon,
+                                onClick = { onNavigate(entry.destination) }
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(150.dp))
+        } else {
+            // ---- Identity banner ----
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onNavigate(SettingsDestination.AboutHelp) }
+            ) {
+                Row(
+                    modifier = Modifier.padding(BookPlayerTheme.spacing.large),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .shadow(
+                                elevation = 10.dp,
+                                shape = CircleShape,
+                                ambientColor = BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.5f),
+                                spotColor = BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.5f)
+                            )
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        BookPlayerTheme.colors.accentSecondary,
+                                        BookPlayerTheme.colors.accentHero
+                                    )
+                                ),
+                                CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoStories,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(BookPlayerTheme.spacing.medium))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "BOOKPLAYER",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = BookPlayerTheme.colors.textPrimary
+                        )
+                        Text(
+                            text = "Your personal listening space",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BookPlayerTheme.colors.textMuted
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (isPro)
+                            BookPlayerTheme.colors.statusSuccess.copy(alpha = 0.14f)
+                        else
+                            BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.16f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isPro)
+                                BookPlayerTheme.colors.statusSuccess.copy(alpha = 0.4f)
+                            else
+                                BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.4f)
+                        )
+                    ) {
+                        Text(
+                            text = if (isPro) "PRO" else "FREE",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (isPro)
+                                BookPlayerTheme.colors.statusSuccess
+                            else
+                                BookPlayerTheme.colors.accentSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = BookPlayerTheme.colors.textMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.xlarge))
+
+            // ---- Section hub card: every section is a destination ----
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
+                    SettingsItem(
+                        title = "Playback",
+                        subtitle = "Speed, rewind, timers · $playbackSummary",
+                        icon = Icons.Default.Speed,
+                        onClick = { onNavigate(SettingsDestination.Playback) }
+                    )
+                    SettingsDivider()
+                    SettingsItem(
+                        title = "Audio",
+                        subtitle = audioSummary,
+                        icon = Icons.Default.Equalizer,
+                        onClick = { onNavigate(SettingsDestination.Audio) }
+                    )
+                    SettingsDivider()
+                    SettingsItem(
+                        title = "Appearance",
+                        subtitle = "Theme · $themeName",
+                        icon = Icons.Default.Palette,
+                        onClick = { onNavigate(SettingsDestination.Appearance) }
+                    )
+                    SettingsDivider()
+                    SettingsItem(
+                        title = "Library & Storage",
+                        subtitle = "Scan, repair, back up",
+                        icon = Icons.Default.FolderOpen,
+                        onClick = { onNavigate(SettingsDestination.Library) }
+                    )
+                    SettingsDivider()
+                    SettingsItem(
+                        title = "About & Help",
+                        subtitle = "About, privacy, version",
+                        icon = Icons.Default.Settings,
+                        onClick = { onNavigate(SettingsDestination.AboutHelp) }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
+
+            // ---- Premium hub card ----
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(BookPlayerTheme.spacing.large)) {
+                    ProHeroCard(
+                        isPro = isPro,
+                        onClick = { onNavigate(SettingsDestination.Premium) }
+                    )
+                }
+            }
+
+            // ---- Footer trust line ----
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = BookPlayerTheme.spacing.large, bottom = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Shield,
+                        contentDescription = null,
+                        tint = BookPlayerTheme.colors.textMuted,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "Offline playback · No accounts · No tracking",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BookPlayerTheme.colors.textMuted
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "BookPlayer · Version 0.1.0",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = BookPlayerTheme.colors.textMuted
+                )
+            }
+
+            Spacer(modifier = Modifier.height(150.dp))
+        }
+    }
+}
+
+/** Full-screen sub-page scaffold: back arrow + serif title, like Equalizer/Stats screens. */
+@Composable
+private fun SubScreen(
+    title: String,
+    subtitle: String,
+    onBack: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val scrollState = rememberScrollState()
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = BookPlayerTheme.spacing.medium)
+            .verticalScroll(scrollState)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = BookPlayerTheme.spacing.small)
+                .padding(top = BookPlayerTheme.spacing.xlarge, bottom = BookPlayerTheme.spacing.medium),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = BookPlayerTheme.colors.bgCard,
+                border = BorderStroke(1.dp, BookPlayerTheme.colors.borderColor)
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.ArrowBack,
+                        contentDescription = "Back",
+                        tint = BookPlayerTheme.colors.textPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = BookPlayerTheme.typography.serifHeader.copy(fontSize = 28.sp, lineHeight = 34.sp),
+                    color = BookPlayerTheme.colors.textPrimary
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = BookPlayerTheme.colors.textMuted
+                )
+            }
+        }
+        content()
+        Spacer(modifier = Modifier.height(150.dp))
+    }
+}
+
+@Composable
+private fun SettingsDivider() {
+    Divider(
+        color = BookPlayerTheme.colors.borderColor,
+        thickness = 1.dp,
+        modifier = Modifier.padding(start = 58.dp)
+    )
+}
+
+@Composable
 private fun ThemeCard(
     preset: ThemePreset,
     isSelected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val presetColors = getThemeColors(preset)
     val haptic = LocalHapticFeedback.current
@@ -541,8 +1314,7 @@ private fun ThemeCard(
     )
 
     Surface(
-        modifier = Modifier
-            .width(156.dp)
+        modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .clickable {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -580,7 +1352,8 @@ private fun ThemeCard(
                         Text(
                             text = preset.badge,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.5.sp, fontWeight = FontWeight.Bold),
-                            color = presetColors.accentPrimary
+                            color = presetColors.accentPrimary,
+                            maxLines = 1
                         )
                     }
 
@@ -684,8 +1457,92 @@ private fun ThemeCard(
                 text = preset.description,
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
                 color = BookPlayerTheme.colors.textMuted,
-                maxLines = 1,
+                maxLines = 2,
+                minLines = 2,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProHeroCard(
+    isPro: Boolean,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        BookPlayerTheme.colors.accentSecondary,
+                        BookPlayerTheme.colors.accentHero
+                    )
+                ),
+                shape
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.25f), shape)
+            .clickable(onClick = onClick)
+            .padding(18.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .background(Color.White.copy(alpha = 0.22f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.WorkspacePremium,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "BookPlayer Pro",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    if (isPro) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color.White.copy(alpha = 0.25f)
+                        ) {
+                            Text(
+                                text = "ACTIVE",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (isPro) "Pro is active — every premium feature is unlocked"
+                    else "Buy once, own forever — unlock everything",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.92f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(22.dp)
             )
         }
     }
@@ -740,27 +1597,35 @@ private fun SettingsItem(
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
+    val iconBg = if (destructive) {
+        BookPlayerTheme.colors.statusError.copy(alpha = if (BookPlayerTheme.colors.isLightTheme) 0.12f else 0.22f)
+    } else {
+        BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.12f)
+    }
+    val iconTint = if (destructive) {
+        BookPlayerTheme.colors.statusError
+    } else {
+        BookPlayerTheme.colors.accentPrimary
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(vertical = 14.dp),
+            .padding(vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .background(
-                    if (destructive) BookPlayerTheme.colors.statusError.copy(alpha = if (BookPlayerTheme.colors.isLightTheme) 0.12f else 0.22f) else BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.12f),
-                    CircleShape
-                ),
+                .size(44.dp)
+                .background(iconBg, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (destructive) BookPlayerTheme.colors.statusError else BookPlayerTheme.colors.accentPrimary,
-                modifier = Modifier.size(17.dp)
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
             )
         }
         Spacer(modifier = Modifier.width(14.dp))
@@ -768,35 +1633,51 @@ private fun SettingsItem(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = if (destructive) BookPlayerTheme.colors.statusError else BookPlayerTheme.colors.textPrimary
+                fontWeight = FontWeight.SemiBold,
+                color = if (destructive) BookPlayerTheme.colors.statusError else BookPlayerTheme.colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = BookPlayerTheme.colors.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                lineHeight = 17.sp
             )
         }
+        Spacer(modifier = Modifier.width(8.dp))
         if (trailing != null) {
             trailing()
         } else {
-            if (value != null) {
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = BookPlayerTheme.colors.accentPrimary,
-                    modifier = Modifier.padding(end = BookPlayerTheme.spacing.small)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                if (value != null) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = BookPlayerTheme.colors.accentPrimary.copy(alpha = 0.12f)
+                    ) {
+                        Text(
+                            text = value,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = BookPlayerTheme.colors.accentPrimary,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = null,
+                    tint = BookPlayerTheme.colors.textMuted,
+                    modifier = Modifier.size(18.dp)
                 )
             }
-            Icon(
-                imageVector = Icons.Default.ChevronRight,
-                contentDescription = null,
-                tint = BookPlayerTheme.colors.textMuted,
-                modifier = Modifier.size(18.dp)
-            )
         }
     }
 }

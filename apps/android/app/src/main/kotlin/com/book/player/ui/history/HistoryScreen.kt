@@ -23,7 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.book.player.model.BookSummary
-import com.book.player.ui.components.AudioboolBackground
+import com.book.player.ui.components.BookPlayerBackground
 import com.book.player.ui.library.components.BookCover
 import com.book.player.ui.theme.BookPlayerTheme
 import java.util.concurrent.TimeUnit
@@ -44,7 +44,7 @@ fun HistoryScreen(
     val uiState by viewModel.uiState.collectAsState()
     var filter by remember { mutableStateOf(HistoryFilter.All) }
 
-    AudioboolBackground {
+    BookPlayerBackground {
         Column(modifier = Modifier.fillMaxSize()) {
             // Header
             Row(

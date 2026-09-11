@@ -13,7 +13,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Audiobool-player"
+rootProject.name = "BookPlayer"
 include(":app")
 include(":benchmark")
 include(":baselineprofile")

@@ -385,7 +385,7 @@ private fun formatTime(ms: Long): String {
 fun main() = application {
     Window(
         onCloseRequest = ::exitApplication,
-        title = "Audiobool — Player UX preview (KMP desktop)",
+        title = "BookPlayer — Player UX preview (KMP desktop)",
         state = rememberWindowState(width = 430.dp, height = 900.dp)
     ) {
         BookPlayerTheme(preset = ThemePreset.Obsidian) {

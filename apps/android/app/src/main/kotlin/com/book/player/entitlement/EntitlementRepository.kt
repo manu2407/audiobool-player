@@ -1,6 +1,6 @@
 package com.book.player.entitlement
 
-import com.book.player.repository.AudioboolRepository
+import com.book.player.repository.BookPlayerRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -91,7 +91,7 @@ internal fun computeEntitlementState(
  * All suspend functions are safe to call from any dispatcher; settings access hops to IO.
  */
 class EntitlementRepository(
-    private val repository: AudioboolRepository,
+    private val repository: BookPlayerRepository,
     private val clockMillis: () -> Long = { System.currentTimeMillis() },
 ) {
     private val _state = MutableStateFlow(EntitlementState())

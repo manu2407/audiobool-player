@@ -12,6 +12,8 @@ data class JsonResponse<T>(
 
 object NativeBridge {
     init {
+        // Must match the Rust-built libaudiobool_jni.so in jniLibs. Do NOT rename
+        // without also rebuilding/renaming the native library.
         System.loadLibrary("audiobool_jni")
     }
 

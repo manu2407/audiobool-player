@@ -15,7 +15,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.decodeFromString
 import java.io.File
 
-class AudioboolRepository(
+class BookPlayerRepository(
     private val dbPath: String,
     private val cacheDir: String
 ) : LibraryRepository, PlaybackStore {

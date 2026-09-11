@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Book Player</string>
+    <string name="widget_desc">BookPlayer playback controls</string>
 </resources>

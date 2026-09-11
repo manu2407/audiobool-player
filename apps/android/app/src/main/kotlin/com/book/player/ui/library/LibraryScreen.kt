@@ -41,7 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.book.player.model.BookSummary
 import com.book.player.playback.PlayerController
-import com.book.player.ui.components.AudioboolBackground
+import com.book.player.ui.components.BookPlayerBackground
 import com.book.player.ui.components.GlassCard
 import com.book.player.ui.library.components.BookCover
 import com.book.player.ui.library.components.BookDetailsSheet
@@ -156,7 +156,7 @@ fun LibraryScreen(
         BookDetailsSheet(book = book, onDismiss = { detailsBook = null })
     }
 
-    AudioboolBackground {
+    BookPlayerBackground {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
                 LibraryHeader(

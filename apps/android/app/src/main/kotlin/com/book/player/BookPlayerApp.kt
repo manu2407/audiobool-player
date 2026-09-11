@@ -4,7 +4,7 @@ import android.app.Application
 import com.book.player.entitlement.EntitlementRepository
 import com.book.player.playback.AudioEngine
 import com.book.player.playback.PlaybackManager
-import com.book.player.repository.AudioboolRepository
+import com.book.player.repository.BookPlayerRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 class BookPlayerApp : Application() {
-    lateinit var repository: AudioboolRepository
+    lateinit var repository: BookPlayerRepository
 
     lateinit var entitlementRepository: EntitlementRepository
         private set
@@ -33,7 +33,7 @@ class BookPlayerApp : Application() {
             File(cacheDir).mkdirs()
         }
 
-        repository = AudioboolRepository(dbPath, cacheDir)
+        repository = BookPlayerRepository(dbPath, cacheDir)
         entitlementRepository = EntitlementRepository(repository)
         appScope.launch { entitlementRepository.initializeOnFirstLaunch() }
         AudioEngine.init(this, repository)

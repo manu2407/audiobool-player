@@ -32,7 +32,7 @@ import com.book.player.BookPlayerApp
 import com.book.player.playback.MediaButtonAction
 import com.book.player.playback.MediaButtonSettings
 import com.book.player.playback.MediaButtonSlot
-import com.book.player.ui.components.AudioboolBackground
+import com.book.player.ui.components.BookPlayerBackground
 import com.book.player.ui.components.GlassCard
 import com.book.player.ui.theme.BookPlayerTheme
 import kotlinx.coroutines.launch
@@ -56,7 +56,7 @@ fun MediaButtonRemapScreen(onBackClick: () -> Unit) {
         return values[(current.ordinal + 1) % values.size]
     }
 
-    AudioboolBackground {
+    BookPlayerBackground {
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(BookPlayerTheme.spacing.medium)
@@ -77,7 +77,7 @@ fun MediaButtonRemapScreen(onBackClick: () -> Unit) {
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Headset Buttons",
+                        text = "Headphone Controls",
                         style = MaterialTheme.typography.titleLarge,
                         color = BookPlayerTheme.colors.textPrimary
                     )

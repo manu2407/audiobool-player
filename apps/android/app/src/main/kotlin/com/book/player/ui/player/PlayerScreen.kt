@@ -41,7 +41,7 @@ import com.book.player.model.Chapter
 import com.book.player.playback.PlayerController
 import com.book.player.playback.PlaybackState
 import com.book.player.playback.SleepTimerMode
-import com.book.player.ui.components.AudioboolBackground
+import com.book.player.ui.components.BookPlayerBackground
 import com.book.player.ui.components.GlassCard
 import com.book.player.ui.player.components.BookmarkSheet
 import com.book.player.ui.player.components.ChapterSelectionSheet
@@ -128,12 +128,34 @@ fun PlayerScreen(
     var showSleepSheet by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
 
+    // Settings deep-links: open Sleep / Bookmarks sheets on arrival.
+    val sheetRequest by controller.sheetRequest.collectAsState()
+    LaunchedEffect(sheetRequest) {
+        when (sheetRequest) {
+            PlayerController.PlayerSheetRequest.Sleep -> {
+                showSleepSheet = true
+                controller.consumeSheetRequest()
+            }
+            PlayerController.PlayerSheetRequest.Bookmarks -> {
+                showBookmarkSheet = true
+                controller.consumeSheetRequest()
+            }
+            PlayerController.PlayerSheetRequest.None -> Unit
+        }
+    }
+
     if (book == null) {
+        // Consume stale deep-links so they don't fire on the next loaded book.
+        LaunchedEffect(sheetRequest) {
+            if (sheetRequest != PlayerController.PlayerSheetRequest.None) {
+                controller.consumeSheetRequest()
+            }
+        }
         EmptyPlayerView(onBackClick)
         return
     }
 
-    AudioboolBackground {
+    BookPlayerBackground {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -487,7 +509,7 @@ fun PlayerScreen(
                 .distinctUntilChanged().collectAsState(initial = 1f)
             SpeedSheet(
                 currentSpeed = sheetSpeed,
-                onSpeedSelected = { controller.setSpeed(it) },
+                onSpeedSelected = { controller.setSpeedForBook(it) },
                 onDismiss = { showSpeedSheet = false }
             )
         }
@@ -722,7 +744,7 @@ private fun StatSegment(
 
 @Composable
 private fun EmptyPlayerView(onBackClick: () -> Unit) {
-    AudioboolBackground {
+    BookPlayerBackground {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -995,7 +1017,7 @@ private fun SkipSilenceMenuItem(controller: PlayerController) {
             }
         },
         leadingIcon = { Icon(Icons.Default.FastForward, contentDescription = null) },
-        onClick = { controller.setSkipSilence(!skipSilence) }
+        onClick = { controller.setSkipSilenceForBook(!skipSilence) }
     )
 }
 

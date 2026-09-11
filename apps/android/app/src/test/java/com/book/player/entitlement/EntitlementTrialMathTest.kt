@@ -7,7 +7,7 @@ import org.junit.Test
 
 /**
  * Unit tests for the pure trial math in [computeEntitlementState].
- * EntitlementRepository itself needs a concrete AudioboolRepository (JNI-backed),
+ * EntitlementRepository itself needs a concrete BookPlayerRepository (JNI-backed),
  * so all trial-boundary behavior is covered through this pure core instead.
  */
 class EntitlementTrialMathTest {

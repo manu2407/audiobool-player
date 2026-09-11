@@ -3,7 +3,7 @@ package com.book.player.ui.history
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.book.player.model.BookSummary
-import com.book.player.repository.AudioboolRepository
+import com.book.player.repository.BookPlayerRepository
 import com.book.player.repository.LibraryRepository
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -28,7 +28,7 @@ class HistoryViewModel(
                 val recent = books.filter { it.last_played_at != null }
                     .sortedByDescending { it.last_played_at }
 
-                val repo = repository as? AudioboolRepository
+                val repo = repository as? BookPlayerRepository
                 var finished = 0
                 var inProgress = 0
                 for (book in recent) {

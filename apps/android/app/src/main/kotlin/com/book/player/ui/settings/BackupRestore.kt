@@ -5,7 +5,7 @@ import android.net.Uri
 import com.book.player.model.Bookmark
 import com.book.player.playback.PlaybackPrepCache
 import com.book.player.playback.PlayerController
-import com.book.player.repository.AudioboolRepository
+import com.book.player.repository.BookPlayerRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -15,10 +15,12 @@ import kotlinx.serialization.json.Json
  * Single-file library backup/restore (features.md Data ownership P1).
  *
  * What is backed up: saved positions (from the existing books listing),
- * bookmarks (per book via existing repository calls), global settings, and EQ
+ * bookmarks (per book via existing repository calls), global settings, EQ
  * state — global EQ keys plus per-book `eq_preset_<bookId>` / `eq_bands_<bookId>`
- * overrides. Empty-string values are preserved as-is so a restore reproduces
- * cleared per-book overrides (revert-to-global) exactly.
+ * overrides — per-book playback speeds (`book_speed_<bookId>`, non-default only;
+ * speeds live in native storage, not the KV store) and per-book skip-silence
+ * choices (`skip_silence_<bookId>`). Empty-string values are preserved as-is so
+ * a restore reproduces cleared per-book overrides (revert-to-global) exactly.
  *
  * Deliberately EXCLUDED:
  * - `library_tree_uri`: a device-specific SAF grant that is meaningless (and
@@ -83,14 +85,16 @@ data class RestoreSummary(
     val settings: Int
 )
 
-/** Allowlist for restore: known globals plus per-book EQ keys. */
+/** Allowlist for restore: known globals plus per-book EQ / skip-silence / speed keys. */
 fun isRestorableSettingKey(key: String): Boolean =
     key in BACKED_UP_SETTING_KEYS ||
         key.startsWith(PlayerController.EQ_PRESET_PREFIX) ||
-        key.startsWith(PlayerController.EQ_BANDS_PREFIX)
+        key.startsWith(PlayerController.EQ_BANDS_PREFIX) ||
+        key.startsWith(PlayerController.SKIP_SILENCE_BOOK_PREFIX) ||
+        key.startsWith(PlayerController.BOOK_SPEED_PREFIX)
 
 /** Builds the backup from existing tables/calls only — no migrations. */
-suspend fun buildBackup(repository: AudioboolRepository): LibraryBackup = withContext(Dispatchers.IO) {
+suspend fun buildBackup(repository: BookPlayerRepository): LibraryBackup = withContext(Dispatchers.IO) {
     repository.fetchBooks()
     val books = repository.books.value
     val positions = books.mapNotNull { book ->
@@ -115,11 +119,23 @@ suspend fun buildBackup(repository: AudioboolRepository): LibraryBackup = withCo
         } catch (_: Exception) { }
     }
     for (book in books) {
-        for (prefix in listOf(PlayerController.EQ_PRESET_PREFIX, PlayerController.EQ_BANDS_PREFIX)) {
+        for (prefix in listOf(
+            PlayerController.EQ_PRESET_PREFIX,
+            PlayerController.EQ_BANDS_PREFIX,
+            PlayerController.SKIP_SILENCE_BOOK_PREFIX
+        )) {
             try {
                 repository.getSetting(prefix + book.book_id)?.let { settings[prefix + book.book_id] = it }
             } catch (_: Exception) { }
         }
+        // Per-book speeds live in native storage (not the KV store above), so they
+        // are exported explicitly. Defaults are skipped: the fallback is 1.0x anyway.
+        try {
+            val speed = repository.getPlaybackSpeed(book.book_id)
+            if (speed > 0.0 && (speed < 0.999 || speed > 1.001)) {
+                settings[PlayerController.BOOK_SPEED_PREFIX + book.book_id] = speed.toString()
+            }
+        } catch (_: Exception) { }
     }
     LibraryBackup(
         version = LIBRARY_BACKUP_VERSION,
@@ -136,7 +152,7 @@ suspend fun buildBackup(repository: AudioboolRepository): LibraryBackup = withCo
  * @return the backup (for user-facing counts); throws on IO failure.
  */
 suspend fun exportBackup(
-    repository: AudioboolRepository,
+    repository: BookPlayerRepository,
     context: Context,
     uri: Uri
 ): LibraryBackup = withContext(Dispatchers.IO) {
@@ -156,7 +172,7 @@ suspend fun exportBackup(
  * @return counts for user-facing feedback; throws on unreadable/foreign files.
  */
 suspend fun importBackup(
-    repository: AudioboolRepository,
+    repository: BookPlayerRepository,
     context: Context,
     uri: Uri
 ): RestoreSummary = withContext(Dispatchers.IO) {
@@ -166,7 +182,7 @@ suspend fun importBackup(
     val backup = try {
         backupJson.decodeFromString(LibraryBackup.serializer(), text)
     } catch (e: Exception) {
-        throw IllegalArgumentException("Not an Audiobool backup file", e)
+        throw IllegalArgumentException("Not a BookPlayer backup file", e)
     }
     if (backup.version > LIBRARY_BACKUP_VERSION) {
         throw IllegalArgumentException("Unsupported backup version ${backup.version}")
@@ -203,6 +219,20 @@ suspend fun importBackup(
     for ((key, value) in backup.settings) {
         if (!isRestorableSettingKey(key)) continue
         try {
+            // Per-book speeds live in native storage — route them back through
+            // savePlaybackSpeed. A plain setSetting here would leave a dead KV
+            // entry the player never reads.
+            if (key.startsWith(PlayerController.BOOK_SPEED_PREFIX)) {
+                val bookId = key.removePrefix(PlayerController.BOOK_SPEED_PREFIX)
+                val speed = value.toDoubleOrNull()
+                if (bookId.isNotEmpty() && speed != null && speed > 0.0) {
+                    repository.savePlaybackSpeed(bookId, speed)
+                    // Restored speed must take effect immediately, like positions.
+                    PlaybackPrepCache.invalidate(bookId)
+                    settings++
+                }
+                continue
+            }
             repository.setSetting(key, value)
             settings++
         } catch (_: Exception) { }

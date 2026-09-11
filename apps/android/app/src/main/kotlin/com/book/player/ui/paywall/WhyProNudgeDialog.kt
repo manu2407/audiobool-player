@@ -42,7 +42,7 @@ fun WhyProNudgeDialog(
                 verticalArrangement = Arrangement.spacedBy(BookPlayerTheme.spacing.medium)
             ) {
                 Text(
-                    text = "Enjoying Audiobool?",
+                    text = "Enjoying BookPlayer?",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = BookPlayerTheme.colors.textPrimary

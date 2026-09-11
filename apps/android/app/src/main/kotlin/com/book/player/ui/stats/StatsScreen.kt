@@ -29,7 +29,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.book.player.model.BookSummary
-import com.book.player.ui.components.AudioboolBackground
+import com.book.player.ui.components.BookPlayerBackground
 import com.book.player.ui.components.GlassCard
 import com.book.player.ui.library.isFinished
 import com.book.player.ui.theme.BookPlayerTheme
@@ -84,7 +84,7 @@ fun StatsScreen(
 ) {
     val stats = remember(books) { computeListeningStats(books) }
 
-    AudioboolBackground {
+    BookPlayerBackground {
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(BookPlayerTheme.spacing.medium)

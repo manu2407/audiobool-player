@@ -15,7 +15,9 @@ data class SettingsUiState(
     val smartRewindMs: Long = 15000,
     val audioPreset: String = "Speech Clarity",
     val defaultSpeed: Float = 1.0f,
-    val showChapterMarks: Boolean = false
+    val showChapterMarks: Boolean = false,
+    /** Global skip-silence default. Per-book choices (player menu) override this. */
+    val skipSilenceDefault: Boolean = false
 )
 
 class SettingsViewModel(
@@ -39,12 +41,18 @@ class SettingsViewModel(
             val theme = playbackStore.getSetting("theme_preset")
             val rewind = playbackStore.getSetting("rewind_ms")?.toLongOrNull() ?: 15000L
             val marks = playbackStore.getSetting("show_chapter_marks")?.toBooleanStrictOrNull() ?: false
+            val speed = playbackStore.getSetting("playback_speed")?.toFloatOrNull()
+                ?: playbackStore.getSetting("default_speed")?.toFloatOrNull()
+                ?: 1.0f
+            val skipDefault = playbackStore.getSetting("skip_silence")?.toBooleanStrictOrNull() ?: false
             
             _uiState.update { state ->
                 state.copy(
                     themePreset = theme?.let { try { ThemePreset.valueOf(it) } catch(e: Exception) { null } } ?: ThemePreset.MoonlitKingdom,
                     smartRewindMs = rewind,
-                    showChapterMarks = marks
+                    showChapterMarks = marks,
+                    defaultSpeed = speed,
+                    skipSilenceDefault = skipDefault
                 )
             }
         }
@@ -68,6 +76,20 @@ class SettingsViewModel(
         _uiState.update { it.copy(showChapterMarks = show) }
         viewModelScope.launch {
             playbackStore.setSetting("show_chapter_marks", show.toString())
+        }
+    }
+
+    fun onDefaultSpeedChanged(speed: Float) {
+        _uiState.update { it.copy(defaultSpeed = speed) }
+        viewModelScope.launch {
+            playbackStore.setSetting("playback_speed", speed.toString())
+        }
+    }
+
+    fun onSkipSilenceDefaultChanged(enabled: Boolean) {
+        _uiState.update { it.copy(skipSilenceDefault = enabled) }
+        viewModelScope.launch {
+            playbackStore.setSetting("skip_silence", enabled.toString())
         }
     }
 }

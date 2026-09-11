@@ -2,7 +2,7 @@ package com.book.player.playback
 
 import android.os.Handler
 import android.os.Looper
-import com.book.player.repository.AudioboolRepository
+import com.book.player.repository.BookPlayerRepository
 
 /**
  * Actions a headset/Bluetooth button click pattern can trigger.
@@ -30,7 +30,7 @@ enum class MediaButtonSlot(val settingsKey: String, val label: String) {
  * synchronously in [set] whenever the remap screen persists a change, so the
  * button hot path never blocks on I/O and can decide synchronously whether
  * click disambiguation is even needed. Reads happen on the main thread only;
- * [AudioboolRepository] internally dispatches persistence to Dispatchers.IO.
+ * [BookPlayerRepository] internally dispatches persistence to Dispatchers.IO.
  */
 object MediaButtonSettings {
     val DEFAULT_SINGLE = MediaButtonAction.PLAY_PAUSE
@@ -44,14 +44,14 @@ object MediaButtonSettings {
     @Volatile var triple: MediaButtonAction = DEFAULT_TRIPLE
         private set
 
-    suspend fun load(repository: AudioboolRepository) {
+    suspend fun load(repository: BookPlayerRepository) {
         single = repository.getSetting(MediaButtonSlot.SINGLE.settingsKey).toActionOrDefault(DEFAULT_SINGLE)
         double = repository.getSetting(MediaButtonSlot.DOUBLE.settingsKey).toActionOrDefault(DEFAULT_DOUBLE)
         triple = repository.getSetting(MediaButtonSlot.TRIPLE.settingsKey).toActionOrDefault(DEFAULT_TRIPLE)
     }
 
     /** Updates the live cache immediately, then persists. */
-    suspend fun set(repository: AudioboolRepository, slot: MediaButtonSlot, action: MediaButtonAction) {
+    suspend fun set(repository: BookPlayerRepository, slot: MediaButtonSlot, action: MediaButtonAction) {
         when (slot) {
             MediaButtonSlot.SINGLE -> single = action
             MediaButtonSlot.DOUBLE -> double = action

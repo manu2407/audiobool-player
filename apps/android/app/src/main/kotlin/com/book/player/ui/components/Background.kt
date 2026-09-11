@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 import com.book.player.ui.theme.BookPlayerTheme
 
 @Composable
-fun AudioboolBackground(
+fun BookPlayerBackground(
     modifier: Modifier = Modifier,
     heroGlow: Color? = null,
     content: @Composable () -> Unit

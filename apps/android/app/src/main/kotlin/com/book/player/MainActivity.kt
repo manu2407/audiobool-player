@@ -248,7 +248,7 @@ class MainActivity : ComponentActivity() {
                                         "${summary.bookmarksAdded} bookmarks, ${summary.settings} settings."
                                 )
                             } catch (_: Exception) {
-                                snackbarHostState.showSnackbar("Couldn't read that backup file. Pick an Audiobool backup JSON.")
+                                snackbarHostState.showSnackbar("Couldn't read that backup file. Pick a BookPlayer backup JSON.")
                             }
                         }
                     }
@@ -434,10 +434,26 @@ class MainActivity : ComponentActivity() {
                                     onDonateClick = { launchDonate() },
                                     onWhyProClick = { showWhyPro = true },
                                     onStatsClick = { showStats = true },
-                                    onBackupClick = { backupLauncher.launch("audiobool-backup.json") },
+                                    onBackupClick = { backupLauncher.launch("bookplayer-backup.json") },
                                     onRestoreClick = { restoreLauncher.launch(arrayOf("application/json")) },
                                     isProForAudio = entitlementState.isPro || entitlementState.trialActive,
-                                    onShowChapterMarksChanged = { playerController.setShowChapterMarks(it) }
+                                    onShowChapterMarksChanged = { playerController.setShowChapterMarks(it) },
+                                    onSkipSilenceDefaultChanged = { playerController.setDefaultSkipSilence(it) },
+                                    booksForCleanup = libraryBooks,
+                                    onCleanupRescan = {
+                                        libraryViewModel.refreshBooks()
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Rescan started — invalid entries clear automatically.")
+                                        }
+                                    },
+                                    onOpenSleepTimer = {
+                                        playerController.requestSheet(PlayerController.PlayerSheetRequest.Sleep)
+                                        currentScreen = Screen.Player
+                                    },
+                                    onOpenBookmarks = {
+                                        playerController.requestSheet(PlayerController.PlayerSheetRequest.Bookmarks)
+                                        currentScreen = Screen.Player
+                                    }
                                 )
                             }
                         }

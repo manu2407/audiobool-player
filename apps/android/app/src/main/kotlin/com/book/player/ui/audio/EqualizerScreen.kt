@@ -44,7 +44,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.book.player.playback.AudioEngine
 import com.book.player.playback.AudioEngine.EqPreset
 import com.book.player.playback.PlayerController
-import com.book.player.ui.components.AudioboolBackground
+import com.book.player.ui.components.BookPlayerBackground
 import com.book.player.ui.components.GlassCard
 import com.book.player.ui.theme.BookPlayerTheme
 
@@ -69,7 +69,7 @@ fun EqualizerScreen(
         controller?.setPerBookPro(isPro)
     }
 
-    AudioboolBackground {
+    BookPlayerBackground {
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(BookPlayerTheme.spacing.medium)
