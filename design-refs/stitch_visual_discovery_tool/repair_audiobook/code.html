@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Repair Audiobook</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            background: '#0B0D17',
+            surface: '#121526',
+            surfaceHighlight: '#1A1D36',
+            primary: '#5B62F4',
+            primaryLight: '#8C92FF',
+            textMain: '#E2E8F0',
+            textMuted: '#94A3B8',
+            borderMain: '#2A2E4D',
+            success: '#4ADE80',
+          },
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            serif: ['Merriweather', 'serif'],
+          },
+          animation: {
+            'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+            'wave': 'wave 8s linear infinite',
+          },
+          keyframes: {
+            wave: {
+              '0%': { transform: 'translateX(0)' },
+              '100%': { transform: 'translateX(-50%)' },
+            }
+          }
+        }
+      }
+    }
+  </script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Merriweather:wght@400;700&amp;display=swap" rel="stylesheet"/>
+<style data-purpose="custom-utilities">
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #0B0D17;
+      color: #E2E8F0;
+      -webkit-font-smoothing: antialiased;
+    }
+    
+    .glass-panel {
+      background: rgba(18, 21, 38, 0.7);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(42, 46, 77, 0.5);
+      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+    }
+
+    .neon-text {
+      text-shadow: 0 0 10px rgba(91, 98, 244, 0.5);
+    }
+    
+    .neon-border {
+      box-shadow: 0 0 10px rgba(91, 98, 244, 0.3), inset 0 0 5px rgba(91, 98, 244, 0.2);
+    }
+
+    /* Wave animation base styles */
+    .wave-container {
+      position: absolute;
+      right: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 200px;
+      height: 60px;
+      overflow: hidden;
+      mask-image: linear-gradient(to right, transparent, black 20%);
+      -webkit-mask-image: linear-gradient(to right, transparent, black 20%);
+      pointer-events: none;
+    }
+
+    .wave-svg {
+      position: absolute;
+      width: 400px; /* Double width for seamless loop */
+      height: 100%;
+      animation: wave 4s linear infinite;
+    }
+    
+    .circular-progress circle {
+      transition: stroke-dashoffset 0.5s ease;
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-safe antialiased flex flex-col items-center">
+<!-- Mobile Device Container -->
+<div class="w-full max-w-[430px] min-h-screen bg-background relative overflow-hidden flex flex-col">
+<!-- BEGIN: Top Bar -->
+<div class="px-6 pt-12 pb-4 flex items-center relative z-10">
+<button aria-label="Go back" class="w-10 h-10 rounded-full glass-panel flex items-center justify-center text-textMain hover:bg-surfaceHighlight transition-colors">
+<svg fill="none" height="20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="20" xmlns="http://www.w3.org/2000/svg"><path d="m15 18-6-6 6-6"></path></svg>
+</button>
+<h1 class="flex-1 text-center text-xl font-serif font-bold text-white tracking-wide mr-10">Repair Audiobook</h1>
+</div>
+<!-- END: Top Bar -->
+<!-- BEGIN: Main Content -->
+<main class="flex-1 overflow-y-auto px-4 pb-32 space-y-6 z-10 scrollbar-hide">
+<!-- Intro Text -->
+<p class="text-textMuted text-sm text-center px-4 leading-relaxed">
+        We'll analyze and fix common issues in your audiobook to improve compatibility and metadata accuracy.
+      </p>
+<!-- BEGIN: Book Info Section -->
+<section class="flex gap-4 items-start pt-2">
+<!-- Book Cover -->
+<div class="w-28 shrink-0 rounded-lg overflow-hidden border border-borderMain shadow-lg shadow-black/50 relative">
+<img alt="The Name of the Wind Cover" class="w-full h-auto object-cover aspect-[2/3] block" onerror="this.src='https://placehold.co/200x300/121526/5B62F4?text=Cover'" src="https://www.gstatic.com/labs-code/stitch/stitch-placeholder-300x300.svg"/>
+</div>
+<!-- Book Details -->
+<div class="flex-1 space-y-2 pt-1">
+<h2 class="text-xl font-serif text-white leading-tight">The Name of the Wind</h2>
+<p class="text-primaryLight text-sm">Patrick Rothfuss</p>
+<div class="flex items-center gap-3 text-xs text-textMuted pt-1 flex-wrap">
+<span class="flex items-center gap-1">
+<svg fill="none" height="12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="12" xmlns="http://www.w3.org/2000/svg"><path d="M3 18v-6a9 9 0 0 1 18 0v6"></path><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path></svg>
+              27h 15m
+            </span>
+<span class="w-[1px] h-3 bg-borderMain"></span>
+<span class="flex items-center gap-1">
+<svg fill="none" height="12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="12" xmlns="http://www.w3.org/2000/svg"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path></svg>
+              31 Chapters
+            </span>
+<span class="w-[1px] h-3 bg-borderMain"></span>
+<span class="bg-surfaceHighlight px-1.5 py-0.5 rounded text-[10px] font-medium border border-borderMain">M4B</span>
+</div>
+<!-- Privacy Note -->
+<div class="mt-4 glass-panel rounded-xl p-3 flex gap-3 items-start">
+<div class="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center shrink-0 text-primaryLight">
+<svg fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg>
+</div>
+<div>
+<p class="text-sm text-textMain leading-snug">We'll keep your original file safe and create a repaired copy.</p>
+<p class="text-xs text-textMuted mt-1 flex items-center gap-1">
+<svg fill="none" height="10" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="10" xmlns="http://www.w3.org/2000/svg"><rect height="11" rx="2" ry="2" width="18" x="3" y="11"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                Your data is never shared or uploaded.
+              </p>
+</div>
+</div>
+</div>
+</section>
+<!-- END: Book Info Section -->
+<!-- BEGIN: Process Steps -->
+<section class="glass-panel rounded-2xl p-5 relative overflow-hidden">
+<!-- Connecting Line -->
+<div class="absolute left-[38px] top-10 bottom-10 w-0.5 bg-borderMain z-0"></div>
+<!-- Active Connecting Line (Progress) -->
+<div class="absolute left-[38px] top-10 h-[220px] w-0.5 bg-primary z-0 shadow-[0_0_8px_rgba(91,98,244,0.8)]"></div>
+<div class="space-y-6 relative z-10">
+<!-- Step 1: Active -->
+<div class="flex gap-4 relative">
+<div class="w-10 h-10 rounded-full bg-surface border-2 border-primary flex items-center justify-center shrink-0 shadow-[0_0_15px_rgba(91,98,244,0.5)] z-10">
+<svg class="text-primary animate-pulse" fill="none" height="18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="18" xmlns="http://www.w3.org/2000/svg"><path d="M12 2v20"></path><path d="M17 5v14"></path><path d="M22 10v4"></path><path d="M7 5v14"></path><path d="M2 10v4"></path></svg>
+</div>
+<div class="flex-1 pt-1">
+<h3 class="text-white font-medium text-sm">1. Analyzing Audiobook</h3>
+<p class="text-textMuted text-xs mt-0.5">Reading file and checking structure...</p>
+<!-- Progress Bar & Wave -->
+<div class="mt-3 relative h-6 flex items-center">
+<div class="flex-1 h-1.5 bg-surfaceHighlight rounded-full overflow-hidden">
+<div class="h-full bg-primary rounded-full w-[78%] shadow-[0_0_8px_rgba(91,98,244,0.8)]"></div>
+</div>
+<span class="text-primaryLight text-xs ml-3 font-medium w-8">78%</span>
+<!-- Decorative Wave -->
+<div class="wave-container">
+<svg class="wave-svg" preserveaspectratio="none" viewbox="0 0 400 60">
+<path d="M0,30 C50,10 100,50 150,30 C200,10 250,50 300,30 C350,10 400,30 400,30" fill="none" stroke="rgba(91, 98, 244, 0.4)" stroke-width="2"></path>
+<path d="M0,30 C50,50 100,10 150,30 C200,50 250,10 300,30 C350,50 400,30 400,30" fill="none" stroke="rgba(140, 146, 255, 0.2)" stroke-width="1"></path>
+</svg>
+</div>
+</div>
+</div>
+</div>
+<!-- Step 2: Completed -->
+<div class="flex gap-4 relative">
+<div class="w-10 h-10 rounded-full bg-surface border-2 border-primary flex items-center justify-center shrink-0 z-10 text-primary">
+<svg fill="none" height="18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="18" xmlns="http://www.w3.org/2000/svg"><path d="M8 6h13"></path><path d="M8 12h13"></path><path d="M8 18h13"></path><path d="M3 6h.01"></path><path d="M3 12h.01"></path><path d="M3 18h.01"></path></svg>
+</div>
+<div class="flex-1 pt-1 flex justify-between items-start">
+<div>
+<h3 class="text-white font-medium text-sm">2. Inspecting Metadata</h3>
+<p class="text-textMuted text-xs mt-0.5">Checking title, author, narrator, and tags...</p>
+</div>
+<div class="w-6 h-6 rounded-full border border-primary text-primary flex items-center justify-center shrink-0 mt-1">
+<svg fill="none" height="12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="12" xmlns="http://www.w3.org/2000/svg"><path d="M20 6 9 17l-5-5"></path></svg>
+</div>
+</div>
+</div>
+<!-- Step 3: Completed -->
+<div class="flex gap-4 relative">
+<div class="w-10 h-10 rounded-full bg-surface border-2 border-primary flex items-center justify-center shrink-0 z-10 text-primary">
+<svg fill="none" height="18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="18" xmlns="http://www.w3.org/2000/svg"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"></path></svg>
+</div>
+<div class="flex-1 pt-1 flex justify-between items-start">
+<div>
+<h3 class="text-white font-medium text-sm">3. Inspecting Chapters</h3>
+<p class="text-textMuted text-xs mt-0.5">Reading chapter markers and names...</p>
+</div>
+<div class="w-6 h-6 rounded-full border border-primary text-primary flex items-center justify-center shrink-0 mt-1">
+<svg fill="none" height="12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="12" xmlns="http://www.w3.org/2000/svg"><path d="M20 6 9 17l-5-5"></path></svg>
+</div>
+</div>
+</div>
+<!-- Step 4: Pending/Loading -->
+<div class="flex gap-4 relative opacity-70">
+<div class="w-10 h-10 rounded-full bg-surface border border-borderMain flex items-center justify-center shrink-0 z-10 text-textMuted">
+<svg fill="none" height="18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="18" xmlns="http://www.w3.org/2000/svg"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg>
+</div>
+<div class="flex-1 pt-1 flex justify-between items-start">
+<div>
+<h3 class="text-textMain font-medium text-sm">4. Repairing Issues</h3>
+<p class="text-textMuted text-xs mt-0.5">Fixing metadata, chapters, and structure...</p>
+</div>
+<div class="w-6 h-6 rounded-full border-2 border-borderMain border-t-primary animate-spin shrink-0 mt-1"></div>
+</div>
+</div>
+<!-- Step 5: Upcoming -->
+<div class="flex gap-4 relative opacity-50">
+<div class="w-10 h-10 rounded-full bg-surface border border-borderMain flex items-center justify-center shrink-0 z-10 text-textMuted">
+<svg fill="none" height="18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="18" xmlns="http://www.w3.org/2000/svg"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"></path></svg>
+</div>
+<div class="flex-1 pt-1 flex justify-between items-start">
+<div>
+<h3 class="text-textMain font-medium text-sm">5. Verifying File</h3>
+<p class="text-textMuted text-xs mt-0.5">Validating file integrity and compatibility...</p>
+</div>
+<div class="w-6 h-6 rounded-full border border-borderMain shrink-0 mt-1"></div>
+</div>
+</div>
+</div>
+</section>
+<!-- END: Process Steps -->
+<!-- BEGIN: What we fix Grid -->
+<section class="glass-panel rounded-2xl p-5">
+<h3 class="text-white font-serif mb-4">What we fix</h3>
+<div class="grid grid-cols-2 gap-3">
+<div class="bg-surfaceHighlight/50 rounded-xl p-3 border border-borderMain/50 flex gap-3 items-start">
+<div class="text-primary mt-0.5">
+<svg fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"></path><circle cx="7.5" cy="7.5" fill="currentColor" r=".5"></circle></svg>
+</div>
+<div>
+<h4 class="text-textMain text-sm font-medium">Metadata</h4>
+<p class="text-[10px] text-textMuted mt-0.5 leading-tight">Title, author, narrator &amp; more</p>
+</div>
+</div>
+<div class="bg-surfaceHighlight/50 rounded-xl p-3 border border-borderMain/50 flex gap-3 items-start">
+<div class="text-[#F43F5E] mt-0.5">
+<svg fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg"><rect height="18" rx="2" ry="2" width="18" x="3" y="3"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path></svg>
+</div>
+<div>
+<h4 class="text-textMain text-sm font-medium">Cover Art</h4>
+<p class="text-[10px] text-textMuted mt-0.5 leading-tight">Missing or incorrect covers</p>
+</div>
+</div>
+<div class="bg-surfaceHighlight/50 rounded-xl p-3 border border-borderMain/50 flex gap-3 items-start">
+<div class="text-[#3B82F6] mt-0.5">
+<svg fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"></path></svg>
+</div>
+<div>
+<h4 class="text-textMain text-sm font-medium">Chapters</h4>
+<p class="text-[10px] text-textMuted mt-0.5 leading-tight">Missing, incorrect or unordered chapters</p>
+</div>
+</div>
+<div class="bg-surfaceHighlight/50 rounded-xl p-3 border border-borderMain/50 flex gap-3 items-start">
+<div class="text-[#9CA3AF] mt-0.5">
+<svg fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path><polyline points="14 2 14 8 20 8"></polyline><path d="M8 13h2"></path><path d="M8 17h2"></path><path d="M14 13h2"></path><path d="M14 17h2"></path></svg>
+</div>
+<div>
+<h4 class="text-textMain text-sm font-medium">File Structure</h4>
+<p class="text-[10px] text-textMuted mt-0.5 leading-tight">M4B container &amp; encoding problems</p>
+</div>
+</div>
+<div class="bg-surfaceHighlight/50 rounded-xl p-3 border border-borderMain/50 flex gap-3 items-start">
+<div class="text-[#A855F7] mt-0.5">
+<svg fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg"><path d="M12 2v20"></path><path d="M17 5v14"></path><path d="M22 10v4"></path><path d="M7 5v14"></path><path d="M2 10v4"></path></svg>
+</div>
+<div>
+<h4 class="text-textMain text-sm font-medium">Audio Streams</h4>
+<p class="text-[10px] text-textMuted mt-0.5 leading-tight">Codec, bitrate &amp; stream issues</p>
+</div>
+</div>
+<div class="bg-surfaceHighlight/50 rounded-xl p-3 border border-borderMain/50 flex gap-3 items-start">
+<div class="text-[#14B8A6] mt-0.5">
+<svg fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg"><rect height="20" rx="2" ry="2" width="14" x="5" y="2"></rect><path d="M12 18h.01"></path></svg>
+</div>
+<div>
+<h4 class="text-textMain text-sm font-medium">Compatibility</h4>
+<p class="text-[10px] text-textMuted mt-0.5 leading-tight">Optimize for all devices</p>
+</div>
+</div>
+</div>
+</section>
+<!-- END: What we fix Grid -->
+</main>
+<!-- END: Main Content -->
+<!-- BEGIN: Bottom Sticky Status -->
+<div class="absolute bottom-0 left-0 right-0 p-4 pb-8 bg-gradient-to-t from-background via-background to-transparent z-20">
+<div class="glass-panel rounded-2xl p-4 flex items-center gap-4 relative overflow-hidden group">
+<!-- Magic glow background effect -->
+<div class="absolute -inset-1 bg-gradient-to-r from-primary/0 via-primary/20 to-primary/0 blur-xl opacity-50 group-hover:opacity-75 transition duration-1000 group-hover:duration-200"></div>
+<!-- Magic Book Icon -->
+<div class="w-16 h-16 relative shrink-0 z-10 flex items-center justify-center">
+<div class="absolute inset-0 bg-primary/20 blur-md rounded-full animate-pulse"></div>
+<img alt="Magic Book" class="w-full h-full object-contain relative z-10 drop-shadow-[0_0_8px_rgba(91,98,244,0.8)] [clip-path:circle(45%_at_50%_50%)]" onerror="this.style.display='none'" src="https://www.gstatic.com/labs-code/stitch/stitch-placeholder-300x300.svg"/>
+<svg class="w-8 h-8 text-primary absolute z-20 shadow-primary" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" style="display:none;" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>
+</div>
+<div class="flex-1 relative z-10">
+<h3 class="text-lg font-serif text-white tracking-wide">Repairing...</h3>
+<p class="text-sm text-textMuted mt-0.5">Please don't close the app</p>
+<div class="flex items-center gap-1.5 mt-2 text-xs text-textMuted/70">
+<svg fill="none" height="12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="12" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+            This may take a few minutes
+          </div>
+</div>
+<!-- Circular Progress -->
+<div class="relative w-[60px] h-[60px] shrink-0 z-10">
+<svg class="w-full h-full transform -rotate-90 circular-progress" viewbox="0 0 36 36">
+<!-- Background Circle -->
+<path class="text-surfaceHighlight" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-width="3"></path>
+<!-- Progress Circle -->
+<path class="text-primary drop-shadow-[0_0_4px_rgba(91,98,244,0.8)]" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-dasharray="65, 100" stroke-linecap="round" stroke-width="3"></path>
+</svg>
+<div class="absolute inset-0 flex items-center justify-center">
+<span class="text-sm font-semibold text-white">65%</span>
+</div>
+</div>
+</div>
+</div>
+<!-- END: Bottom Sticky Status -->
+</div>
+</body></html>

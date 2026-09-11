@@ -44,6 +44,7 @@ class PlayerController extends ChangeNotifier {
   Duration? _sleepTimerRemaining;
   ProgressMode _progressMode = ProgressMode.total;
   bool _closed = false;
+  List<double>? _waveformPeaks;
 
   /// Current backend state.
   PlaybackState get state => _state;
@@ -107,6 +108,17 @@ class PlayerController extends ChangeNotifier {
 
   Duration? get sleepTimerRemaining => _sleepTimerRemaining;
 
+  /// Real audio waveform peaks (0.0–1.0) for the loaded book, or `null`
+  /// while they are missing or still being extracted.
+  List<double>? get waveformPeaks => _waveformPeaks;
+
+  /// Sets the decoded waveform peaks for the loaded book.
+  void setWaveformPeaks(List<double>? peaks) {
+    if (_closed) return;
+    _waveformPeaks = peaks;
+    notifyListeners();
+  }
+
   /// Loads a local audiobook and gives the UI its display metadata.
   Future<void> loadFile({
     required String path,
@@ -138,6 +150,7 @@ class PlayerController extends ChangeNotifier {
     _series = series;
     _title = title;
     _author = author;
+    _waveformPeaks = null;
     _bookmarks = bookId == null || _playbackStore == null
         ? const []
         : await _playbackStore.fetchBookmarks(bookId);
@@ -240,6 +253,7 @@ class PlayerController extends ChangeNotifier {
     _sleepTimer = null;
     _sleepTimerMode = SleepTimerMode.off;
     _sleepTimerRemaining = null;
+    unawaited(_backend.setVolume(1.0));
     notifyListeners();
   }
 
@@ -247,17 +261,40 @@ class PlayerController extends ChangeNotifier {
     _sleepTimer?.cancel();
     _sleepTimerMode = mode;
     _sleepTimerRemaining = duration;
+    _applySleepFade(duration);
     _sleepTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
       final remaining = _sleepTimerRemaining ?? Duration.zero;
       if (remaining <= const Duration(seconds: 1)) {
-        await _backend.pause();
-        cancelSleepTimer();
+        await _sleepTimerExpired();
         return;
       }
       _sleepTimerRemaining = remaining - const Duration(seconds: 1);
+      _applySleepFade(_sleepTimerRemaining!);
       notifyListeners();
     });
     notifyListeners();
+  }
+
+  Future<void> _sleepTimerExpired() async {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepTimerMode = SleepTimerMode.off;
+    _sleepTimerRemaining = Duration.zero;
+    await _backend.pause();
+    unawaited(_backend.playChime());
+    unawaited(_backend.setVolume(1.0));
+    notifyListeners();
+  }
+
+  /// Dims the voice as the sleep timer nears zero: full volume until the last
+  /// 30 seconds, then a smooth fade down to a quiet level at expiry.
+  void _applySleepFade(Duration remaining) {
+    const fadeMs = 30 * 1000;
+    final remainingMs = remaining.inMilliseconds;
+    final volume = remainingMs >= fadeMs
+        ? 1.0
+        : 0.15 + 0.85 * (remainingMs / fadeMs).clamp(0.0, 1.0);
+    unawaited(_backend.setVolume(volume));
   }
 
   void _updateSleepTimerForPosition() {
@@ -272,8 +309,10 @@ class PlayerController extends ChangeNotifier {
           orElse: () => null,
         );
     if (chapter != null) {
-      _sleepTimerRemaining =
+      final remaining =
           Duration(milliseconds: chapter.endMs) - _state.position;
+      _sleepTimerRemaining = remaining;
+      _applySleepFade(remaining);
     }
   }
 

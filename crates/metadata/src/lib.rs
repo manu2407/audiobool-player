@@ -15,6 +15,7 @@ pub mod mp4_ilst;
 pub mod parse;
 pub mod tags;
 pub mod vorbis_comments;
+pub mod waveform;
 
 pub use chapters::{resolve_chapters, ParsedChapter};
 pub use format::AudioFormat;

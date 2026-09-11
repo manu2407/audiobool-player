@@ -60,7 +60,11 @@ fun LibraryScreen(
     onProClick: () -> Unit = {},
     // Optional completion controller — when provided, shows "Finished — free X MB?" snackbar.
     // Defaults to null so existing MainActivity call site keeps compiling without edit.
-    playerController: PlayerController? = null
+    playerController: PlayerController? = null,
+    // P0: previously dead affordances — "See All" jumped nowhere and the
+    // profile icon was not clickable. Defaults keep other callers compiling.
+    onSeeAll: () -> Unit = {},
+    onProfileClick: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
     // Storage P1: size sort flag + total size (ViewModel exposes StateFlows with defaults)
@@ -147,8 +151,11 @@ fun LibraryScreen(
                     searchQuery = uiState.searchQuery,
                     onSearchQueryChanged = viewModel::onSearchQueryChanged,
                     onFolderClick = effectiveFolderClick,
+                    onProfileClick = onProfileClick,
                     isAddGated = isAddGated,
                     bookCount = uiState.books.size,
+                    filteredCount = uiState.filteredBooks.size,
+                    isFiltering = uiState.searchQuery.isNotBlank() || uiState.category != LibraryCategory.All,
                     totalBytes = totalBytes
                 )
 
@@ -195,7 +202,11 @@ fun LibraryScreen(
                             onPlayClick = onPlayClick,
                             onDeleteClick = { pendingDelete = it },
                             isSizeSort = isSizeSort,
-                            onSizeSortSelected = viewModel::onSizeSortSelected
+                            onSizeSortSelected = viewModel::onSizeSortSelected,
+                            searchQuery = uiState.searchQuery,
+                            category = uiState.category,
+                            onClearSearch = { viewModel.onSearchQueryChanged("") },
+                            onSeeAll = onSeeAll
                         )
                     }
                 }
@@ -354,8 +365,11 @@ private fun LibraryHeader(
     searchQuery: String,
     onSearchQueryChanged: (String) -> Unit,
     onFolderClick: () -> Unit,
+    onProfileClick: () -> Unit = {},
     isAddGated: Boolean = false,
     bookCount: Int = 0,
+    filteredCount: Int = 0,
+    isFiltering: Boolean = false,
     totalBytes: Long = 0L
 ) {
     Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
@@ -409,6 +423,7 @@ private fun LibraryHeader(
             }
             Spacer(modifier = Modifier.width(BookPlayerTheme.spacing.small))
             Surface(
+                onClick = onProfileClick,
                 shape = CircleShape,
                 color = BookPlayerTheme.colors.bgCard,
                 border = BorderStroke(1.dp, BookPlayerTheme.colors.borderColor)
@@ -445,7 +460,7 @@ private fun LibraryHeader(
                     .height(48.dp),
                 placeholder = {
                     Text(
-                        text = "Search books, authors, or chapters...",
+                        text = "Search books or authors...",
                         style = MaterialTheme.typography.bodyMedium,
                         color = BookPlayerTheme.colors.textMuted
                     )
@@ -462,21 +477,38 @@ private fun LibraryHeader(
                 shape = RoundedCornerShape(BookPlayerTheme.shapes.pill),
                 leadingIcon = { Spacer(modifier = Modifier.width(0.dp)) },
                 trailingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.FilterList,
-                        contentDescription = null,
-                        tint = BookPlayerTheme.colors.textMuted,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChanged("") }) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear search",
+                                tint = BookPlayerTheme.colors.textSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.FilterList,
+                            contentDescription = null,
+                            tint = BookPlayerTheme.colors.textMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 },
                 singleLine = true
             )
         }
-        // Storage P1: total library size header — "X books • Y GB total"
+        // Storage P1: total library size header — "X books • Y GB total".
+        // When a search or category filter is active, show the filtered count
+        // too so an empty grid is never a mystery ("2 of 10 books").
         if (bookCount > 0) {
             Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.small))
             Text(
-                text = "$bookCount ${if (bookCount == 1) "book" else "books"} • ${formatFileSize(totalBytes)} total",
+                text = if (isFiltering) {
+                    "$filteredCount of $bookCount ${if (bookCount == 1) "book" else "books"} • ${formatFileSize(totalBytes)} total"
+                } else {
+                    "$bookCount ${if (bookCount == 1) "book" else "books"} • ${formatFileSize(totalBytes)} total"
+                },
                 style = MaterialTheme.typography.labelMedium,
                 color = BookPlayerTheme.colors.textSecondary,
                 maxLines = 1,
@@ -548,9 +580,28 @@ private fun LibraryContent(
     onPlayClick: (BookSummary) -> Unit,
     onDeleteClick: (BookSummary) -> Unit = {},
     isSizeSort: Boolean = false,
-    onSizeSortSelected: () -> Unit = {}
+    onSizeSortSelected: () -> Unit = {},
+    searchQuery: String = "",
+    category: LibraryCategory = LibraryCategory.All,
+    onClearSearch: () -> Unit = {},
+    onSeeAll: () -> Unit = {}
 ) {
-    val continueBooks = books.filter { it.last_played_at != null }
+    // P0: Continue Listening must respect the active search/category filter.
+    // It previously used the unfiltered list, so Completed/Favorites and
+    // no-match searches showed a stale row above an empty grid.
+    val continueBooks = filteredBooks.filter { it.last_played_at != null }
+
+    // The caller only shows this when the library itself is non-empty, so an
+    // empty filtered list means the filter matched nothing — say so instead
+    // of rendering headers over a blank grid.
+    if (filteredBooks.isEmpty()) {
+        EmptyResultsView(
+            searchQuery = searchQuery,
+            category = category,
+            onClearSearch = onClearSearch
+        )
+        return
+    }
 
     if (viewMode == LibraryViewMode.Grid) {
         LazyVerticalGrid(
@@ -562,7 +613,7 @@ private fun LibraryContent(
         ) {
             if (continueBooks.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    ContinueListeningSection(books = continueBooks, onBookClick = onBookClick)
+                    ContinueListeningSection(books = continueBooks, onBookClick = onBookClick, onSeeAll = onSeeAll)
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -587,7 +638,7 @@ private fun LibraryContent(
         ) {
             if (continueBooks.isNotEmpty()) {
                 item {
-                    ContinueListeningSection(books = continueBooks, onBookClick = onBookClick)
+                    ContinueListeningSection(books = continueBooks, onBookClick = onBookClick, onSeeAll = onSeeAll)
                 }
             }
             item {
@@ -610,7 +661,8 @@ private fun LibraryContent(
 @Composable
 private fun ContinueListeningSection(
     books: List<BookSummary>,
-    onBookClick: (BookSummary) -> Unit
+    onBookClick: (BookSummary) -> Unit,
+    onSeeAll: () -> Unit = {}
 ) {
     Column {
         Row(
@@ -626,18 +678,23 @@ private fun ContinueListeningSection(
                 color = BookPlayerTheme.colors.textPrimary
             )
             Spacer(modifier = Modifier.weight(1f))
-            Text(
-                text = "See All",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = BookPlayerTheme.colors.accentPrimary
-            )
-            Icon(
-                imageVector = Icons.Default.ChevronRight,
-                contentDescription = null,
-                tint = BookPlayerTheme.colors.accentPrimary,
-                modifier = Modifier.size(16.dp)
-            )
+            Row(
+                modifier = Modifier.clickable(onClick = onSeeAll),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "See All",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = BookPlayerTheme.colors.accentPrimary
+                )
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = null,
+                    tint = BookPlayerTheme.colors.accentPrimary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
 
         LazyRow(
@@ -887,7 +944,7 @@ private fun GridBookItem(
                     onClick = { showMenu = true },
                     modifier = Modifier
                         .padding(top = 6.dp, end = 6.dp)
-                        .size(28.dp),
+                        .size(40.dp),
                     shape = CircleShape,
                     color = BookPlayerTheme.colors.bgBase.copy(alpha = 0.55f),
                     border = BorderStroke(1.dp, BookPlayerTheme.colors.borderColor.copy(alpha = 0.5f))
@@ -897,7 +954,7 @@ private fun GridBookItem(
                             imageVector = Icons.Default.MoreVert,
                             contentDescription = "More",
                             tint = BookPlayerTheme.colors.textPrimary,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -948,7 +1005,7 @@ private fun GridBookItem(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 8.dp, bottom = 8.dp)
-                    .size(32.dp),
+                    .size(44.dp),
                 shape = RoundedCornerShape(50),
                 color = BookPlayerTheme.colors.bgBase.copy(alpha = 0.6f),
                 border = BorderStroke(1.dp, BookPlayerTheme.colors.borderColor)
@@ -958,7 +1015,7 @@ private fun GridBookItem(
                         imageVector = Icons.Default.PlayArrow,
                         contentDescription = "Play",
                         tint = BookPlayerTheme.colors.textPrimary,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -1073,7 +1130,7 @@ private fun ListBookItem(
 
             Surface(
                 onClick = onPlayClick,
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(48.dp),
                 shape = RoundedCornerShape(50),
                 color = BookPlayerTheme.colors.accentSecondary
             ) {
@@ -1085,6 +1142,77 @@ private fun ListBookItem(
                         modifier = Modifier.size(20.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyResultsView(
+    searchQuery: String,
+    category: LibraryCategory,
+    onClearSearch: () -> Unit
+) {
+    val (icon, title, subtitle) = when {
+        searchQuery.isNotBlank() -> Triple(
+            Icons.Default.SearchOff,
+            "No results for '${searchQuery.trim()}'",
+            "Try a different title or author."
+        )
+        category == LibraryCategory.InProgress -> Triple(
+            Icons.Default.Timelapse,
+            "Nothing in progress",
+            "Start any book and it will wait for you here."
+        )
+        category == LibraryCategory.Finished -> Triple(
+            Icons.Default.CheckCircle,
+            "No completed books",
+            "Books you finish will show up here."
+        )
+        category == LibraryCategory.Favorites -> Triple(
+            Icons.Default.Favorite,
+            "No favorites yet",
+            "Books you mark as favorites will show up here."
+        )
+        else -> Triple(
+            Icons.Default.LibraryMusic,
+            "Nothing here",
+            "Try a different filter."
+        )
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(BookPlayerTheme.spacing.xxlarge),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(56.dp),
+            tint = BookPlayerTheme.colors.textMuted
+        )
+        Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = BookPlayerTheme.colors.textPrimary,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.small))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = BookPlayerTheme.colors.textSecondary,
+            textAlign = TextAlign.Center
+        )
+        if (searchQuery.isNotBlank()) {
+            Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
+            OutlinedButton(onClick = onClearSearch) {
+                Text("Clear search")
             }
         }
     }

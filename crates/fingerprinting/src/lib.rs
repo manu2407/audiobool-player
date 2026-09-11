@@ -50,20 +50,70 @@ pub enum FingerprintError {
         #[source]
         source: io::Error,
     },
+
+    #[cfg(feature = "tokio")]
+    #[error("fingerprint worker failed: {0}")]
+    Join(String),
 }
 
-/// Fingerprint of a byte slice, returned as a lowercase 64-character hex string.
-pub fn fingerprint_bytes(bytes: &[u8]) -> String {
-    blake3::hash(bytes).to_hex().to_string()
+/// A content fingerprint: BLAKE3 hex digest of size + head + tail bytes.
+///
+/// Wrapping the raw hex string gives compile-time distinction from ordinary
+/// paths and titles. It compares, hashes, and displays like a string, and
+/// converts back to one without allocation surprises.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Fingerprint(String);
+
+impl Fingerprint {
+    /// Returns the underlying lowercase hex string.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl AsRef<str> for Fingerprint {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl AsRef<[u8]> for Fingerprint {
+    fn as_ref(&self) -> &[u8] {
+        self.0.as_bytes()
+    }
+}
+
+impl std::ops::Deref for Fingerprint {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for Fingerprint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<Fingerprint> for String {
+    fn from(fp: Fingerprint) -> Self {
+        fp.0
+    }
+}
+
+/// Fingerprint of a byte slice, returned as a lowercase 64-character hex digest.
+pub fn fingerprint_bytes(bytes: &[u8]) -> Fingerprint {
+    Fingerprint(blake3::hash(bytes).to_hex().to_string())
 }
 
 /// Fingerprint of a file's size plus head and tail bytes, returned as a
-/// lowercase 64-character hex string.
+/// lowercase 64-character hex digest.
 ///
 /// # Errors
 ///
 /// Returns [`FingerprintError`] if the file cannot be opened, read, or seeked.
-pub fn fingerprint_file(path: &Path) -> Result<String, FingerprintError> {
+pub fn fingerprint_file(path: &Path) -> Result<Fingerprint, FingerprintError> {
     let path_str = path.to_string_lossy().into_owned();
     let mut file = File::open(path).map_err(|source| FingerprintError::Open {
         path: path_str.clone(),
@@ -107,7 +157,16 @@ pub fn fingerprint_file(path: &Path) -> Result<String, FingerprintError> {
         read_up_to(&mut file, &mut hasher, &mut buffer, TAIL_BYTES, &path_str)?;
     }
 
-    Ok(hasher.finalize().to_hex().to_string())
+    Ok(Fingerprint(hasher.finalize().to_hex().to_string()))
+}
+
+/// Computes a fingerprint without blocking the Tokio runtime thread.
+#[cfg(feature = "tokio")]
+pub async fn fingerprint_file_async(path: &Path) -> Result<Fingerprint, FingerprintError> {
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || fingerprint_file(&path))
+        .await
+        .map_err(|error| FingerprintError::Join(error.to_string()))?
 }
 
 /// Reads and hashes exactly `want` bytes from the current position, or fewer
@@ -139,6 +198,7 @@ fn read_up_to(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ops::Deref;
 
     #[test]
     fn same_bytes_produce_same_fingerprint() {
@@ -157,9 +217,20 @@ mod tests {
     #[test]
     fn fingerprint_is_lowercase_hex_of_expected_length() {
         let digest = fingerprint_bytes(b"x");
-        assert_eq!(digest.len(), 64);
-        assert!(digest.chars().all(|c| c.is_ascii_hexdigit()));
-        assert!(digest.chars().all(|c| !c.is_ascii_uppercase()));
+        assert_eq!(digest.as_str().len(), 64);
+        assert!(digest.as_str().chars().all(|c| c.is_ascii_hexdigit()));
+        assert!(digest.as_str().chars().all(|c| !c.is_ascii_uppercase()));
+    }
+
+    #[test]
+    fn fingerprint_newtype_behaves_like_a_string() {
+        let fp = fingerprint_bytes(b"x");
+        assert_eq!(fp.as_str(), fingerprint_bytes(b"x").as_str());
+        assert_ne!(fp, fingerprint_bytes(b"y"));
+        assert_eq!(format!("{fp}"), fp.as_str());
+        assert_eq!(String::from(fp.clone()), fp.as_str());
+        assert_eq!(fp.deref(), fp.as_str());
+        assert_eq!(fp.len(), 64);
     }
 
     #[test]

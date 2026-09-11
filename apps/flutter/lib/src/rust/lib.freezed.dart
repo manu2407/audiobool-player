@@ -56,6 +56,7 @@ extension CoreErrorPatterns on CoreError {
     TResult Function(CoreError_ScanLockPoisoned value)? scanLockPoisoned,
     TResult Function(CoreError_WatcherLockPoisoned value)? watcherLockPoisoned,
     TResult Function(CoreError_Watcher value)? watcher,
+    TResult Function(CoreError_Waveform value)? waveform,
     required TResult orElse(),
   }) {
     final _that = this;
@@ -70,6 +71,8 @@ extension CoreErrorPatterns on CoreError {
         return watcherLockPoisoned(_that);
       case CoreError_Watcher() when watcher != null:
         return watcher(_that);
+      case CoreError_Waveform() when waveform != null:
+        return waveform(_that);
       case _:
         return orElse();
     }
@@ -98,6 +101,7 @@ extension CoreErrorPatterns on CoreError {
     required TResult Function(CoreError_WatcherLockPoisoned value)
         watcherLockPoisoned,
     required TResult Function(CoreError_Watcher value) watcher,
+    required TResult Function(CoreError_Waveform value) waveform,
   }) {
     final _that = this;
     switch (_that) {
@@ -111,6 +115,8 @@ extension CoreErrorPatterns on CoreError {
         return watcherLockPoisoned(_that);
       case CoreError_Watcher():
         return watcher(_that);
+      case CoreError_Waveform():
+        return waveform(_that);
     }
   }
 
@@ -134,6 +140,7 @@ extension CoreErrorPatterns on CoreError {
     TResult? Function(CoreError_ScanLockPoisoned value)? scanLockPoisoned,
     TResult? Function(CoreError_WatcherLockPoisoned value)? watcherLockPoisoned,
     TResult? Function(CoreError_Watcher value)? watcher,
+    TResult? Function(CoreError_Waveform value)? waveform,
   }) {
     final _that = this;
     switch (_that) {
@@ -147,6 +154,8 @@ extension CoreErrorPatterns on CoreError {
         return watcherLockPoisoned(_that);
       case CoreError_Watcher() when watcher != null:
         return watcher(_that);
+      case CoreError_Waveform() when waveform != null:
+        return waveform(_that);
       case _:
         return null;
     }
@@ -171,6 +180,7 @@ extension CoreErrorPatterns on CoreError {
     TResult Function()? scanLockPoisoned,
     TResult Function()? watcherLockPoisoned,
     TResult Function(String field0)? watcher,
+    TResult Function(String field0)? waveform,
     required TResult orElse(),
   }) {
     final _that = this;
@@ -185,6 +195,8 @@ extension CoreErrorPatterns on CoreError {
         return watcherLockPoisoned();
       case CoreError_Watcher() when watcher != null:
         return watcher(_that.field0);
+      case CoreError_Waveform() when waveform != null:
+        return waveform(_that.field0);
       case _:
         return orElse();
     }
@@ -210,6 +222,7 @@ extension CoreErrorPatterns on CoreError {
     required TResult Function() scanLockPoisoned,
     required TResult Function() watcherLockPoisoned,
     required TResult Function(String field0) watcher,
+    required TResult Function(String field0) waveform,
   }) {
     final _that = this;
     switch (_that) {
@@ -223,6 +236,8 @@ extension CoreErrorPatterns on CoreError {
         return watcherLockPoisoned();
       case CoreError_Watcher():
         return watcher(_that.field0);
+      case CoreError_Waveform():
+        return waveform(_that.field0);
     }
   }
 
@@ -245,6 +260,7 @@ extension CoreErrorPatterns on CoreError {
     TResult? Function()? scanLockPoisoned,
     TResult? Function()? watcherLockPoisoned,
     TResult? Function(String field0)? watcher,
+    TResult? Function(String field0)? waveform,
   }) {
     final _that = this;
     switch (_that) {
@@ -258,6 +274,8 @@ extension CoreErrorPatterns on CoreError {
         return watcherLockPoisoned();
       case CoreError_Watcher() when watcher != null:
         return watcher(_that.field0);
+      case CoreError_Waveform() when waveform != null:
+        return waveform(_that.field0);
       case _:
         return null;
     }
@@ -447,6 +465,70 @@ class _$CoreError_WatcherCopyWithImpl<$Res>
     Object? field0 = null,
   }) {
     return _then(CoreError_Watcher(
+      null == field0
+          ? _self.field0
+          : field0 // ignore: cast_nullable_to_non_nullable
+              as String,
+    ));
+  }
+}
+
+/// @nodoc
+
+class CoreError_Waveform extends CoreError {
+  const CoreError_Waveform(this.field0) : super._();
+
+  final String field0;
+
+  /// Create a copy of CoreError
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $CoreError_WaveformCopyWith<CoreError_Waveform> get copyWith =>
+      _$CoreError_WaveformCopyWithImpl<CoreError_Waveform>(this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is CoreError_Waveform &&
+            (identical(other.field0, field0) || other.field0 == field0));
+  }
+
+  @override
+  int get hashCode => Object.hash(runtimeType, field0);
+
+  @override
+  String toString() {
+    return 'CoreError.waveform(field0: $field0)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $CoreError_WaveformCopyWith<$Res>
+    implements $CoreErrorCopyWith<$Res> {
+  factory $CoreError_WaveformCopyWith(
+          CoreError_Waveform value, $Res Function(CoreError_Waveform) _then) =
+      _$CoreError_WaveformCopyWithImpl;
+  @useResult
+  $Res call({String field0});
+}
+
+/// @nodoc
+class _$CoreError_WaveformCopyWithImpl<$Res>
+    implements $CoreError_WaveformCopyWith<$Res> {
+  _$CoreError_WaveformCopyWithImpl(this._self, this._then);
+
+  final CoreError_Waveform _self;
+  final $Res Function(CoreError_Waveform) _then;
+
+  /// Create a copy of CoreError
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? field0 = null,
+  }) {
+    return _then(CoreError_Waveform(
       null == field0
           ? _self.field0
           : field0 // ignore: cast_nullable_to_non_nullable

@@ -1,6 +1,15 @@
 #!/bin/bash
 set -e
 
+# Auto-detect ANDROID_NDK_HOME if not set
+if [ -z "$ANDROID_NDK_HOME" ]; then
+    NDK_SEARCH_PATH="/home/manu/Development/Android/Sdk/ndk/28.2.13676358"
+    if [ -d "$NDK_SEARCH_PATH" ]; then
+        export ANDROID_NDK_HOME="$NDK_SEARCH_PATH"
+        echo "Auto-detected NDK at $ANDROID_NDK_HOME"
+    fi
+fi
+
 # Configuration
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 JNI_LIBS_DIR="$PROJECT_ROOT/apps/android/app/src/main/jniLibs"

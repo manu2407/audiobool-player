@@ -263,7 +263,24 @@ class PlayerPage extends StatelessWidget {
             ? 0
             : controller.chapters.length -
                 ((currentChapter?.chapterIndex ?? -1) + 1);
-        final estFinish = _estFinish(state);
+        final sleepRemaining =
+            controller.sleepTimerMode != SleepTimerMode.off
+                ? controller.sleepTimerRemaining
+                : null;
+
+        final totalMs = state.duration.inMilliseconds;
+        final waveformWindow = progressMode == ProgressMode.chapter &&
+                currentChapter != null &&
+                totalMs > 0
+            ? (
+                startFraction:
+                    (currentChapter.startMs / totalMs).clamp(0.0, 1.0),
+                endFraction: (currentChapter.endMs > currentChapter.startMs
+                        ? currentChapter.endMs
+                        : totalMs) /
+                    totalMs,
+              )
+            : (startFraction: 0.0, endFraction: 1.0);
 
         return Scaffold(
           backgroundColor: palette.bgBase,
@@ -290,8 +307,22 @@ class PlayerPage extends StatelessWidget {
                           WaveformProgressBar(
                             position: effectivePosition,
                             duration: effectiveDuration,
-                            onSeek:
-                                controller.hasSource ? controller.seek : null,
+                            peaks: controller.waveformPeaks,
+                            startFraction: waveformWindow.startFraction,
+                            endFraction: waveformWindow.endFraction,
+                            onSeek: controller.hasSource
+                                ? (relativePosition) {
+                                    final absolute = progressMode ==
+                                                ProgressMode.chapter &&
+                                            currentChapter != null
+                                        ? Duration(
+                                            milliseconds: currentChapter.startMs +
+                                                relativePosition
+                                                    .inMilliseconds)
+                                        : relativePosition;
+                                    controller.seek(absolute);
+                                  }
+                                : null,
                           ),
                           const SizedBox(height: 6),
                           _buildTimeRow(
@@ -306,8 +337,9 @@ class PlayerPage extends StatelessWidget {
                           const SizedBox(height: 24),
                           _buildChaptersSection(palette, currentChapter),
                           const SizedBox(height: 24),
-                          _buildNavigationBlock(palette, estFinish,
-                              progressPercent, chaptersLeft, effectiveRemaining),
+                          _buildNavigationBlock(
+                              palette, progressPercent, chaptersLeft,
+                              effectiveRemaining, sleepRemaining),
                           const SizedBox(height: 24),
                         ],
                       ),
@@ -565,10 +597,10 @@ class PlayerPage extends StatelessWidget {
 
   Widget _buildNavigationBlock(
     AppThemePalette palette,
-    (String, String) estFinish,
     int progressPercent,
     int chaptersLeft,
     Duration effectiveRemaining,
+    Duration? sleepRemaining,
   ) {
     return Row(
       children: [
@@ -592,13 +624,15 @@ class PlayerPage extends StatelessWidget {
                 label: 'Completed',
                 icon: Icons.bar_chart_rounded,
                 palette: palette)),
-        const SizedBox(width: 8),
-        Expanded(
-            child: PlayerStatTile(
-                value: estFinish.$1,
-                label: estFinish.$2,
-                icon: Icons.calendar_today_rounded,
-                palette: palette)),
+        if (sleepRemaining != null) ...[
+          const SizedBox(width: 8),
+          Expanded(
+              child: PlayerStatTile(
+                  value: _formatDuration(sleepRemaining),
+                  label: 'Sleep Timer',
+                  icon: Icons.bedtime_rounded,
+                  palette: palette)),
+        ],
       ],
     );
   }
@@ -972,19 +1006,6 @@ String _formatDuration(Duration duration) {
   final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
   final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
   return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
-}
-
-(String, String) _estFinish(PlaybackState state) {
-  final remaining = state.duration - state.position;
-  if (remaining <= Duration.zero) return ('Done', 'Est. Finish');
-  final speed = state.speed > 0 ? state.speed : 1.0;
-  final eta =
-      Duration(milliseconds: (remaining.inMilliseconds / speed).round());
-  final finish = DateTime.now().add(eta);
-  final isTomorrow = finish.day != DateTime.now().day;
-  final hh = finish.hour.toString().padLeft(2, '0');
-  final mm = finish.minute.toString().padLeft(2, '0');
-  return (isTomorrow ? 'Tomorrow' : 'Today', 'Est. Finish\n$hh:$mm');
 }
 
 void _jumpChapter(PlayerController controller, int direction) {

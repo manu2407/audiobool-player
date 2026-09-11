@@ -1,18 +1,12 @@
 package com.book.player.playback
 
 import android.content.Context
-import android.media.AudioDeviceCallback
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.book.player.repository.PlaybackStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,13 +29,11 @@ object AudioEngine {
     private const val SETTING_LOUDNESS_GAIN = "audio_loudness_gain"
     private const val SETTING_BASS_BOOST_ENABLED = "audio_bass_boost_enabled"
     private const val SETTING_BASS_BOOST_STRENGTH = "audio_bass_boost_strength"
-    private const val SETTING_PREFERRED_OUTPUT = "audio_preferred_output"
 
     private var context: Context? = null
     private var playbackStore: PlaybackStore? = null
 
     private var player: ExoPlayer? = null
-    private var audioSink: DefaultAudioSink? = null
     private var audioSessionId = 0
 
     private var equalizer: Equalizer? = null
@@ -55,28 +47,12 @@ object AudioEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val audioManager: AudioManager
-        get() = context?.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-
-    private val deviceCallback = object : AudioDeviceCallback() {
-        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
-            refreshOutputDevices()
-        }
-
-        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
-            refreshOutputDevices()
-        }
-    }
-
     private val _eqPreset = MutableStateFlow<EqPreset>(EqPreset.Flat)
     private val _eqBands = MutableStateFlow<IntArray>(intArrayOf())
     private val _loudnessEnabled = MutableStateFlow<Boolean>(false)
     private val _loudnessGain = MutableStateFlow<Int>(0)
     private val _bassBoostEnabled = MutableStateFlow<Boolean>(false)
     private val _bassBoostStrength = MutableStateFlow<Int>(0)
-    private val _preferredOutput = MutableStateFlow<String?>(null)
-    private val _outputDevices = MutableStateFlow<List<OutputDevice>>(emptyList())
-    private val _activeOutput = MutableStateFlow<String?>(null)
 
     val eqPreset: StateFlow<EqPreset> = _eqPreset.asStateFlow()
     val eqBands: StateFlow<IntArray> = _eqBands.asStateFlow()
@@ -84,9 +60,6 @@ object AudioEngine {
     val loudnessGain: StateFlow<Int> = _loudnessGain.asStateFlow()
     val bassBoostEnabled: StateFlow<Boolean> = _bassBoostEnabled.asStateFlow()
     val bassBoostStrength: StateFlow<Int> = _bassBoostStrength.asStateFlow()
-    val preferredOutput: StateFlow<String?> = _preferredOutput.asStateFlow()
-    val outputDevices: StateFlow<List<OutputDevice>> = _outputDevices.asStateFlow()
-    val activeOutput: StateFlow<String?> = _activeOutput.asStateFlow()
 
     val eqBandCount: Int
         get() = _eqBandCount
@@ -104,9 +77,6 @@ object AudioEngine {
         val loudnessGain: Int,
         val bassBoostEnabled: Boolean,
         val bassBoostStrength: Int,
-        val preferredOutput: String?,
-        val outputDevices: List<OutputDevice>,
-        val activeOutput: String?,
         val eqBandCount: Int,
         val eqBandRange: IntRange,
         val eqFrequencies: IntArray
@@ -115,8 +85,7 @@ object AudioEngine {
     val state: StateFlow<AudioSettingsState> = combine(
         listOf<kotlinx.coroutines.flow.Flow<Any?>>(
             _eqPreset, _eqBands, _loudnessEnabled, _loudnessGain,
-            _bassBoostEnabled, _bassBoostStrength, _preferredOutput,
-            _outputDevices, _activeOutput
+            _bassBoostEnabled, _bassBoostStrength
         )
     ) { values ->
         AudioSettingsState(
@@ -126,9 +95,6 @@ object AudioEngine {
             loudnessGain = values[3] as Int,
             bassBoostEnabled = values[4] as Boolean,
             bassBoostStrength = values[5] as Int,
-            preferredOutput = values[6] as String?,
-            outputDevices = values[7] as List<OutputDevice>,
-            activeOutput = values[8] as String?,
             eqBandCount = _eqBandCount,
             eqBandRange = _eqBandRange,
             eqFrequencies = _eqFrequencies
@@ -140,9 +106,6 @@ object AudioEngine {
         loudnessGain = 0,
         bassBoostEnabled = false,
         bassBoostStrength = 0,
-        preferredOutput = null,
-        outputDevices = emptyList(),
-        activeOutput = null,
         eqBandCount = 0,
         eqBandRange = 0..0,
         eqFrequencies = intArrayOf()
@@ -154,16 +117,59 @@ object AudioEngine {
         TrebleBoost("Treble Boost"),
         Vocal("Vocal"),
         Speech("Speech"),
+        AudiobookBoost("Audiobook Clarity"),
         Podcast("Podcast"),
         Soft("Soft"),
+        NightLoudness("Night Loudness"),
+        PhoneSpeaker("Phone Speaker"),
+        RoomSpeaker("Room Speaker"),
+        CarAudio("Car Audio"),
+        IEM("IEM"),
+        Neckband("Neckband"),
         Custom("Custom")
     }
 
-    data class OutputDevice(
-        val id: Int,
-        val type: String,
-        val label: String,
-        val isActive: Boolean
+    private val presetCurves: Map<EqPreset, List<Pair<Int, Int>>> = mapOf(
+        EqPreset.Flat to emptyList(),
+        EqPreset.BassBoost to listOf(
+            20 to 600, 100 to 600, 250 to 300, 600 to 100, 1000 to 0
+        ),
+        EqPreset.TrebleBoost to listOf(
+            1000 to 0, 3000 to 300, 8000 to 600, 20000 to 600
+        ),
+        EqPreset.Vocal to listOf(
+            400 to 100, 1200 to 400, 3000 to 400, 6000 to 150
+        ),
+        EqPreset.Speech to listOf(
+            150 to -100, 300 to 300, 3000 to 300, 6000 to 100, 20000 to -50
+        ),
+        EqPreset.AudiobookBoost to listOf(
+            80 to -200, 250 to 100, 1000 to 350, 2500 to 500, 4000 to 350, 8000 to -100, 14000 to -250
+        ),
+        EqPreset.Podcast to listOf(
+            100 to -200, 200 to 200, 800 to 200, 2000 to 100, 6000 to 100, 20000 to -100
+        ),
+        EqPreset.Soft to listOf(
+            20 to -200, 250 to -300, 1500 to 0, 6000 to -150, 20000 to -250
+        ),
+        EqPreset.NightLoudness to listOf(
+            20 to 400, 150 to 400, 500 to 200, 2000 to 50, 6000 to 200, 12000 to 400
+        ),
+        EqPreset.PhoneSpeaker to listOf(
+            20 to -300, 120 to -200, 300 to 0, 1000 to 100, 3000 to 300, 6000 to 300, 12000 to 100
+        ),
+        EqPreset.RoomSpeaker to listOf(
+            20 to 150, 100 to 200, 400 to 50, 2000 to 0, 6000 to 50, 12000 to 150
+        ),
+        EqPreset.CarAudio to listOf(
+            20 to -150, 60 to -100, 250 to 150, 800 to 250, 2500 to 200, 6000 to 150, 10000 to 0, 20000 to -150
+        ),
+        EqPreset.IEM to listOf(
+            20 to 200, 100 to 250, 500 to 0, 1500 to -50, 3500 to -100, 8000 to -50, 14000 to 200
+        ),
+        EqPreset.Neckband to listOf(
+            20 to 50, 60 to -50, 150 to -350, 400 to -200, 1000 to -50, 3000 to 100, 6000 to 150, 12000 to 250
+        )
     )
 
     fun init(ctx: Context, store: PlaybackStore) {
@@ -171,13 +177,9 @@ object AudioEngine {
         playbackStore = store
 
         storeScope.launch { loadSettings() }
-        registerDeviceCallback()
-        refreshOutputDevices()
     }
 
-    fun onPlayerReady(exoPlayer: ExoPlayer, sink: DefaultAudioSink?) {
-        player = exoPlayer
-        audioSink = sink
+    fun onPlayerReady(exoPlayer: ExoPlayer) {
 
         exoPlayer.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(sessionId: Int) {
@@ -192,11 +194,6 @@ object AudioEngine {
             audioSessionId = exoPlayer.audioSessionId
             scope.launch { recreateEffects() }
         }
-    }
-
-    fun onSinkReady(sink: DefaultAudioSink) {
-        audioSink = sink
-        _preferredOutput.value?.let { applyPreferredOutput(it) }
     }
 
     private suspend fun loadSettings() {
@@ -214,66 +211,8 @@ object AudioEngine {
                 _loudnessGain.value = store.getSetting(SETTING_LOUDNESS_GAIN)?.toInt() ?: 0
                 _bassBoostEnabled.value = store.getSetting(SETTING_BASS_BOOST_ENABLED)?.toBoolean() ?: false
                 _bassBoostStrength.value = store.getSetting(SETTING_BASS_BOOST_STRENGTH)?.toInt() ?: 0
-                _preferredOutput.value = store.getSetting(SETTING_PREFERRED_OUTPUT)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to load audio settings", e)
-            }
-        }
-    }
-
-    private fun registerDeviceCallback() {
-        audioManager.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
-    }
-
-    private fun unregisterDeviceCallback() {
-        audioManager.unregisterAudioDeviceCallback(deviceCallback)
-    }
-
-    private fun refreshOutputDevices() {
-        scope.launch {
-            val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            val filtered = mutableListOf<OutputDevice>()
-            val seenTypes = mutableSetOf<String>()
-
-            for (device in devices) {
-                val type = when (device.type) {
-                    AudioDeviceInfo.TYPE_WIRED_HEADSET,
-                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-                    AudioDeviceInfo.TYPE_LINE_ANALOG,
-                    AudioDeviceInfo.TYPE_USB_DEVICE,
-                    AudioDeviceInfo.TYPE_USB_HEADSET,
-                    AudioDeviceInfo.TYPE_USB_ACCESSORY -> "wired"
-                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-                    AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-                    AudioDeviceInfo.TYPE_BLE_HEADSET,
-                    AudioDeviceInfo.TYPE_BLE_SPEAKER -> "bluetooth"
-                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
-                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE -> "speaker"
-                    AudioDeviceInfo.TYPE_HDMI,
-                    AudioDeviceInfo.TYPE_HDMI_ARC -> "hdmi"
-                    else -> continue
-                }
-
-                if (type in seenTypes) continue
-                seenTypes.add(type)
-
-                val label = device.productName?.toString()?.takeIf { it.isNotBlank() } ?: type.capitalize()
-                val isActive = when (type) {
-                    "bluetooth" -> audioManager.isBluetoothA2dpOn
-                    "wired" -> audioManager.isWiredHeadsetOn
-                    else -> type == "speaker"
-                }
-
-                filtered.add(OutputDevice(device.id, type, label, isActive))
-            }
-
-            _outputDevices.value = filtered
-
-            val currentActive = _activeOutput.value
-            val stillExists = filtered.any { it.type == currentActive }
-            if (!stillExists) {
-                val fallback = filtered.firstOrNull { it.isActive }?.type ?: filtered.firstOrNull()?.type ?: "speaker"
-                _activeOutput.value = fallback
             }
         }
     }
@@ -320,118 +259,40 @@ object AudioEngine {
     }
 
     private fun applyEqSettings() {
-        equalizer?.let { eq ->
-            when (_eqPreset.value) {
-                EqPreset.Flat -> applyFlatPreset(eq)
-                EqPreset.BassBoost -> applyBassBoostPreset(eq)
-                EqPreset.TrebleBoost -> applyTrebleBoostPreset(eq)
-                EqPreset.Vocal -> applyVocalPreset(eq)
-                EqPreset.Speech -> applySpeechPreset(eq)
-                EqPreset.Podcast -> applyPodcastPreset(eq)
-                EqPreset.Soft -> applySoftPreset(eq)
-                EqPreset.Custom -> applyCustomBands(eq)
+        val eq = equalizer ?: return
+        if (_eqPreset.value == EqPreset.Custom) {
+            applyCustomBands(eq)
+        } else {
+            applyCurve(eq, presetCurves[_eqPreset.value].orEmpty())
+        }
+    }
+
+    private fun applyCurve(eq: Equalizer, curve: List<Pair<Int, Int>>) {
+        val levels = IntArray(_eqBandCount)
+        for (i in 0 until _eqBandCount) {
+            val freqHz = if (i < _eqFrequencies.size) _eqFrequencies[i] / 1000 else 0
+            val level = curveLevel(curve, freqHz).coerceIn(_eqBandRange)
+            eq.setBandLevel(i.toShort(), level.toShort())
+            levels[i] = level
+        }
+        _eqBands.value = levels
+    }
+
+    private fun curveLevel(curve: List<Pair<Int, Int>>, freqHz: Int): Int {
+        if (curve.isEmpty() || freqHz <= 0) return 0
+        val first = curve.first()
+        if (freqHz <= first.first) return first.second
+        val last = curve.last()
+        if (freqHz >= last.first) return last.second
+        for (i in 0 until curve.size - 1) {
+            val (f1, l1) = curve[i]
+            val (f2, l2) = curve[i + 1]
+            if (freqHz in f1..f2) {
+                val t = (freqHz - f1).toFloat() / (f2 - f1).toFloat()
+                return (l1 + t * (l2 - l1)).toInt()
             }
         }
-    }
-
-    private fun applyFlatPreset(eq: Equalizer) {
-        for (i in 0 until _eqBandCount) {
-            eq.setBandLevel((i).toShort(), 0.toShort())
-        }
-        _eqBands.value = IntArray(_eqBandCount) { 0 }
-    }
-
-    private fun applyBassBoostPreset(eq: Equalizer) {
-        val levels = IntArray(_eqBandCount)
-        val half = _eqBandCount / 2
-        for (i in 0 until _eqBandCount) {
-            val level = if (i < half) {
-                (600 - (i * 1200 / _eqBandCount)).coerceIn(_eqBandRange)
-            } else {
-                0
-            }
-            eq.setBandLevel((i).toShort(), level.toShort())
-            levels[i] = level
-        }
-        _eqBands.value = levels
-    }
-
-    private fun applyTrebleBoostPreset(eq: Equalizer) {
-        val levels = IntArray(_eqBandCount)
-        val half = _eqBandCount / 2
-        for (i in 0 until _eqBandCount) {
-            val level = if (i >= half) {
-                (600 - ((_eqBandCount - 1 - i) * 1200 / _eqBandCount)).coerceIn(_eqBandRange)
-            } else {
-                0
-            }
-            eq.setBandLevel((i).toShort(), level.toShort())
-            levels[i] = level
-        }
-        _eqBands.value = levels
-    }
-
-    private fun applyVocalPreset(eq: Equalizer) {
-        val levels = IntArray(_eqBandCount)
-        val center = _eqBandCount / 2
-        for (i in 0 until _eqBandCount) {
-            val dist = kotlin.math.abs(i - center)
-            val level = when {
-                dist == 0 -> 400
-                dist == 1 -> 200
-                dist <= 2 -> 100
-                else -> 0
-            }.coerceIn(_eqBandRange)
-            eq.setBandLevel((i).toShort(), level.toShort())
-            levels[i] = level
-        }
-        _eqBands.value = levels
-    }
-
-    private fun applySpeechPreset(eq: Equalizer) {
-        val levels = IntArray(_eqBandCount)
-        for (i in 0 until _eqBandCount) {
-            val freq = if (i < _eqFrequencies.size) _eqFrequencies[i] else 0
-            val level = when {
-                freq in 300..3000 -> 300
-                freq in 150..4000 -> 100
-                else -> 0
-            }.coerceIn(_eqBandRange)
-            eq.setBandLevel((i).toShort(), level.toShort())
-            levels[i] = level
-        }
-        _eqBands.value = levels
-    }
-
-    private fun applyPodcastPreset(eq: Equalizer) {
-        val levels = IntArray(_eqBandCount)
-        for (i in 0 until _eqBandCount) {
-            val freq = if (i < _eqFrequencies.size) _eqFrequencies[i] else 0
-            val level = when {
-                freq in 100..200 -> -200
-                freq in 200..800 -> 200
-                freq in 2000..6000 -> 100
-                else -> 0
-            }.coerceIn(_eqBandRange)
-            eq.setBandLevel((i).toShort(), level.toShort())
-            levels[i] = level
-        }
-        _eqBands.value = levels
-    }
-
-    private fun applySoftPreset(eq: Equalizer) {
-        val levels = IntArray(_eqBandCount)
-        for (i in 0 until _eqBandCount) {
-            val freq = if (i < _eqFrequencies.size) _eqFrequencies[i] else 0
-            val level = when {
-                freq < 200 -> -300
-                freq in 2000..8000 -> -200
-                else -> 0
-            }.coerceIn(_eqBandRange)
-            eq.setBandLevel((i).toShort(), level.toShort())
-            levels[i] = level
-        }
-        _eqBands.value = levels
+        return 0
     }
 
     private fun applyCustomBands(eq: Equalizer) {
@@ -497,40 +358,6 @@ object AudioEngine {
         scope.launch { playbackStore?.setSetting(SETTING_BASS_BOOST_STRENGTH, clamped.toString()) }
     }
 
-    fun setPreferredOutput(type: String?) {
-        _preferredOutput.value = type
-        scope.launch { playbackStore?.setSetting(SETTING_PREFERRED_OUTPUT, type ?: "") }
-        type?.let { applyPreferredOutput(it) }
-    }
-
-    private fun applyPreferredOutput(type: String) {
-        audioSink?.let { sink ->
-            val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            val target = devices.find { getDeviceType(it) == type }
-            target?.let { sink.setPreferredDevice(it) }
-        }
-    }
-
-    private fun getDeviceType(device: AudioDeviceInfo): String {
-        return when (device.type) {
-            AudioDeviceInfo.TYPE_WIRED_HEADSET,
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-            AudioDeviceInfo.TYPE_LINE_ANALOG,
-            AudioDeviceInfo.TYPE_USB_DEVICE,
-            AudioDeviceInfo.TYPE_USB_HEADSET,
-            AudioDeviceInfo.TYPE_USB_ACCESSORY -> "wired"
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-            AudioDeviceInfo.TYPE_BLE_HEADSET,
-            AudioDeviceInfo.TYPE_BLE_SPEAKER -> "bluetooth"
-            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
-            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE -> "speaker"
-            AudioDeviceInfo.TYPE_HDMI,
-            AudioDeviceInfo.TYPE_HDMI_ARC -> "hdmi"
-            else -> "unknown"
-        }
-    }
-
     private fun releaseEffects() {
         equalizer?.run {
             enabled = false
@@ -554,11 +381,9 @@ object AudioEngine {
 
     fun release() {
         releaseEffects()
-        unregisterDeviceCallback()
         scope.cancel()
         storeScope.cancel()
         player = null
-        audioSink = null
         audioSessionId = 0
         context = null
         playbackStore = null

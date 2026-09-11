@@ -33,21 +33,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.book.player.playback.PlaybackManager
 import com.book.player.playback.PlayerController
 import com.book.player.ui.audio.AudioEnhancementsScreen
-import com.book.player.ui.audio.AudioOutputScreen
 import com.book.player.ui.audio.EqualizerScreen
 import com.book.player.ui.components.DockDestination
 import com.book.player.ui.components.FloatingDockNav
 import com.book.player.ui.components.NowPlayingBar
 import com.book.player.ui.history.HistoryScreen
 import com.book.player.ui.history.HistoryViewModel
+import com.book.player.ui.library.LibraryCategory
 import com.book.player.ui.library.LibraryScreen
 import com.book.player.ui.library.LibraryViewModel
+import com.book.player.ui.paywall.PaywallScreen
+import com.book.player.ui.paywall.TrialConsentDialog
+import com.book.player.ui.paywall.WhyProNudgeDialog
+import com.book.player.ui.paywall.WhyProScreen
 import com.book.player.ui.player.PlayerScreen
 import com.book.player.ui.repair.RepairScreen
 import com.book.player.ui.repair.RepairViewModel
+import com.book.player.ui.settings.MediaButtonRemapScreen
 import com.book.player.ui.settings.SettingsScreen
 import com.book.player.ui.settings.SettingsViewModel
 import com.book.player.ui.theme.BookPlayerTheme
@@ -63,14 +67,14 @@ enum class Screen(val label: String, val icon: ImageVector, val selectedIcon: Im
 }
 
 class MainActivity : ComponentActivity() {
-    private lateinit var playbackManager: PlaybackManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         
         val app = application as BookPlayerApp
         val repository = app.repository
-        playbackManager = PlaybackManager(this)
+        val playbackManager = app.playbackManager
+        val entitlementRepository = app.entitlementRepository
 
         setContent {
             val settingsViewModel: SettingsViewModel = viewModel(
@@ -86,15 +90,29 @@ class MainActivity : ComponentActivity() {
             BookPlayerTheme(preset = settingsState.themePreset) {
                 var currentScreen by remember { mutableStateOf(Screen.Library) }
                 var showRepair by remember { mutableStateOf(false) }
-                var showAudioOutput by remember { mutableStateOf(false) }
                 var showEqualizer by remember { mutableStateOf(false) }
                 var showEnhancements by remember { mutableStateOf(false) }
+                var showPaywall by remember { mutableStateOf(false) }
+                var showMediaButtons by remember { mutableStateOf(false) }
+                var showWhyPro by remember { mutableStateOf(false) }
+                var showWhyProNudge by remember { mutableStateOf(false) }
+
+                val entitlementState by entitlementRepository.state.collectAsState()
+                val showTrialConsent = entitlementState.needsConsent
+
+                fun launchDonate() {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://buymeacoffee.com/manu_chaturvedi")))
+                    } catch (_: Exception) {
+                        // no browser available — no-op
+                    }
+                }
 
                 val libraryViewModel: LibraryViewModel = viewModel(
                     factory = object : androidx.lifecycle.ViewModelProvider.Factory {
                         override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
                             @Suppress("UNCHECKED_CAST")
-                            return LibraryViewModel(repository, repository) as T
+                            return LibraryViewModel(repository) as T
                         }
                     }
                 )
@@ -112,7 +130,7 @@ class MainActivity : ComponentActivity() {
                     factory = object : androidx.lifecycle.ViewModelProvider.Factory {
                         override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
                             @Suppress("UNCHECKED_CAST")
-                            return PlayerController(repository, playbackManager) as T
+                            return PlayerController(repository, playbackManager, application) as T
                         }
                     }
                 )
@@ -138,11 +156,17 @@ class MainActivity : ComponentActivity() {
                             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                         )
                         scope.launch { repository.setSetting("library_tree_uri", it.toString()) }
-                        val resolvedPath = StoragePathResolver.resolveTreeUri(it)
-                        if (resolvedPath != null && File(resolvedPath).isDirectory) {
-                            libraryViewModel.onFolderSelected(resolvedPath)
-                        } else {
-                            scope.launch { snackbarHostState.showSnackbar("Could not read this folder. Try one from internal storage or SD card.") }
+                        val resolvedPath = StoragePathResolver.resolveTreeUri(this@MainActivity, it)
+                        when {
+                            resolvedPath == null -> scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    "That folder type isn't supported yet. Pick a folder on phone storage or your SD card."
+                                )
+                            }
+                            File(resolvedPath).isDirectory -> libraryViewModel.onFolderSelected(resolvedPath)
+                            else -> scope.launch {
+                                snackbarHostState.showSnackbar("Found the folder but Android won't let us read it. Try picking it again.")
+                            }
                         }
                     }
                 }
@@ -178,21 +202,49 @@ class MainActivity : ComponentActivity() {
                 if (showRepair) {
                     BackHandler { showRepair = false }
                 }
-                if (showAudioOutput) {
-                    BackHandler { showAudioOutput = false }
-                }
                 if (showEqualizer) {
                     BackHandler { showEqualizer = false }
                 }
                 if (showEnhancements) {
                     BackHandler { showEnhancements = false }
                 }
+                if (showPaywall) {
+                    BackHandler { showPaywall = false }
+                }
+                if (showMediaButtons) {
+                    BackHandler { showMediaButtons = false }
+                }
+                if (showWhyPro) {
+                    BackHandler { showWhyPro = false }
+                }
+                if (showWhyProNudge) {
+                    BackHandler { showWhyProNudge = false }
+                }
+                // Daily Why-Pro nudge: once per calendar day when Library is the home,
+                // only after consent and when trial is expired/declined and not Pro.
+                LaunchedEffect(currentScreen, entitlementState) {
+                    if (!showTrialConsent && currentScreen == Screen.Library && !entitlementState.isPro && !entitlementState.trialActive) {
+                        if (entitlementRepository.shouldShowDailyWhyPro()) {
+                            showWhyProNudge = true
+                        }
+                    }
+                }
+                // Auto-dismiss upgrade after purchase: close paywall/Why-Pro, jump to Library,
+                // and the Library Why-Pro card (showWhyProCard = !isPro) disappears automatically.
+                LaunchedEffect(entitlementState.isPro) {
+                    if (entitlementState.isPro) {
+                        if (showPaywall) showPaywall = false
+                        if (showWhyPro) showWhyPro = false
+                        if (showWhyProNudge) showWhyProNudge = false
+                        currentScreen = Screen.Library
+                    }
+                }
 
                 Scaffold(
                     containerColor = MaterialTheme.colorScheme.background,
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
-                        if (!showRepair && !showAudioOutput && !showEqualizer && !showEnhancements) {
+                        if (!showTrialConsent && !showRepair && !showEqualizer && !showEnhancements && !showPaywall && !showMediaButtons && !showWhyPro && !showWhyProNudge) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -220,22 +272,49 @@ class MainActivity : ComponentActivity() {
                     }
                 ) { innerPadding ->
                     Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                        if (showAudioOutput) {
-                            AudioOutputScreen(onBackClick = { showAudioOutput = false })
+                        if (showTrialConsent) {
+                            TrialConsentDialog(
+                                onAccept = { scope.launch { entitlementRepository.recordTrialConsent(true) } },
+                                onDecline = { scope.launch { entitlementRepository.recordTrialConsent(false) } }
+                            )
+                        } else if (showWhyPro) {
+                            WhyProScreen(
+                                onBackClick = { showWhyPro = false },
+                                onSeeProClick = { showWhyPro = false; showPaywall = true },
+                                onDonateClick = { launchDonate() }
+                            )
                         } else if (showEqualizer) {
-                            EqualizerScreen(onBackClick = { showEqualizer = false })
+                            EqualizerScreen(
+                                onBackClick = { showEqualizer = false },
+                                isPro = entitlementState.isPro || entitlementState.trialActive,
+                                onProClick = { showEqualizer = false; showPaywall = true }
+                            )
                         } else if (showEnhancements) {
-                            AudioEnhancementsScreen(onBackClick = { showEnhancements = false })
+                            AudioEnhancementsScreen(
+                                onBackClick = { showEnhancements = false },
+                                isPro = entitlementState.isPro || entitlementState.trialActive,
+                                onProClick = { showEnhancements = false; showPaywall = true }
+                            )
                         } else if (showRepair) {
                             RepairScreen(
                                 viewModel = repairViewModel,
-                                onBackClick = { showRepair = false }
+                                onBackClick = { showRepair = false },
+                                isPro = entitlementState.isPro || entitlementState.trialActive,
+                                onProClick = { showRepair = false; showPaywall = true }
                             )
+                        } else if (showPaywall) {
+                            PaywallScreen(
+                                entitlementRepository = entitlementRepository,
+                                onBackClick = { showPaywall = false }
+                            )
+                        } else if (showMediaButtons) {
+                            MediaButtonRemapScreen(onBackClick = { showMediaButtons = false })
                         } else {
                         when (currentScreen) {
                             Screen.Library -> {
                                 LibraryScreen(
                                     viewModel = libraryViewModel,
+                                    playerController = playerController,
                                     onBookClick = { book ->
                                         playerController.loadBook(book)
                                         currentScreen = Screen.Player
@@ -244,13 +323,21 @@ class MainActivity : ComponentActivity() {
                                         playerController.loadBook(book)
                                         currentScreen = Screen.Player
                                     },
-                                    onFolderClick = { pickFolder() }
+                                    onFolderClick = { pickFolder() },
+                                    showWhyProCard = !entitlementState.isPro && entitlementState.trialConsent != null,
+                                    onWhyProClick = { showWhyPro = true },
+                                    isPro = entitlementState.isPro || entitlementState.trialActive,
+                                    onProClick = { showPaywall = true },
+                                    onSeeAll = { libraryViewModel.onCategoryChanged(LibraryCategory.InProgress) },
+                                    onProfileClick = { currentScreen = Screen.Settings }
                                 )
                             }
                             Screen.Player -> {
                                 PlayerScreen(
                                     controller = playerController,
-                                    onBackClick = { currentScreen = Screen.Library }
+                                    onBackClick = { currentScreen = Screen.Library },
+                                    isPro = entitlementState.isPro || entitlementState.trialActive,
+                                    onProClick = { showPaywall = true }
                                 )
                             }
                             Screen.History -> {
@@ -266,22 +353,40 @@ class MainActivity : ComponentActivity() {
                                 SettingsScreen(
                                     viewModel = settingsViewModel,
                                     onFolderClick = { pickFolder() },
-                                    onRepairClick = { showRepair = true },
-                                    onAudioOutputClick = { showAudioOutput = true },
-                                    onEqualizerClick = { showEqualizer = true },
-                                    onEnhancementsClick = { showEnhancements = true }
+                                    onRepairClick = { if (entitlementState.isPro || entitlementState.trialActive) showRepair = true else showPaywall = true },
+                                    onEqualizerClick = { if (entitlementState.isPro || entitlementState.trialActive) showEqualizer = true else showPaywall = true },
+                                    onEnhancementsClick = { if (entitlementState.isPro || entitlementState.trialActive) showEnhancements = true else showPaywall = true },
+                                    onMediaButtonsClick = { showMediaButtons = true },
+                                    onPaywallClick = { showPaywall = true },
+                                    onDonateClick = { launchDonate() },
+                                    onWhyProClick = { showWhyPro = true },
+                                    isProForAudio = entitlementState.isPro || entitlementState.trialActive,
+                                    onShowChapterMarksChanged = { playerController.setShowChapterMarks(it) }
                                 )
                             }
                         }
                         }
                     }
+                    if (showWhyProNudge && !showTrialConsent) {
+                        WhyProNudgeDialog(
+                            onSeeWhyPro = {
+                                scope.launch { entitlementRepository.markWhyProShownToday() }
+                                showWhyProNudge = false
+                                showWhyPro = true
+                            },
+                            onDismiss = {
+                                scope.launch { entitlementRepository.markWhyProShownToday() }
+                                showWhyProNudge = false
+                            },
+                            onDonate = {
+                                scope.launch { entitlementRepository.markWhyProShownToday() }
+                                showWhyProNudge = false
+                                launchDonate()
+                            }
+                        )
+                    }
                 }
             }
         }
-    }
-
-    override fun onDestroy() {
-        playbackManager.release()
-        super.onDestroy()
     }
 }

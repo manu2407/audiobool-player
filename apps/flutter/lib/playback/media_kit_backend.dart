@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:media_kit/media_kit.dart';
 
+import 'chime.dart';
 import 'playback_backend.dart';
 import 'playback_state.dart';
 
@@ -51,6 +52,26 @@ class MediaKitBackend implements PlaybackBackend {
 
   @override
   Future<void> setSpeed(double speed) => _player.setRate(speed);
+
+  @override
+  Future<void> setVolume(double volume) =>
+      _player.setVolume(volume.clamp(0.0, 1.0));
+
+  @override
+  Future<void> playChime() async {
+    try {
+      final path = await chimeWavPath();
+      final chimePlayer = Player();
+      await chimePlayer.open(Media(path), play: true);
+      Timer(const Duration(milliseconds: 1500), () async {
+        try {
+          await chimePlayer.dispose();
+        } catch (_) {}
+      });
+    } catch (_) {
+      // The chime is best-effort; never interrupt playback for it.
+    }
+  }
 
   void _emit() {
     if (_states.isClosed) return;

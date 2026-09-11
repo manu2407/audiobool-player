@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Search - Audiobook App</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "surface-tint": "#bec2ff",
+                        "tertiary": "#4cd6ff",
+                        "on-background": "#e2e2e8",
+                        "on-secondary-fixed": "#280057",
+                        "on-tertiary-container": "#ebf8ff",
+                        "surface-container-low": "#1a1c20",
+                        "on-primary-fixed": "#000569",
+                        "surface": "#111318",
+                        "on-tertiary": "#003543",
+                        "primary-fixed-dim": "#bec2ff",
+                        "on-surface": "#e2e2e8",
+                        "on-primary-container": "#f7f4ff",
+                        "surface-bright": "#37393e",
+                        "secondary-container": "#6207c3",
+                        "on-tertiary-fixed": "#001f28",
+                        "primary-fixed": "#e0e0ff",
+                        "inverse-on-surface": "#2f3035",
+                        "secondary-fixed-dim": "#d6baff",
+                        "surface-variant": "#333539",
+                        "surface-container-lowest": "#0c0e12",
+                        "inverse-primary": "#3846ec",
+                        "on-primary": "#000ca5",
+                        "error": "#ffb4ab",
+                        "surface-container-highest": "#333539",
+                        "on-secondary": "#420089",
+                        "on-secondary-container": "#caa9ff",
+                        "surface-container-high": "#282a2e",
+                        "on-error": "#690005",
+                        "surface-container": "#1e2024",
+                        "tertiary-fixed": "#b7eaff",
+                        "primary": "#bec2ff",
+                        "error-container": "#93000a",
+                        "surface-dim": "#111318",
+                        "on-primary-fixed-variant": "#1523d6",
+                        "on-secondary-fixed-variant": "#5f00c0",
+                        "on-tertiary-fixed-variant": "#004e60",
+                        "on-surface-variant": "#c5c5d9",
+                        "on-error-container": "#ffdad6",
+                        "secondary": "#d6baff",
+                        "tertiary-container": "#007b97",
+                        "secondary-fixed": "#ecdcff",
+                        "tertiary-fixed-dim": "#4cd6ff",
+                        "inverse-surface": "#e2e2e8",
+                        "outline-variant": "#454556",
+                        "background": "#111318",
+                        "outline": "#8f8fa2",
+                        "primary-container": "#4d5bff"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "xs": "8px",
+                        "xl": "32px",
+                        "gutter": "12px",
+                        "sm": "12px",
+                        "base": "4px",
+                        "md": "16px",
+                        "container-margin": "20px",
+                        "lg": "24px"
+                    },
+                    "fontFamily": {
+                        "title-lg": ["Plus Jakarta Sans"],
+                        "headline-md": ["Plus Jakarta Sans"],
+                        "label-md": ["Plus Jakarta Sans"],
+                        "display-lg-mobile": ["Plus Jakarta Sans"],
+                        "body-lg": ["Plus Jakarta Sans"],
+                        "display-lg": ["Plus Jakarta Sans"],
+                        "body-md": ["Plus Jakarta Sans"]
+                    },
+                    "fontSize": {
+                        "title-lg": ["20px", { "lineHeight": "28px", "fontWeight": "600" }],
+                        "headline-md": ["24px", { "lineHeight": "32px", "fontWeight": "600" }],
+                        "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.05em", "fontWeight": "500" }],
+                        "display-lg-mobile": ["28px", { "lineHeight": "36px", "fontWeight": "700" }],
+                        "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+                        "display-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        body {
+            background-color: theme('colors.background');
+            color: theme('colors.on-background');
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+        
+        /* Hide scrollbar for edge-to-edge elements */
+        .hide-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .hide-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        .glass-panel {
+            background: rgba(17, 19, 24, 0.6);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .gradient-text {
+            background: linear-gradient(135deg, theme('colors.primary'), theme('colors.secondary'));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background min-h-screen pb-[140px]">
+<!-- Main Content Canvas -->
+<main class="w-full max-w-[480px] mx-auto md:max-w-[1200px] md:px-container-margin pt-12 md:pt-20">
+<!-- Header -->
+<header class="px-container-margin md:px-0 mb-6 flex justify-between items-center">
+<h1 class="text-display-lg-mobile font-display-lg-mobile md:text-display-lg md:font-display-lg">Search</h1>
+<button class="w-10 h-10 rounded-full border border-outline-variant flex items-center justify-center text-primary hover:bg-surface-variant transition-colors">
+<span class="material-symbols-outlined" style="font-variation-settings: 'wght' 300;">filter_alt</span>
+</button>
+</header>
+<!-- Search Bar -->
+<div class="px-container-margin md:px-0 mb-6">
+<div class="relative w-full h-14 bg-surface-container rounded-full flex items-center px-4 border border-white/5 shadow-[inset_0_2px_4px_rgba(0,0,0,0.2)]">
+<span class="material-symbols-outlined text-on-surface-variant mr-3">search</span>
+<input autocomplete="off" class="w-full bg-transparent border-none text-body-lg font-body-lg text-on-surface placeholder-on-surface-variant focus:ring-0 px-0 h-full" placeholder="Search books, authors, narrators..." type="text"/>
+<button class="ml-3 text-on-surface-variant hover:text-primary transition-colors">
+<span class="material-symbols-outlined">mic</span>
+</button>
+</div>
+</div>
+<!-- Filter Chips -->
+<div class="px-container-margin md:px-0 mb-8 overflow-x-auto hide-scrollbar flex gap-3">
+<button class="flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary-container text-on-primary-container shrink-0 shadow-[0_0_15px_rgba(77,91,255,0.3)] border border-primary/20">
+<span class="material-symbols-outlined text-[18px]">border_all</span>
+<span class="text-label-md font-label-md font-semibold">All</span>
+</button>
+<button class="flex items-center gap-2 px-5 py-2.5 rounded-full bg-surface-container-high border border-outline-variant text-on-surface hover:bg-surface-variant transition-colors shrink-0">
+<span class="material-symbols-outlined text-[18px]">book</span>
+<span class="text-label-md font-label-md">Books</span>
+</button>
+<button class="flex items-center gap-2 px-5 py-2.5 rounded-full bg-surface-container-high border border-outline-variant text-on-surface hover:bg-surface-variant transition-colors shrink-0">
+<span class="material-symbols-outlined text-[18px]">person</span>
+<span class="text-label-md font-label-md">Authors</span>
+</button>
+<button class="flex items-center gap-2 px-5 py-2.5 rounded-full bg-surface-container-high border border-outline-variant text-on-surface hover:bg-surface-variant transition-colors shrink-0">
+<span class="material-symbols-outlined text-[18px]">list</span>
+<span class="text-label-md font-label-md">Chapters</span>
+</button>
+</div>
+<!-- Recent Searches -->
+<section class="mb-10 px-container-margin md:px-0">
+<div class="flex justify-between items-end mb-4">
+<h2 class="text-title-lg font-title-lg text-on-background">Recent Searches</h2>
+<button class="text-label-md font-label-md text-primary hover:text-tertiary transition-colors">Clear All</button>
+</div>
+<div class="flex flex-wrap gap-3">
+<div class="flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container border border-white/5">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant">history</span>
+<span class="text-body-md font-body-md text-on-surface">The Name of the Wind</span>
+<button class="ml-1 text-on-surface-variant hover:text-error transition-colors"><span class="material-symbols-outlined text-[16px]">close</span></button>
+</div>
+<div class="flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container border border-white/5">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant">history</span>
+<span class="text-body-md font-body-md text-on-surface">Dune</span>
+<button class="ml-1 text-on-surface-variant hover:text-error transition-colors"><span class="material-symbols-outlined text-[16px]">close</span></button>
+</div>
+<div class="flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container border border-white/5">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant">history</span>
+<span class="text-body-md font-body-md text-on-surface">Atomic Habits</span>
+<button class="ml-1 text-on-surface-variant hover:text-error transition-colors"><span class="material-symbols-outlined text-[16px]">close</span></button>
+</div>
+</div>
+</section>
+<!-- Top Results List -->
+<section class="mb-12 md:grid md:grid-cols-2 md:gap-x-8">
+<div class="col-span-2 flex justify-between items-end mb-4 px-container-margin md:px-0">
+<h2 class="text-title-lg font-title-lg text-on-background">Top Results</h2>
+<button class="text-label-md font-label-md text-primary hover:text-tertiary transition-colors">View all</button>
+</div>
+<!-- List Item 1 -->
+<div class="flex items-center gap-4 px-container-margin md:px-0 py-3 group hover:bg-surface-container-low transition-colors rounded-xl mx-2 md:mx-0">
+<img class="w-16 h-16 rounded-md object-cover shadow-md border border-white/10" data-alt="Dark fantasy audiobook cover art featuring a mysterious cloaked figure standing before a massive, ancient tree illuminated by an eerie blue light. The typography is elegant and slightly distressed. The overall mood is magical, enigmatic, and atmospheric, rendered in deep blues and shadows." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAEMeFSwo3yEvez0EHmr9LSdDm_5FGIrP1pvmmVPMOI4x6bndTdhWOhWhj_H6GtO2WIlm_b7i8Fcgd5FkbI8Y1c5mVJHZqK5KZiJlsSoH7PfMehJgXdLlq4em4DSf_xSGPqMBGIxQkWbvNigWk6HPNhwbH-SdEgr5ck9hEiE_QJZUsTqbBKr_AZ_ROLHG-ul6-W9xIH0g8doVn7hM3pBMiz2qIrBXeYRPGQCqlSvJcJkmBMdwsCrEWXPg"/>
+<div class="flex-1 min-w-0">
+<h3 class="text-body-lg font-body-lg text-on-background font-medium truncate">The Name of the Wind</h3>
+<p class="text-body-md font-body-md text-tertiary truncate">Patrick Rothfuss</p>
+<div class="flex items-center gap-3 mt-1 text-[12px] text-on-surface-variant">
+<span class="flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">headphones</span> 27h 15m</span>
+<span class="flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">menu_book</span> 31 Chapters</span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<button class="w-10 h-10 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center hover:bg-primary/20 hover:border-primary/50 hover:text-primary transition-all shadow-[0_0_10px_rgba(0,0,0,0.5)]">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+</button>
+<button class="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface">
+<span class="material-symbols-outlined">more_vert</span>
+</button>
+</div>
+</div>
+<!-- List Item 2 -->
+<div class="flex items-center gap-4 px-container-margin md:px-0 py-3 group hover:bg-surface-container-low transition-colors rounded-xl mx-2 md:mx-0">
+<img class="w-16 h-16 rounded-md object-cover shadow-md border border-white/10" data-alt="Sci-fi audiobook cover depicting an endless desert landscape under a warm, glowing sun. A solitary figure walks across the dunes. The color palette is rich in amber, gold, and deep brown tones. The title text is bold, modern, and imposing. The mood is vast and epic." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAUV_2VolLLNIYyC1rS4jFI49BUADTF5RvtKp3KkloguLWa3yucy1mKvRWeeG8u_VjEqUphpTJc-VQhgATw9NWf0q3_SatYdVADwHGy6MXZPSkLhiIxd2I086yKPT5KaVdd69sYsbcrwBuM71L9v_j-wpq7Ysf47OwVsb5qaTm80Of5S9Dbpvuh5X_m_BG7pQX97rdkSqXIF8DHdXzwoqq3C53B4urllu53-btNmBTiJKfwhSqWC9fvCA"/>
+<div class="flex-1 min-w-0">
+<h3 class="text-body-lg font-body-lg text-on-background font-medium truncate">Dune</h3>
+<p class="text-body-md font-body-md text-tertiary truncate">Frank Herbert</p>
+<div class="flex items-center gap-3 mt-1 text-[12px] text-on-surface-variant">
+<span class="flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">headphones</span> 19h 07m</span>
+<span class="flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">menu_book</span> 24 Chapters</span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<button class="w-10 h-10 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center hover:bg-primary/20 hover:border-primary/50 hover:text-primary transition-all shadow-[0_0_10px_rgba(0,0,0,0.5)]">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+</button>
+<button class="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface">
+<span class="material-symbols-outlined">more_vert</span>
+</button>
+</div>
+</div>
+<!-- List Item 3 -->
+<div class="flex items-center gap-4 px-container-margin md:px-0 py-3 group hover:bg-surface-container-low transition-colors rounded-xl mx-2 md:mx-0">
+<img class="w-16 h-16 rounded-md object-cover shadow-md border border-white/10" data-alt="Minimalist non-fiction audiobook cover featuring a clean, typographic layout. The background is a soft, warm off-white, contrasting with bold, dark text. Subtle graphic elements suggest growth and structure. The aesthetic is clean, professional, and modern." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDZTnihU9EYGUxQLOdx4EjSW956_tM_pTDR99ButVE_eD8mEqjUL3O9fcQulpOKxxGOgXZWgvjzHtXwM9Ky1AQ9rgU44QzeOelji3zIljzf21Es5tYjWEdmc34aK67uiSFOJ8IB3W4wu2T5qG9dwqOyDeC9XmHkiJGtSmf7_n6K5vmkeJW0wn9A9RhV-KaS5Y85BQSLN0KctY5mL7hjIAP-AT_OOVgPMD_t7QE3neKC8s5by1Kg-5ARIQ"/>
+<div class="flex-1 min-w-0">
+<h3 class="text-body-lg font-body-lg text-on-background font-medium truncate">Atomic Habits</h3>
+<p class="text-body-md font-body-md text-tertiary truncate">James Clear</p>
+<div class="flex items-center gap-3 mt-1 text-[12px] text-on-surface-variant">
+<span class="flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">headphones</span> 5h 35m</span>
+<span class="flex items-center gap-1"><span class="material-symbols-outlined text-[14px]">menu_book</span> 20 Chapters</span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<button class="w-10 h-10 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center hover:bg-primary/20 hover:border-primary/50 hover:text-primary transition-all shadow-[0_0_10px_rgba(0,0,0,0.5)]">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+</button>
+<button class="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface">
+<span class="material-symbols-outlined">more_vert</span>
+</button>
+</div>
+</div>
+</section>
+<!-- Authors Grid -->
+<section class="mb-12">
+<div class="flex justify-between items-end mb-4 px-container-margin md:px-0">
+<h2 class="text-title-lg font-title-lg text-on-background">Authors</h2>
+<button class="text-label-md font-label-md text-primary hover:text-tertiary transition-colors">View all</button>
+</div>
+<div class="flex overflow-x-auto hide-scrollbar gap-4 px-container-margin md:px-0 pb-4">
+<!-- Author 1 -->
+<div class="flex flex-col items-center bg-surface-container rounded-2xl p-4 min-w-[120px] border border-white/5 hover:border-primary/30 transition-colors">
+<img class="w-20 h-20 rounded-full object-cover mb-3 shadow-lg border-2 border-surface" data-alt="Portrait photo of a fantasy author with a full beard and slightly disheveled curly hair, looking thoughtfully at the camera. The lighting is moody and dramatic, set against a dark background. The style is professional yet slightly rugged." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBTPqueQjmSgjlMqPFg_UBapDe2GH4-kzxoNxM68mkcESSdRyPlk4WabTtPKGyBpFPxTSPugkiJL5wuO4wiEFVZYeD-JYDqPoCdeQaKmDgZqVdSkU2EHAqKZOtFwewk67A2A1qL5ln-QEUbIK8mjTnsxffNozjcNyhOq9E-s2qYA0n2LDbqR2BSjXZ6rrexVurfHVQuBrukEYmaDfEOwjniAEQhFZblnAn-vsVQ05uRUuHgfWRxWQpo3w"/>
+<h4 class="text-body-md font-body-md text-on-surface font-medium text-center line-clamp-1 w-full">Patrick Rothfuss</h4>
+<p class="text-label-md font-label-md text-on-surface-variant mt-1">3 books</p>
+</div>
+<!-- Author 2 -->
+<div class="flex flex-col items-center bg-surface-container rounded-2xl p-4 min-w-[120px] border border-white/5 hover:border-primary/30 transition-colors">
+<img class="w-20 h-20 rounded-full object-cover mb-3 shadow-lg border-2 border-surface" data-alt="Black and white portrait photo of an older sci-fi author with a short beard and intense gaze. The lighting is classic studio portraiture, emphasizing the texture of his face. The mood is serious and intellectual." src="https://lh3.googleusercontent.com/aida-public/AB6AXuC4cY8mjYahgi00Qqi705Pt3Cd_87RFWYGjD3iuiW021CJ6JuE0I7sEchL5W-eSv1TN1w7wDvA86ckrdcBa8pjqmKbX6StQQhM9JTkshemTr9MxfmAXXj3j8DpnkZZLfbBCWKaJH9xRziyTUFdK2YZZQamZktws2IhDmNe0NKX3u_N6laYNim7qxbGYwZmBEUa0N8oiGD4onMpK0COsIFqNjcFD9wZMtAPm4qPmDuVuGbdTPuGjBjeXJw"/>
+<h4 class="text-body-md font-body-md text-on-surface font-medium text-center line-clamp-1 w-full">Frank Herbert</h4>
+<p class="text-label-md font-label-md text-on-surface-variant mt-1">6 books</p>
+</div>
+<!-- Author 3 -->
+<div class="flex flex-col items-center bg-surface-container rounded-2xl p-4 min-w-[120px] border border-white/5 hover:border-primary/30 transition-colors">
+<img class="w-20 h-20 rounded-full object-cover mb-3 shadow-lg border-2 border-surface" data-alt="Modern headshot of a non-fiction author, bald with a neat beard, smiling warmly. The lighting is bright and even, against a soft grey background. The style is approachable, professional, and contemporary." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBKNwa86t2xnFjIt2TAfFE8gFgD7HKSYZGw0enPWoPpBxQKujjVHuXREYydCn21QlhnlVCXJ7XqEH5OXvUPnJty3clrYAxquo48-LmM32OHvcSbZLP_W4BAYRRV9RqbpA7cV5bNq6g7KOkhhunB9i4GO2p004EeMP4FCUMTehDp8x-FpmW9ncMkzWDxZe4rtg2tsxqiwbO_znsA8blYC62L2aSDbIeYsdkrVRtzqoOgJsS6ruFspevElg"/>
+<h4 class="text-body-md font-body-md text-on-surface font-medium text-center line-clamp-1 w-full">James Clear</h4>
+<p class="text-label-md font-label-md text-on-surface-variant mt-1">1 book</p>
+</div>
+<!-- Author 4 -->
+<div class="flex flex-col items-center bg-surface-container rounded-2xl p-4 min-w-[120px] border border-white/5 hover:border-primary/30 transition-colors">
+<img class="w-20 h-20 rounded-full object-cover mb-3 shadow-lg border-2 border-surface" data-alt="Friendly portrait photo of a contemporary sci-fi author with short hair, smiling slightly. The lighting is natural and bright. The style is casual and relatable." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAYirPNBARzTDkkpsVyKFqiHwyPfdvENMJuNAEO7-xIYKn4Fr5aLwrnCFf1bk04DJMxNg8u3gBib_pgL5PpR74CgyEyxs-1u2jM_osZ7d1nsAJl1bo_JFZNrC56smJtPxJrViQKKJ9VntzSuAgU6ZWimeRvlcILatavt_5sBjPDxGjNMGnAZxuwywF12zoidBIQ_DsolVIISyAK2XkN1XR5yDPbRV9k_N2M_VKqnj1GJ9pIpydC9wEEQA"/>
+<h4 class="text-body-md font-body-md text-on-surface font-medium text-center line-clamp-1 w-full">Andy Weir</h4>
+<p class="text-label-md font-label-md text-on-surface-variant mt-1">2 books</p>
+</div>
+</div>
+</section>
+</main>
+<!-- Mini Player (Floating above Bottom Nav) -->
+<div class="fixed bottom-[88px] left-0 w-full px-2 z-40 md:hidden">
+<div class="glass-panel rounded-2xl flex items-center p-3 gap-3 shadow-xl relative overflow-hidden">
+<!-- Progress Line -->
+<div class="absolute bottom-0 left-0 h-[2px] bg-surface-variant w-full">
+<div class="h-full bg-gradient-to-r from-primary to-tertiary w-[45%]"></div>
+</div>
+<img class="w-12 h-12 rounded object-cover shadow-md" data-alt="Dark fantasy audiobook cover art featuring a mysterious cloaked figure standing before a massive, ancient tree illuminated by an eerie blue light. The typography is elegant and slightly distressed. The overall mood is magical, enigmatic, and atmospheric, rendered in deep blues and shadows." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDnc-3s2lsuxx45LN017WRQs8o8EnSfnbG4O_hfF1x13Nb3iXpw1v0J2CvuUhFQnmxLZ0lG8UiQNOAdObyDNeHSYrk0z1-5VJQ1yTWvyvB8Aq5wJdmyPfsOp6C4oQw0yBUiySwO2Hby_SiA5KTvyWgFWjGrblo8cCBXai5540uHauTgKanoCLrbmD-GCDJQ0G8fWyH-Fs4MOfJFp3Wpa74jdBPVo7VSb6D__bxWeGkjTlENMlTO2Hv6TA"/>
+<div class="flex-1 min-w-0">
+<p class="text-body-md font-body-md text-on-background font-medium truncate">Chapter 14 • The Burning Wind</p>
+<p class="text-label-md font-label-md text-on-surface-variant truncate">The Name of the Wind</p>
+</div>
+<div class="flex items-center gap-2">
+<button class="w-10 h-10 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center hover:bg-primary transition-colors">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">pause</span>
+</button>
+<button class="text-on-surface-variant">
+<span class="material-symbols-outlined">expand_less</span>
+</button>
+</div>
+</div>
+</div>
+<!-- BottomNavBar (Mobile Only) -->
+<nav class="md:hidden fixed bottom-0 w-full flex justify-around items-center px-4 pt-3 pb-8 bg-surface/80 backdrop-blur-xl border-t border-white/5 shadow-lg z-50">
+<a class="flex flex-col items-center justify-center text-on-surface-variant hover:text-primary-fixed transition-colors duration-300 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[24px] mb-1">auto_stories</span>
+<span class="text-[10px] font-label-md">Library</span>
+</a>
+<a class="flex flex-col items-center justify-center text-primary font-bold transition-colors duration-300 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[24px] mb-1" style="font-variation-settings: 'FILL' 1;">search</span>
+<span class="text-[10px] font-label-md">Search</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant hover:text-primary-fixed transition-colors duration-300 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[24px] mb-1">play_circle</span>
+<span class="text-[10px] font-label-md">Player</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant hover:text-primary-fixed transition-colors duration-300 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[24px] mb-1">history</span>
+<span class="text-[10px] font-label-md">History</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant hover:text-primary-fixed transition-colors duration-300 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[24px] mb-1">more_horiz</span>
+<span class="text-[10px] font-label-md">More</span>
+</a>
+</nav>
+<!-- Side Navigation Shell (Desktop) -->
+<aside class="hidden md:flex flex-col h-screen w-[240px] fixed top-0 left-0 bg-surface-container/50 backdrop-blur-xl border-r border-white/5 py-8 px-4 z-50">
+<div class="mb-12 px-4">
+<h1 class="text-title-lg font-title-lg gradient-text font-bold tracking-tight">FLUID STORY</h1>
+</div>
+<nav class="flex-1 space-y-2">
+<a class="flex items-center gap-4 px-4 py-3 rounded-xl text-on-surface-variant hover:bg-surface-variant transition-colors" href="#">
+<span class="material-symbols-outlined">auto_stories</span>
+<span class="text-body-lg font-body-lg font-medium">Library</span>
+</a>
+<a class="flex items-center gap-4 px-4 py-3 rounded-xl bg-primary-container/20 text-primary hover:bg-primary-container/30 transition-colors" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">search</span>
+<span class="text-body-lg font-body-lg font-medium">Search</span>
+</a>
+<a class="flex items-center gap-4 px-4 py-3 rounded-xl text-on-surface-variant hover:bg-surface-variant transition-colors" href="#">
+<span class="material-symbols-outlined">play_circle</span>
+<span class="text-body-lg font-body-lg font-medium">Player</span>
+</a>
+<a class="flex items-center gap-4 px-4 py-3 rounded-xl text-on-surface-variant hover:bg-surface-variant transition-colors" href="#">
+<span class="material-symbols-outlined">history</span>
+<span class="text-body-lg font-body-lg font-medium">History</span>
+</a>
+</nav>
+<div class="mt-auto">
+<!-- Desktop Mini Player -->
+<div class="bg-surface-container rounded-xl p-4 mb-4 border border-white/5 shadow-lg">
+<div class="flex items-center gap-3 mb-3">
+<img class="w-10 h-10 rounded object-cover shadow-sm" data-alt="Dark fantasy audiobook cover art featuring a mysterious cloaked figure standing before a massive, ancient tree illuminated by an eerie blue light. The typography is elegant and slightly distressed. The overall mood is magical, enigmatic, and atmospheric, rendered in deep blues and shadows." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBiF1Fs7SbBgCov4I20_i8LkB7bC_3QXNfwFvrEKipcWE8wOuajStD7ZJDwU_s46QowIrHl_gbjs_vExHrZdZm1ldKYhoibv8H9gznY92ysfS6Z2l1HoATg-vrxKEhOVrzBeqUelK9S_AE_xXcHcRDo9a7xLlAn10K7zSSEv4iHg1kgchNM6PLaXp0CvpJkXt6cR3JlF0uWzrgi8tg_59605BFrGNHYM-cJBcTjpcoi-B_FceL5lwiQDA"/>
+<div class="flex-1 min-w-0">
+<p class="text-label-md font-label-md text-on-background font-medium truncate">Chapter 14</p>
+<p class="text-[10px] text-on-surface-variant truncate">The Name of the Wind</p>
+</div>
+<button class="w-8 h-8 rounded-full bg-primary/20 text-primary flex items-center justify-center hover:bg-primary hover:text-on-primary transition-colors">
+<span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">pause</span>
+</button>
+</div>
+<div class="h-1 bg-surface-variant rounded-full overflow-hidden">
+<div class="h-full bg-gradient-to-r from-primary to-tertiary w-[45%] rounded-full"></div>
+</div>
+</div>
+<a class="flex items-center gap-3 px-4 py-3 rounded-xl text-on-surface-variant hover:bg-surface-variant transition-colors" href="#">
+<img class="w-8 h-8 rounded-full border border-white/10" data-alt="Premium User Avatar photo, a stylized artistic portrait." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAppKziyH_-S4RZtcGUUXXWEDj9EVqbscAvCI0Z-vtaJN5pDiMxrigLcmh1BcCJlomYjO808jnwO6vlzVhhK819_8CnkrCKm4Zt0mJsFKEJvBJx6nyNLznOfb5bLVOXvUoEInWluMZXLUmzSNyd-kZhonqfrmhCD5hqOYUE3v6k5vdRXhLCxC8gjEoOgEExFiEyl5oP5JM7aQAmvFIs4BpmBF1rDNi_Zj8dBKLCcwba4ymc3b8hQ9cwrw"/>
+<span class="text-body-md font-body-md font-medium">My Profile</span>
+</a>
+</div>
+</aside>
+</body></html>

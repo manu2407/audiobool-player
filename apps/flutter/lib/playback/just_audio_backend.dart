@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:just_audio/just_audio.dart';
 
+import 'chime.dart';
 import 'playback_backend.dart';
 import 'playback_state.dart';
 
@@ -87,6 +88,14 @@ class JustAudioBackend implements PlaybackBackend {
       rethrow;
     }
   }
+
+  @override
+  Future<void> setVolume(double volume) async {
+    await _player.setVolume(volume.clamp(0.0, 1.0));
+  }
+
+  @override
+  Future<void> playChime() => playChimeWithJustAudio();
 
   void _emit() {
     if (_states.isClosed) return;

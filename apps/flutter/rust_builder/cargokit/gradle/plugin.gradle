@@ -55,7 +55,13 @@ abstract class CargoKitBuildTask extends DefaultTask {
         def executableName = Os.isFamily(Os.FAMILY_WINDOWS) ? "run_build_tool.cmd" : "run_build_tool.sh"
         def path = Paths.get(new File(pluginFile).parent, "..", executableName);
 
-        def manifestDir = Paths.get(project.buildscript.sourceFile.parent, project.cargokit.manifestDir)
+        def manifestDir = Paths.get(project.buildscript.sourceFile.parent, project.cargokit.manifestDir).normalize()
+
+        def rustBin = new File(System.properties['user.home'], '.cargo/bin')
+        def rustPrefixedPath = System.getenv('PATH')
+        if (rustBin.isDirectory() && rustPrefixedPath != null) {
+            rustPrefixedPath = rustBin.toString() + ':' + rustPrefixedPath
+        }
 
         def rootProjectDir = project.rootProject.projectDir
 
@@ -78,6 +84,7 @@ abstract class CargoKitBuildTask extends DefaultTask {
         runCommand(
             [path.toString(), 'build-gradle'],
             [
+                'PATH': rustPrefixedPath,
                 'CARGOKIT_ROOT_PROJECT_DIR': rootProjectDir,
                 'CARGOKIT_TOOL_TEMP_DIR': "${buildDir}/build_tool",
                 'CARGOKIT_MANIFEST_DIR': manifestDir,

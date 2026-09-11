@@ -1,6 +1,6 @@
 use super::{
     BookSummary, Bookmark, Chapter, CoreError, LibraryFolder, LibraryStore, LibraryWatchEvent,
-    PlaybackResume, PlaybackState, ScanSummary,
+    PlaybackResume, PlaybackState, PrepareResume, ScanSummary,
 };
 use crate::frb_generated::StreamSink;
 use flutter_rust_bridge::frb;
@@ -42,10 +42,35 @@ pub fn resume_playback(
     store.resume_playback(book_id, smart_rewind_ms)
 }
 
+/// One-round-trip resume: rewind preference + saved position + per-book
+/// speed, resolved natively for the tap-to-sound path.
+#[frb(sync)]
+pub fn prepare_resume(
+    store: &LibraryStore,
+    book_id: String,
+    rewind_key: String,
+    fallback_rewind_ms: i64,
+) -> Result<PrepareResume, CoreError> {
+    store.prepare_resume(book_id, rewind_key, fallback_rewind_ms)
+}
+
 /// Returns all indexed books.
 #[frb(sync)]
 pub fn list_books(store: &LibraryStore) -> Result<Vec<BookSummary>, CoreError> {
     store.list_books()
+}
+
+/// Searches the library in SQL (see [`LibraryStore::search_books`]).
+#[frb(sync)]
+pub fn search_books(
+    store: &LibraryStore,
+    query: Option<String>,
+    sort: String,
+    desc: bool,
+    limit: Option<u32>,
+    offset: u32,
+) -> Result<Vec<BookSummary>, CoreError> {
+    store.search_books(query, sort, desc, limit, offset)
 }
 
 /// Returns all stored chapters for one book.
@@ -141,6 +166,22 @@ pub fn library_folder(store: &LibraryStore) -> Result<Option<LibraryFolder>, Cor
 #[frb(sync)]
 pub fn set_library_folder(store: &LibraryStore, folder: LibraryFolder) -> Result<(), CoreError> {
     store.set_library_folder(folder)
+}
+
+/// Returns the cached waveform peaks for one book, if already extracted.
+#[frb(sync)]
+pub fn waveform_for_book(store: &LibraryStore, book_id: String) -> Result<Option<Vec<f32>>, CoreError> {
+    store.waveform_for_book(book_id)
+}
+
+/// Decodes one book into waveform peaks (caching them), or `None` when the
+/// file cannot be decoded. Runs off the UI thread.
+#[frb]
+pub async fn generate_waveform(
+    store: &LibraryStore,
+    book_id: String,
+) -> Result<Option<Vec<f32>>, CoreError> {
+    store.generate_waveform(book_id).await
 }
 
 /// Scans a filesystem folder and updates SQLite.

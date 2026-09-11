@@ -62,6 +62,12 @@ class FakePlaybackBackend implements PlaybackBackend {
   }
 
   @override
+  Future<void> setVolume(double volume) async {}
+
+  @override
+  Future<void> playChime() async {}
+
+  @override
   Future<void> dispose() async {
     _ticker?.cancel();
     await _states.close();

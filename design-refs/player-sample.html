@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Audiobool — Player screen mockup (sample)</title>
+<style>
+  /* === DESIGN TOKENS (extracted by agent) === */
+  :root {
+    --bg-base: #0F1115;
+    --bg-card: #1E222D;
+    --bg-elevated: #2A2F3E;
+    --bg-glass: rgba(30, 34, 45, 0.75);
+    --accent-primary: #6E85B7;
+    --accent-hero: #FF6F59;
+    --text-primary: #F0F2F5;
+    --text-secondary: rgba(240, 242, 245, 0.65);
+    --text-muted: #6C7485;
+    --border-subtle: rgba(255, 255, 255, 0.08);
+    --radius-card: 24px;
+    --radius-pill: 100px;
+    --radius-miniplayer: 16px;
+    --spacing-md: 16px;
+    --spacing-lg: 24px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--bg-base);
+    font-family: 'Inter', -apple-system, sans-serif;
+    color: var(--text-primary);
+    display: flex;
+    justify-content: center;
+    padding: 24px 0;
+  }
+
+  /* Phone frame */
+  .phone {
+    width: 390px;
+    background: var(--bg-base);
+    border-radius: 32px;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+  }
+
+  /* Ambient backdrop: blurred cover art + gradient + glow */
+  .backdrop {
+    position: relative;
+    padding: 20px;
+  }
+  .backdrop::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(15,17,21,0.45) 0%, rgba(15,17,21,0.78) 55%, #0F1115 100%);
+    z-index: 1;
+  }
+  .backdrop::after {
+    content: '';
+    position: absolute; top: 60px; left: 50%; transform: translateX(-50%);
+    width: 340px; height: 340px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,111,89,0.16) 0%, transparent 70%);
+    z-index: 0;
+  }
+  .content { position: relative; z-index: 2; }
+
+  /* Top bar */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 28px;
+  }
+  .pill-btn {
+    width: 40px; height: 40px; border-radius: var(--radius-pill);
+    background: var(--bg-glass); border: 1px solid var(--border-subtle);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--text-primary); font-size: 18px;
+  }
+  .title { font-size: 13px; font-weight: 600; color: var(--text-secondary); letter-spacing: 0.5px; }
+  .sleep-chip {
+    display: flex; align-items: center; gap: 5px;
+    background: rgba(255,111,89,0.14); color: var(--accent-hero);
+    border-radius: var(--radius-pill); padding: 7px 12px;
+    font-size: 12px; font-weight: 600; margin-right: 8px;
+  }
+
+  /* Artwork */
+  .artwork-wrap { display: flex; justify-content: center; margin-bottom: 26px; }
+  .artwork {
+    width: 260px; height: 260px; border-radius: var(--radius-card);
+    background: linear-gradient(135deg, #4C5D8A, #1E222D);
+    box-shadow: 0 0 40px rgba(255,111,89,0.30), 0 16px 40px rgba(0,0,0,0.5);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 80px; color: rgba(240,242,245,0.3);
+  }
+
+  /* Metadata */
+  .meta { text-align: center; margin-bottom: 20px; }
+  .book-title { font-size: 22px; font-weight: 700; letter-spacing: -0.3px; margin-bottom: 4px; }
+  .book-author { font-size: 15px; font-weight: 500; color: var(--accent-primary); }
+  .book-sub { font-size: 12px; color: var(--text-muted); margin-top: 3px; }
+
+  /* Chapter card */
+  .chapter-card {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--bg-glass); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-miniplayer);
+    padding: 12px 16px; margin-bottom: 20px;
+  }
+  .chapter-card .icon { color: var(--accent-hero); font-size: 16px; }
+  .chapter-card .label { font-size: 11px; color: var(--text-muted); }
+  .chapter-card .name { font-size: 13px; font-weight: 700; }
+  .chapter-card .chevron { margin-left: auto; color: var(--text-muted); }
+
+  /* Waveform */
+  .waveform {
+    height: 48px; display: flex; align-items: center; gap: 2px; margin-bottom: 6px;
+  }
+  .waveform span { flex: 1; background: var(--bg-elevated); border-radius: 2px; }
+  .waveform span.played { background: var(--accent-primary); }
+  .times { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 20px; }
+  .times .elapsed { color: var(--text-secondary); font-weight: 500; }
+  .times .remaining { color: var(--text-muted); }
+
+  /* Controls */
+  .controls { display: flex; align-items: center; justify-content: center; gap: 22px; margin-bottom: 22px; }
+  .ctl { color: var(--text-primary); font-size: 22px; }
+  .play {
+    width: 68px; height: 68px; border-radius: 50%;
+    background: var(--accent-hero); color: #fff; font-size: 30px;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 6px 24px rgba(255,111,89,0.5);
+  }
+
+  /* Stats */
+  .stats { display: flex; gap: 8px; margin-bottom: 20px; }
+  .stat {
+    flex: 1; text-align: center;
+    background: var(--bg-glass); border: 1px solid var(--border-subtle);
+    border-radius: 20px; padding: 12px 4px;
+  }
+  .stat .dot {
+    width: 26px; height: 26px; border-radius: 50%;
+    background: rgba(255,111,89,0.16); color: var(--accent-hero);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; margin: 0 auto 6px;
+  }
+  .stat .value { font-size: 13px; font-weight: 700; }
+  .stat .label { font-size: 10px; color: var(--text-muted); }
+
+  /* Bottom actions */
+  .actions { display: flex; justify-content: space-around; margin-bottom: 24px; }
+  .action { text-align: center; color: var(--text-secondary); font-size: 18px; }
+  .action span { display: block; font-size: 10px; color: var(--text-muted); margin-top: 4px; }
+  .action.active { color: var(--accent-hero); }
+  .action.active span { color: var(--accent-hero); }
+
+  /* Floating dock */
+  .dock {
+    display: flex; justify-content: space-around; align-items: center;
+    background: var(--bg-glass); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-pill);
+    padding: 14px 12px; margin: 0 16px 14px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  }
+  .dock .tab { color: var(--text-secondary); font-size: 18px; padding: 8px 12px; border-radius: var(--radius-pill); }
+  .dock .tab.active { background: var(--accent-primary); color: #fff; font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="backdrop">
+    <div class="content">
+
+      <!-- Top bar -->
+      <div class="topbar">
+        <div class="pill-btn">⌄</div>
+        <div class="title">NOW PLAYING</div>
+        <div style="display:flex;align-items:center">
+          <div class="sleep-chip">🌙 14:32</div>
+          <div class="pill-btn">⋯</div>
+        </div>
+      </div>
+
+      <!-- Artwork -->
+      <div class="artwork-wrap"><div class="artwork">📖</div></div>
+
+      <!-- Metadata -->
+      <div class="meta">
+        <div class="book-title">The Way of Kings</div>
+        <div class="book-author">Brandon Sanderson</div>
+        <div class="book-sub">Stormlight Archive · Narrated by Michael Kramer</div>
+      </div>
+
+      <!-- Chapter card -->
+      <div class="chapter-card">
+        <span class="icon">📖</span>
+        <div>
+          <div class="label">CHAPTER 12 OF 75</div>
+          <div class="name">The Glory of Ignorance</div>
+        </div>
+        <span class="chevron">⌄</span>
+      </div>
+
+      <!-- Waveform -->
+      <div class="waveform">
+        <span class="played" style="height:20%"></span><span class="played" style="height:45%"></span>
+        <span class="played" style="height:30%"></span><span class="played" style="height:65%"></span>
+        <span class="played" style="height:40%"></span><span class="played" style="height:80%"></span>
+        <span class="played" style="height:55%"></span><span class="played" style="height:35%"></span>
+        <span class="played" style="height:70%"></span><span style="height:50%"></span>
+        <span style="height:30%"></span><span style="height:60%"></span>
+        <span style="height:40%"></span><span style="height:25%"></span><span style="height:55%"></span>
+      </div>
+      <div class="times">
+        <span class="elapsed">6:24:12</span>
+        <span class="remaining">-8:41:37</span>
+      </div>
+
+      <!-- Controls -->
+      <div class="controls">
+        <span class="ctl">↺30</span>
+        <span class="ctl">⏮</span>
+        <div class="play">▶</div>
+        <span class="ctl">⏭</span>
+        <span class="ctl">↻30</span>
+      </div>
+
+      <!-- Stats -->
+      <div class="stats">
+        <div class="stat"><div class="dot">🕐</div><div class="value">8:41:37</div><div class="label">Time Left</div></div>
+        <div class="stat"><div class="dot">📖</div><div class="value">63</div><div class="label">Chapters Left</div></div>
+        <div class="stat"><div class="dot">📊</div><div class="value">42%</div><div class="label">Completed</div></div>
+      </div>
+
+      <!-- Actions -->
+      <div class="actions">
+        <div class="action">⏩<span>Speed</span></div>
+        <div class="action active">🌙<span>Sleep 14:32</span></div>
+        <div class="action">🔖<span>Bookmarks</span></div>
+        <div class="action">☰<span>Chapters</span></div>
+      </div>
+
+      <!-- Dock -->
+      <div class="dock">
+        <div class="tab active">▦ Library</div>
+        <div class="tab">🎧</div>
+        <div class="tab">🕑</div>
+        <div class="tab">⚙</div>
+      </div>
+
+    </div>
+  </div>
+</div>
+</body>
+</html>

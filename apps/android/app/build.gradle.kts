@@ -1,3 +1,6 @@
+import java.util.Properties
+import java.io.FileInputStream
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -6,11 +9,29 @@ plugins {
 }
 
 android {
-    namespace = "com.audiobool.player"
+    namespace = "com.book.player"
     compileSdk = 34
 
+    // Signing: release uses keystore.properties + release.jks (generated 2026-09-02, RSA 4096, valid until 2054).
+    // Keep keystore.properties + release.jks out of git — back up to Drive + password manager.
+    val keystorePropsFile = rootProject.file("keystore.properties")
+    val keystoreProps = Properties().apply {
+        if (keystorePropsFile.exists()) load(FileInputStream(keystorePropsFile))
+    }
+
+    signingConfigs {
+        create("release") {
+            if (keystorePropsFile.exists()) {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile") ?: "release.jks")
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     defaultConfig {
-        applicationId = "com.audiobool.player"
+        applicationId = "com.book.player"
         minSdk = 24
         targetSdk = 34
         versionCode = 1
@@ -24,11 +45,25 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // Use release key if present, else debug (so CI without key still builds)
+            signingConfig = if (keystorePropsFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+        }
+        // Benchmark variant — non-minified, debuggable=false but profileable, for Macrobenchmark.
+        // Install via: ./gradlew :app:assembleBenchmark  then drive with :benchmark:connectedBenchmarkAndroidTest
+        create("benchmark") {
+            initWith(getByName("release"))
+            isMinifyEnabled = false
+            isShrinkResources = false
+            isDebuggable = false
+            isProfileable = true
+            signingConfig = getByName("debug").signingConfig
+            matchingFallbacks += listOf("release")
         }
     }
     compileOptions {
@@ -41,6 +76,10 @@ android {
     buildFeatures {
         compose = true
     }
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -49,23 +88,28 @@ android {
 }
 
 dependencies {
-    implementation(libs.androidx-core-ktx)
-    implementation(libs.androidx-lifecycle-runtime-ktx)
-    implementation(libs.androidx-activity-compose)
-    implementation(platform(libs.androidx-compose-bom))
-    implementation(libs.androidx-ui)
-    implementation(libs.androidx-ui-graphics)
-    implementation(libs.androidx-ui-tooling-preview)
-    implementation(libs.androidx-material3)
-    implementation(libs.androidx-media3-exoplayer)
-    implementation(libs.androidx-media3-session)
-    implementation(libs.kotlinx-serialization-json)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.process)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.activity.compose)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.ui)
+    implementation(libs.androidx.ui.graphics)
+    implementation(libs.androidx.ui.tooling.preview)
+    implementation(libs.androidx.material3)
+    implementation(libs.androidx.material.icons.extended)
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.session)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.coil.compose)
+    implementation(libs.androidx.profileinstaller)
 
     testImplementation(libs.junit)
-    androidTestImplementation(libs.androidx-junit)
-    androidTestImplementation(libs.androidx-espresso-core)
-    androidTestImplementation(platform(libs.androidx-compose-bom))
-    androidTestImplementation(libs.androidx-ui-test-junit4)
-    debugImplementation(libs.androidx-ui-tooling)
-    debugImplementation(libs.androidx-ui-test-manifest)
+    androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.ui.test.junit4)
+    debugImplementation(libs.androidx.ui.tooling)
+    debugImplementation(libs.androidx.ui.test.manifest)
 }

@@ -25,4 +25,7 @@ sealed class CoreError with _$CoreError implements FrbException {
   const factory CoreError.watcher(
     String field0,
   ) = CoreError_Watcher;
+  const factory CoreError.waveform(
+    String field0,
+  ) = CoreError_Waveform;
 }

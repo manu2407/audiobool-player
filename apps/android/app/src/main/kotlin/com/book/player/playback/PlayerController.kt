@@ -1,0 +1,477 @@
+package com.book.player.playback
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.book.player.model.*
+import com.book.player.playback.AudioEngine
+import com.book.player.repository.AudioboolRepository
+import com.book.player.util.StoragePathResolver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.abs
+
+/**
+ * Per-book EQ preset memory — design choice documented here.
+ *
+ * WHY PlayerController (not AudioEngine) owns per-book EQ:
+ * - PlayerController already owns per-book lifecycle (loadBook, currentBook)
+ *   and per-book persistence for speed/position via repository.
+ * - AudioEngine is a hardware effect singleton: its single responsibility is
+ *   applying EQ curves to the audio session and persisting the *global*
+ *   preset (audio_eq_preset / audio_eq_bands). Making it aware of bookIds
+ *   would couple audio effects to library domain.
+ * - Therefore per-book EQ is orchestrated here: on loadBook we read
+ *   eq_preset_<bookId> / eq_bands_<bookId> via repository.getSetting and
+ *   transiently apply to AudioEngine (overriding global). Saving per-book
+ *   also happens here when the user enables "Remember for this book".
+ * - AudioEngine stays the mechanism (apply), PlayerController is the policy
+ *   (when/which book). EqualizerScreen drives the toggle UI and delegates
+ *   persistence to this controller when isPro.
+ */
+
+@OptIn(kotlinx.coroutines.FlowPreview::class)
+class PlayerController(
+    private val repository: AudioboolRepository,
+    private val playbackManager: PlaybackManager,
+    private val context: Context? = null
+) : ViewModel() {
+
+    companion object {
+        private const val DEFAULT_REWIND_MS = 15000L
+        private const val SETTING_PLAYBACK_SPEED = "playback_speed"
+        private const val SETTING_SKIP_SILENCE = "skip_silence"
+        private const val SETTING_REWIND_MS = "rewind_ms"
+        private const val SETTING_SHOW_CHAPTER_MARKS = "show_chapter_marks"
+        private const val COMPLETION_WINDOW_MS = 2000L
+        // Per-book EQ keys: "eq_preset_<bookId>" stores EqPreset.name, "eq_bands_<bookId>" stores csv int levels.
+        // Global keys remain "audio_eq_preset" / "audio_eq_bands" in AudioEngine; per-book overrides global on load.
+        const val EQ_PRESET_PREFIX = "eq_preset_"
+        const val EQ_BANDS_PREFIX = "eq_bands_"
+        private const val SETTING_EQ_PRESET_GLOBAL = "audio_eq_preset"
+        private const val SETTING_EQ_BANDS_GLOBAL = "audio_eq_bands"
+    }
+
+    private val _currentBook = MutableStateFlow<BookSummary?>(null)
+    val currentBook = _currentBook.asStateFlow()
+
+    private val _chapters = MutableStateFlow<List<Chapter>>(emptyList())
+    val chapters = _chapters.asStateFlow()
+
+    private val _showChapterMarks = MutableStateFlow(false)
+    val showChapterMarks: StateFlow<Boolean> = _showChapterMarks.asStateFlow()
+
+    private val _bookmarks = MutableStateFlow<List<Bookmark>>(emptyList())
+    val bookmarks = _bookmarks.asStateFlow()
+
+    private val _waveformPeaks = MutableStateFlow<List<Float>>(emptyList())
+    val waveformPeaks = _waveformPeaks.asStateFlow()
+
+    val playbackState = playbackManager.state
+
+    // Completion detection — one-shot per book: position ≥ duration − 2s
+    private val completedBookIds = mutableSetOf<String>()
+    private val _completedBook = MutableStateFlow<BookSummary?>(null)
+    val completedBook: StateFlow<BookSummary?> = _completedBook.asStateFlow()
+
+    val currentChapter = combine(playbackState, _chapters) { state, chapters ->
+        chapters.find { it.start_ms <= state.positionMs && it.end_ms > state.positionMs }
+            ?: chapters.lastOrNull { it.start_ms <= state.positionMs }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val sleepTimer = SleepTimer(
+        context = context,
+        onTimerExpired = { togglePlayPause() },
+        setVolume = { playbackManager.setVolume(it) }
+    )
+    val sleepTimerMode = sleepTimer.mode
+    val sleepTimerRemaining = sleepTimer.remainingMs
+    val shakeToSnoozeEnabled = sleepTimer.shakeToSnoozeEnabled
+
+    fun setShakeToSnooze(enabled: Boolean) {
+        sleepTimer.setShakeToSnoozeEnabled(enabled)
+    }
+
+    fun snoozeSleepTimer() {
+        sleepTimer.snooze()
+    }
+
+    private var loadJob: Job? = null
+
+    // Per-book EQ: whether current book has an override; default off. Pro-gated in UI.
+    private val _perBookEqEnabled = MutableStateFlow(false)
+    val perBookEqEnabled: StateFlow<Boolean> = _perBookEqEnabled.asStateFlow()
+    // isPro gate for per-book saves — set from UI (EqualizerScreen) where entitlement is known.
+    private var isProForPerBook: Boolean = true
+
+    init {
+        PlayerRef.onJumpChapter = { direction ->
+            jumpToChapter(direction)
+        }
+
+        viewModelScope.launch {
+            val saved = repository.getSetting(SETTING_SHOW_CHAPTER_MARKS)
+            _showChapterMarks.value = saved?.toBooleanStrictOrNull() ?: false
+        }
+
+        // Periodic persistence while playing (sample keeps saving under continuous updates).
+        playbackState
+            .map { it.positionMs }
+            .distinctUntilChanged()
+            .sample(5000)
+            .onEach { position ->
+                savePosition(position)
+            }
+            .launchIn(viewModelScope)
+
+        // Completion detection: fires "Finished — free X MB?" once per book.
+        // One-shot via completedBookIds Set; observed on every playbackState emission.
+        playbackState
+            .onEach { state ->
+                val book = _currentBook.value ?: return@onEach
+                val duration = state.durationMs
+                val position = state.positionMs
+                if (duration <= COMPLETION_WINDOW_MS) return@onEach
+                if (position <= 0L) return@onEach
+                if (book.book_id in completedBookIds) return@onEach
+                if (position >= duration - COMPLETION_WINDOW_MS) {
+                    completedBookIds.add(book.book_id)
+                    _completedBook.value = book
+                    val sizeMb = book.file_size / (1024 * 1024)
+                    android.util.Log.d(
+                        "Completion",
+                        "Finished '${book.title}' — free $sizeMb MB? (position=$position duration=$duration)"
+                    )
+                }
+            }
+            .launchIn(viewModelScope)
+
+        // Restore global listening preferences.
+        viewModelScope.launch {
+            repository.getSetting(SETTING_PLAYBACK_SPEED)?.toFloatOrNull()?.let { speed ->
+                if (speed > 0f) playbackManager.setSpeed(speed)
+            }
+            repository.getSetting(SETTING_SKIP_SILENCE)?.toBooleanStrictOrNull()?.let { skip ->
+                playbackManager.setSkipSilence(skip)
+            }
+        }
+
+        // Per-book EQ: auto-save to eq_preset_<bookId> / eq_bands_<bookId> when toggle enabled and Pro.
+        // Uses AudioEngine.state as source of truth; repository.setSetting persists the CSV bands.
+        viewModelScope.launch {
+            AudioEngine.state.collect { state ->
+                val book = _currentBook.value ?: return@collect
+                if (!_perBookEqEnabled.value) return@collect
+                if (!isProForPerBook) return@collect
+                // Persist per-book mapping keyed by bookId via repository.setSetting (existing KV)
+                repository.setSetting(EQ_PRESET_PREFIX + book.book_id, state.eqPreset.name)
+                repository.setSetting(EQ_BANDS_PREFIX + book.book_id, state.eqBands.joinToString(","))
+            }
+        }
+    }
+
+    /** Called from UI to keep per-book gating in sync with entitlement. */
+    fun setPerBookPro(isPro: Boolean) {
+        isProForPerBook = isPro
+    }
+
+    /** Toggle "Remember for this book" — Pro-gated. When on, saves current EQ to per-book keys; when off, clears them. */
+    fun setPerBookEqEnabled(enabled: Boolean, isPro: Boolean = isProForPerBook) {
+        if (!isPro) return
+        isProForPerBook = isPro
+        val book = _currentBook.value ?: return
+        viewModelScope.launch {
+            _perBookEqEnabled.value = enabled
+            if (enabled) {
+                val state = AudioEngine.state.value
+                // save per-book mapping keyed by bookId
+                repository.setSetting(EQ_PRESET_PREFIX + book.book_id, state.eqPreset.name)
+                repository.setSetting(EQ_BANDS_PREFIX + book.book_id, state.eqBands.joinToString(","))
+            } else {
+                // clear per-book keys — empty string treated as absent on next load
+                repository.setSetting(EQ_PRESET_PREFIX + book.book_id, "")
+                repository.setSetting(EQ_BANDS_PREFIX + book.book_id, "")
+                // Fall back to global preset immediately
+                restoreGlobalEq()
+            }
+        }
+    }
+
+    private suspend fun restoreGlobalEq() {
+        val presetStr = repository.getSetting(SETTING_EQ_PRESET_GLOBAL) ?: AudioEngine.EqPreset.Flat.name
+        val preset = try { AudioEngine.EqPreset.valueOf(presetStr) } catch (_: Exception) { AudioEngine.EqPreset.Flat }
+        AudioEngine.setEqPreset(preset)
+        if (preset == AudioEngine.EqPreset.Custom) {
+            val bandsStr = repository.getSetting(SETTING_EQ_BANDS_GLOBAL)
+            bandsStr?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.forEachIndexed { idx, lvl ->
+                AudioEngine.setEqBand(idx, lvl)
+            }
+        }
+    }
+
+    fun loadBook(book: BookSummary) {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            val tapMs = android.os.SystemClock.elapsedRealtime()
+            android.util.Log.d("LoadPerf", "tap: loadBook(${book.title})")
+            _currentBook.value = book
+            // Per-book EQ: read eq_preset_<bookId> / eq_bands_<bookId> via repository.getSetting and apply to AudioEngine,
+            // overriding global preset. If no per-book value, fall back to global. Pro-gated save, but apply reads existing.
+            launch {
+                val perPreset = repository.getSetting(EQ_PRESET_PREFIX + book.book_id)
+                val perBands = repository.getSetting(EQ_BANDS_PREFIX + book.book_id)
+                val hasPerBook = !perPreset.isNullOrEmpty() || !perBands.isNullOrEmpty()
+                _perBookEqEnabled.value = hasPerBook && isProForPerBook
+                if (hasPerBook && isProForPerBook) {
+                    // Snapshot global before transient override so we can restore KV after AudioEngine's async persist.
+                    val globalPresetSnap = repository.getSetting(SETTING_EQ_PRESET_GLOBAL)
+                    val globalBandsSnap = repository.getSetting(SETTING_EQ_BANDS_GLOBAL)
+                    if (!perPreset.isNullOrEmpty()) {
+                        try { AudioEngine.setEqPreset(AudioEngine.EqPreset.valueOf(perPreset)) } catch (_: Exception) {}
+                    } else if (!perBands.isNullOrEmpty()) {
+                        // Bands without preset implies Custom
+                        AudioEngine.setEqPreset(AudioEngine.EqPreset.Custom)
+                    }
+                    if (!perBands.isNullOrEmpty()) {
+                        val bands = perBands.split(",").mapNotNull { it.trim().toIntOrNull() }
+                        bands.forEachIndexed { idx, lvl -> AudioEngine.setEqBand(idx, lvl) }
+                    }
+                    // Restore global KV after AudioEngine's setEqPreset/setEqBand async writes (which target global keys).
+                    kotlinx.coroutines.delay(250)
+                    if (globalPresetSnap != null) repository.setSetting(SETTING_EQ_PRESET_GLOBAL, globalPresetSnap)
+                    else repository.setSetting(SETTING_EQ_PRESET_GLOBAL, AudioEngine.EqPreset.Flat.name)
+                    if (globalBandsSnap != null) repository.setSetting(SETTING_EQ_BANDS_GLOBAL, globalBandsSnap)
+                    else repository.setSetting(SETTING_EQ_BANDS_GLOBAL, "")
+                } else {
+                    // No per-book value or not Pro — fall back to global.
+                    if (!hasPerBook) _perBookEqEnabled.value = false
+                    restoreGlobalEq()
+                }
+            }
+            _chapters.value = emptyList()
+            _bookmarks.value = emptyList()
+            _waveformPeaks.value = emptyList()
+
+            // Metadata streams into the UI while audio starts — playback must
+            // never wait on waveform generation (seconds on large books).
+            launch {
+                val chaptersDeferred = async { repository.fetchChapters(book.book_id) }
+                val bookmarksDeferred = async { repository.fetchBookmarks(book.book_id) }
+                val waveformDeferred = async { loadWaveform(book.book_id) }
+                _chapters.value = chaptersDeferred.await()
+                _bookmarks.value = bookmarksDeferred.await()
+                _waveformPeaks.value = waveformDeferred.await()
+            }
+
+            // ONE native round trip replaces three sequential JNI calls
+            // (rewind setting → resume lookup → per-book speed). Served from
+            // the in-memory cache whenever the library screen prefetched it.
+            val cached = PlaybackPrepCache.get(book.book_id)
+            val prepared = cached ?: repository.preparePlayback(book.book_id, SETTING_REWIND_MS, DEFAULT_REWIND_MS)
+            prepared?.let { PlaybackPrepCache.put(book.book_id, it) }
+            if (prepared != null) {
+                if (cached == null) {
+                    android.util.Log.d(
+                        "LoadPerf",
+                        "metadata+resume done in ${android.os.SystemClock.elapsedRealtime() - tapMs} ms — handing to player"
+                    )
+                } else {
+                    android.util.Log.d("LoadPerf", "metadata+resume served from cache")
+                }
+                val savedSpeed = prepared.playback_speed?.toFloat()?.takeIf { it > 0f }
+                if (savedSpeed != null && abs(savedSpeed - playbackState.value.speed) > 0.01f) {
+                    playbackManager.setSpeed(savedSpeed)
+                }
+                playbackManager.loadMediaItem(
+                    uri = book.file_path,
+                    title = book.title,
+                    artist = book.author,
+                    startPositionMs = prepared.resume_position_ms
+                )
+            } else {
+                // Native path unavailable: legacy fallback so playback never blocks.
+                val rewindMs = repository.getSetting(SETTING_REWIND_MS)?.toLongOrNull() ?: DEFAULT_REWIND_MS
+                val resume: PlaybackResume? = repository.resumePlayback(book.book_id, rewindMs)
+                android.util.Log.d(
+                    "LoadPerf",
+                    "metadata+resume(fallback) done in ${android.os.SystemClock.elapsedRealtime() - tapMs} ms"
+                )
+                playbackManager.loadMediaItem(
+                    uri = book.file_path,
+                    title = book.title,
+                    artist = book.author,
+                    startPositionMs = resume?.resume_position_ms
+                )
+            }
+        }
+    }
+
+    private suspend fun loadWaveform(bookId: String): List<Float> {
+        return repository.waveformForBook(bookId) ?: repository.generateWaveform(bookId) ?: emptyList()
+    }
+
+    private fun savePosition(positionMs: Long) {
+        val book = _currentBook.value ?: return
+        if (positionMs <= 0) return
+        viewModelScope.launch {
+            repository.savePlaybackState(book.book_id, positionMs, playbackState.value.durationMs)
+            PlaybackPrepCache.invalidate(book.book_id)
+        }
+    }
+
+    fun togglePlayPause() {
+        if (playbackState.value.isPlaying) {
+            playbackManager.pause()
+            savePosition(playbackState.value.positionMs)
+        } else {
+            playbackManager.play()
+        }
+    }
+
+    fun seek(positionMs: Long) {
+        playbackManager.seekTo(positionMs)
+    }
+
+    fun skipBy(seconds: Int) {
+        val current = playbackState.value.positionMs
+        seek((current + seconds * 1000).coerceAtLeast(0))
+    }
+
+    fun jumpToChapter(direction: Int) {
+        val list = _chapters.value
+        if (list.isEmpty()) {
+            // No chapter map available: fall back to a coarse time skip.
+            skipBy(direction * 60)
+            return
+        }
+        val position = playbackState.value.positionMs
+        val index = list.indexOfFirst { it.start_ms <= position && it.end_ms > position }
+            .takeIf { it >= 0 } ?: (list.indexOfLast { it.start_ms <= position })
+        val target = (index + direction).coerceIn(0, list.size - 1)
+        seek(list[target].start_ms)
+    }
+
+    fun setSpeed(speed: Float) {
+        playbackManager.setSpeed(speed)
+        val book = _currentBook.value ?: return
+        viewModelScope.launch {
+            repository.savePlaybackSpeed(book.book_id, speed.toDouble())
+            _currentBook.value?.let { PlaybackPrepCache.invalidate(it.book_id) }
+            repository.setSetting(SETTING_PLAYBACK_SPEED, speed.toString())
+        }
+    }
+
+    fun setSkipSilence(enabled: Boolean) {
+        playbackManager.setSkipSilence(enabled)
+        viewModelScope.launch {
+            repository.setSetting(SETTING_SKIP_SILENCE, enabled.toString())
+        }
+    }
+
+    fun setShowChapterMarks(enabled: Boolean) {
+        _showChapterMarks.value = enabled
+        viewModelScope.launch {
+            repository.setSetting(SETTING_SHOW_CHAPTER_MARKS, enabled.toString())
+        }
+    }
+
+    fun clearError() {
+        playbackManager.clearError()
+    }
+
+    fun setSleepTimer(durationMs: Long) {
+        sleepTimer.startCountdown(durationMs)
+    }
+
+    fun setSleepTimerEndOfChapter() {
+        val chapter = currentChapter.value
+        val remaining = chapter?.let { it.end_ms - playbackState.value.positionMs }
+            ?.takeIf { it > 0 } ?: (playbackState.value.durationMs - playbackState.value.positionMs)
+        sleepTimer.startEndOfChapter(remaining)
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimer.cancelTimer()
+    }
+
+    fun addBookmark(note: String? = null) {
+        val book = _currentBook.value ?: return
+        val position = playbackState.value.positionMs
+        viewModelScope.launch {
+            repository.addBookmark(book.book_id, position, note)
+            _bookmarks.value = repository.fetchBookmarks(book.book_id)
+        }
+    }
+
+    fun deleteBookmark(id: Long) {
+        val book = _currentBook.value ?: return
+        viewModelScope.launch {
+            repository.deleteBookmark(id)
+            _bookmarks.value = repository.fetchBookmarks(book.book_id)
+        }
+    }
+
+    /** Consume the one-shot completion event after UI shows the Snackbar. */
+    fun consumeCompleted() {
+        _completedBook.value = null
+    }
+
+    /** Allow re-firing for this book on next replay (seek to start). */
+    fun resetCompletion(bookId: String) {
+        completedBookIds.remove(bookId)
+        if (_completedBook.value?.book_id == bookId) _completedBook.value = null
+    }
+
+    /** Clear one-shot for current book — called when user seeks to start. */
+    fun resetCompletionForCurrent() {
+        _currentBook.value?.let { resetCompletion(it.book_id) }
+    }
+
+    suspend fun deleteFinishedBook(appContext: Context, book: BookSummary): Boolean {
+        val targetContext = context ?: appContext
+        val deleted = withContext(Dispatchers.IO) {
+            var success = false
+            try {
+                val file = File(book.file_path)
+                if (file.exists()) {
+                    success = file.delete()
+                }
+            } catch (_: Throwable) {}
+
+            if (!success) {
+                try {
+                    val treeUriStr = repository.getSetting("library_tree_uri")
+                    if (treeUriStr != null) {
+                        val treeUri = Uri.parse(treeUriStr)
+                        val root = StoragePathResolver.resolveTreeUri(targetContext, treeUri)
+                        if (root != null && book.file_path.startsWith(root)) {
+                            val rel = book.file_path.removePrefix(root).trimStart('/')
+                            val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, "$rootDocId/$rel")
+                            success = DocumentsContract.deleteDocument(targetContext.contentResolver, docUri)
+                        }
+                    }
+                } catch (_: Throwable) {}
+            }
+            if (success) {
+                repository.fetchBooks()
+            }
+            success
+        }
+        consumeCompleted()
+        return deleted
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        PlayerRef.onJumpChapter = null
+    }
+}

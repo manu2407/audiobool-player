@@ -16,7 +16,7 @@ use thiserror::Error;
 
 pub use models::{
     BookSummary, Bookmark, Chapter, LibraryFolder, LibraryWatchEvent, PlaybackResume,
-    PlaybackState, ScanSummary,
+    PlaybackState, PrepareResume, ScanSummary,
 };
 
 /// Errors exposed by the Rust core to Flutter.
@@ -36,6 +36,9 @@ pub enum CoreError {
 
     #[error("library watcher failed: {0}")]
     Watcher(String),
+
+    #[error("audio waveform extraction failed: {0}")]
+    Waveform(String),
 }
 
 impl From<DatabaseError> for CoreError {
@@ -92,6 +95,32 @@ impl LibraryStore {
             .map_err(|_| CoreError::DatabaseLockPoisoned)?;
         Ok(database
             .list_books()?
+            .into_iter()
+            .map(BookSummary::from)
+            .collect())
+    }
+
+    /// Searches the library in SQL with optional filtering, sorting, and
+    /// pagination. `sort` is one of `added_at`, `title`, `author`,
+    /// `narrator`, `last_played_at`, `duration_ms` (unknown names fall back
+    /// to `added_at`); `desc` reverses the order; `limit`/`offset` page the
+    /// results.
+    #[frb(sync)]
+    pub fn search_books(
+        &self,
+        query: Option<String>,
+        sort: String,
+        desc: bool,
+        limit: Option<u32>,
+        offset: u32,
+    ) -> Result<Vec<BookSummary>, CoreError> {
+        let database = self
+            .database
+            .lock()
+            .map_err(|_| CoreError::DatabaseLockPoisoned)?;
+        let sort = audiobool_db::BookSort::parse(&sort).unwrap_or(audiobool_db::BookSort::AddedAt);
+        Ok(database
+            .search_books(query.as_deref(), sort, desc, limit, offset)?
             .into_iter()
             .map(BookSummary::from)
             .collect())
@@ -206,6 +235,50 @@ impl LibraryStore {
             .map(|state| PlaybackResume::from_record(state, smart_rewind_ms)))
     }
 
+    /// Resolves everything needed to start playing one book in ONE native
+    /// round trip: reads the rewind preference and the playback_state row
+    /// (position + speed) locally, applies smart rewind, returns both.
+    ///
+    /// This exists because the Android shell previously made three sequential
+    /// JNI calls (setting → resume → speed) on the tap-to-sound path.
+    #[frb(sync)]
+    pub fn prepare_resume(
+        &self,
+        book_id: String,
+        rewind_key: String,
+        fallback_rewind_ms: i64,
+    ) -> Result<PrepareResume, CoreError> {
+        let database = self
+            .database
+            .lock()
+            .map_err(|_| CoreError::DatabaseLockPoisoned)?;
+        let rewind_ms = database
+            .setting(&rewind_key)?
+            .and_then(|value| value.parse::<i64>().ok())
+            .unwrap_or(fallback_rewind_ms);
+        Ok(match database.playback_resume_row(&book_id)? {
+            Some((position_ms, duration_ms, updated_at, speed)) => {
+                let record = PlaybackRecord {
+                    book_id: book_id.clone(),
+                    position_ms,
+                    duration_ms,
+                    updated_at,
+                };
+                let resume = PlaybackResume::from_record(record, rewind_ms);
+                PrepareResume {
+                    resume_position_ms: Some(resume.resume_position_ms),
+                    saved_position_ms: Some(resume.saved_position_ms),
+                    playback_speed: Some(speed).filter(|s| *s > 0.0),
+                }
+            }
+            None => PrepareResume {
+                resume_position_ms: None,
+                saved_position_ms: None,
+                playback_speed: None,
+            },
+        })
+    }
+
     /// Adds a timestamped bookmark (with optional note) for one audiobook.
     #[frb(sync)]
     pub fn add_bookmark(
@@ -309,12 +382,79 @@ impl LibraryStore {
         scan_and_persist(&self.database, &self.scan_lock, folder_path, cache_dir)
     }
 
-    fn start_library_watch(
+    /// Returns the cached waveform peaks for one book, if already extracted.
+    #[frb(sync)]
+    pub fn waveform_for_book(&self, book_id: String) -> Result<Option<Vec<f32>>, CoreError> {
+        let database = self
+            .database
+            .lock()
+            .map_err(|_| CoreError::DatabaseLockPoisoned)?;
+        Ok(database.waveform(&book_id)?)
+    }
+
+    /// Decodes one book into waveform peaks, caches them, and returns them.
+    ///
+    /// The heavy decode runs on a dedicated thread so the bridge executor and
+    /// the Dart UI stay responsive; a slow or unsupported file yields `None`
+    /// instead of an error so playback is never blocked.
+    pub async fn generate_waveform(&self, book_id: String) -> Result<Option<Vec<f32>>, CoreError> {
+        const BARS: usize = 4000;
+        let database = self.database.clone();
+        let file_path = {
+            let database = database
+                .lock()
+                .map_err(|_| CoreError::DatabaseLockPoisoned)?;
+            database.book_file_path(&book_id)?
+        };
+        let Some(file_path) = file_path else {
+            return Ok(None);
+        };
+        let format = match audiobool_metadata::format::from_path(std::path::Path::new(&file_path))
+        {
+            Some(format) => format,
+            None => return Ok(None),
+        };
+        let path = file_path.clone();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let peaks = audiobool_metadata::waveform::waveform_peaks(
+                std::path::Path::new(&path),
+                format,
+                BARS,
+            );
+            if let Some(peaks) = &peaks {
+            if let Ok(mut database) = database.lock() {
+                let _ = database.save_waveform(&book_id, peaks);
+            }
+            }
+            let _ = sender.send(peaks);
+        });
+        let peaks = receiver
+            .recv()
+            .map_err(|_| CoreError::Waveform("decode thread failed".to_string()))?;
+        Ok(peaks)
+    }
+
+    pub fn start_library_watch(
         &self,
         folder_path: String,
         cache_dir: String,
         sink: crate::frb_generated::StreamSink<LibraryWatchEvent>,
     ) -> Result<(), CoreError> {
+        self.start_library_watch_generic(folder_path, cache_dir, move |event| {
+            let _ = sink.add(event);
+        })
+    }
+
+    pub fn start_library_watch_generic<F>(
+        &self,
+        folder_path: String,
+        cache_dir: String,
+        on_event: F,
+    ) -> Result<(), CoreError>
+    where
+        F: Fn(LibraryWatchEvent) + Send + Sync + 'static,
+    {
         let previous = self
             .watcher
             .lock()
@@ -346,7 +486,7 @@ impl LibraryStore {
                 };
                 if !cancelled.load(Ordering::Acquire) {
                     if let Some(event) = event {
-                        let _ = sink.add(event);
+                        on_event(event);
                     }
                 }
             },
@@ -370,6 +510,13 @@ impl LibraryStore {
         Ok(())
     }
 }
+
+/// Version of the metadata tag interpretation used at scan time.
+/// Bump when tag mapping changes (e.g. M4B book titles now prefer the album
+/// tag) so the next scan re-parses files that incremental scans would
+/// otherwise skip as unchanged.
+const METADATA_MAPPING_VERSION: u32 = 2;
+const METADATA_MAPPING_VERSION_KEY: &str = "metadata_mapping_version";
 
 fn scan_and_persist(
     database: &Mutex<Database>,
@@ -402,28 +549,53 @@ fn scan_and_persist_inner(
     if is_cancelled(cancelled) {
         return Ok(None);
     }
-    let (prior_books, chapterless_books) = {
+    let (prior_books, chapterless_books, force_reparse) = {
         let database = database
             .lock()
             .map_err(|_| CoreError::DatabaseLockPoisoned)?;
         let prior_books = database.list_books()?;
-        let mut chapterless_books = Vec::new();
-        for book in &prior_books {
-            if database.list_chapters(&book.book_id)?.is_empty() {
-                chapterless_books.push(book.clone());
-            }
-        }
-        (prior_books, chapterless_books)
+        let book_ids = prior_books
+            .iter()
+            .map(|book| book.book_id.clone())
+            .collect::<std::collections::HashSet<_>>();
+        // Single SQL pass instead of one list_chapters() query per book (N+1).
+        let chapterless_books = database
+            .chapterless_book_ids()?
+            .into_iter()
+            .filter(|book_id| book_ids.contains(book_id))
+            .filter_map(|book_id| {
+                prior_books
+                    .iter()
+                    .find(|book| book.book_id == book_id)
+                    .cloned()
+            })
+            .collect::<Vec<_>>();
+        // Tag-interpretation changes (e.g. M4B titles now prefer the album
+        // tag) must heal libraries that were scanned with the old mapping.
+        // Incremental scans skip unchanged files, so a stale mapping version
+        // forces every known file through re-parse once. Safe: upserts keep
+        // the earliest added_at and any existing last_played_at, and book
+        // IDs are content fingerprints, so playback state is untouched.
+        let stored_version = database
+            .setting(METADATA_MAPPING_VERSION_KEY)?
+            .and_then(|value| value.parse::<u32>().ok())
+            .unwrap_or(0);
+        let force_reparse = stored_version < METADATA_MAPPING_VERSION;
+        (prior_books, chapterless_books, force_reparse)
     };
-    let prior_files = prior_books
-        .iter()
-        .map(|book| audiobool_library::PriorFile {
-            path: std::path::PathBuf::from(&book.file_path),
-            size: book.file_size as u64,
-            modified_at: book.modified_at,
-            fingerprint: book.fingerprint.clone(),
-        })
-        .collect::<Vec<_>>();
+    let prior_files = if force_reparse {
+        Vec::new()
+    } else {
+        prior_books
+            .iter()
+            .map(|book| audiobool_library::PriorFile {
+                path: std::path::PathBuf::from(&book.file_path),
+                size: book.file_size as u64,
+                modified_at: book.modified_at,
+                fingerprint: book.fingerprint.clone(),
+            })
+            .collect::<Vec<_>>()
+    };
     let folder = std::path::Path::new(&folder_path);
     let cache = std::path::Path::new(&cache_dir);
     let scan_result = audiobool_library::scan_folder(folder, cache, &prior_files, None)
@@ -510,10 +682,17 @@ fn scan_and_persist_inner(
             fingerprint: discovered.fingerprint,
             title: discovered.title,
             author: discovered.author,
+            album: discovered.album,
             narrator: discovered.narrator,
             series: discovered.series,
+            publisher: discovered.publisher,
+            genre: discovered.genre,
+            year: discovered.year,
+            description: discovered.description,
             duration_ms: discovered.duration_ms,
             format: discovered.format,
+            bitrate_kbps: discovered.bitrate_kbps,
+            sample_rate_hz: discovered.sample_rate_hz,
             cover_art_path: discovered.cover_art_path,
             file_size: discovered.file_size,
             modified_at: discovered.modified_at,
@@ -543,6 +722,12 @@ fn scan_and_persist_inner(
         root_path: folder_path,
         last_scan_at: now_ms,
     })?;
+    if force_reparse {
+        database.set_setting(
+            METADATA_MAPPING_VERSION_KEY,
+            &METADATA_MAPPING_VERSION.to_string(),
+        )?;
+    }
     Ok(Some(summary))
 }
 
@@ -586,10 +771,17 @@ mod tests {
             fingerprint: "hash-1".to_string(),
             title: "A Book".to_string(),
             author: Some("An Author".to_string()),
+            album: None,
             narrator: Some("A Narrator".to_string()),
             series: None,
+            publisher: None,
+            genre: None,
+            year: None,
+            description: None,
             duration_ms: 3_600_000,
             format: "m4b".to_string(),
+            bitrate_kbps: None,
+            sample_rate_hz: None,
             cover_art_path: None,
             file_size: 42,
             modified_at: 100,
@@ -742,8 +934,81 @@ mod tests {
     }
 
     #[test]
-    fn store_lists_chapters_for_book() {
+    fn stale_mapping_version_forces_reparse_and_heals_titles() {
         let store = LibraryStore::open_in_memory().unwrap();
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let temp_dir = std::env::temp_dir().join(format!(
+            "audiobool-core-reparse-test-{}-{nonce}",
+            std::process::id()
+        ));
+        let library_dir = temp_dir.join("library");
+        let cache_dir = temp_dir.join("cache");
+        std::fs::create_dir_all(&library_dir).unwrap();
+        std::fs::create_dir_all(&cache_dir).unwrap();
+        let fixture =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/tagged_book.mp3");
+        std::fs::copy(fixture, library_dir.join("tagged_book.mp3")).unwrap();
+
+        let expected_version = METADATA_MAPPING_VERSION.to_string();
+        let scan = || {
+            store.scan_folder(
+                library_dir.to_string_lossy().into_owned(),
+                cache_dir.to_string_lossy().into_owned(),
+            )
+        };
+
+        // First scan parses the file and stamps the current mapping version.
+        assert_eq!(scan().unwrap().added_count, 1);
+        let book = store.list_books().unwrap().remove(0);
+        assert_eq!(book.title, "The Test Book");
+        assert_eq!(
+            store
+                .setting(METADATA_MAPPING_VERSION_KEY.to_string())
+                .unwrap()
+                .as_deref(),
+Some(expected_version.as_str())
+        );
+
+        // Poison the title the way an old mapping would have left it, pin an
+        // old version, and record known added/played markers.
+        store
+            .upsert_book(BookSummary {
+                title: "Stale Title".to_string(),
+                added_at: 100,
+                last_played_at: Some(200),
+                ..book.clone()
+            })
+            .unwrap();
+        store
+            .set_setting(METADATA_MAPPING_VERSION_KEY.to_string(), "1".to_string())
+            .unwrap();
+
+        // Next scan re-parses despite the file being unchanged: the title is
+        // healed while added_at/last_played_at survive via MIN/COALESCE.
+        assert_eq!(scan().unwrap().added_count, 1);
+        let healed = store.list_books().unwrap().remove(0);
+        assert_eq!(healed.book_id, book.book_id);
+        assert_eq!(healed.title, "The Test Book");
+        assert_eq!(healed.added_at, 100);
+        assert_eq!(healed.last_played_at, Some(200));
+        assert_eq!(
+            store
+                .setting(METADATA_MAPPING_VERSION_KEY.to_string())
+                .unwrap()
+                .as_deref(),
+Some(expected_version.as_str())
+        );
+
+        // A further scan with nothing changed parses nothing again.
+        assert_eq!(scan().unwrap().added_count, 0);
+        std::fs::remove_dir_all(temp_dir).unwrap();
+    }
+
+    #[test]
+    fn store_lists_chapters_for_book() {        let store = LibraryStore::open_in_memory().unwrap();
         let book = sample_book();
         store.upsert_book(book.clone()).unwrap();
 
@@ -791,6 +1056,14 @@ mod tests {
         store.upsert_book(book.clone()).unwrap();
 
         assert_eq!(store.playback_speed(book.book_id.clone()).unwrap(), 1.0);
+        store
+            .save_playback_state(PlaybackState {
+                book_id: book.book_id.clone(),
+                position_ms: 1_000,
+                duration_ms: book.duration_ms,
+                updated_at: 1,
+            })
+            .unwrap();
         store
             .save_playback_speed(book.book_id.clone(), 1.5)
             .unwrap();

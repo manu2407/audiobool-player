@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use audiobool_fingerprinting as fingerprinting;
-use audiobool_metadata::format::{self, AudioFormat};
+use audiobool_metadata::format;
+#[cfg(test)]
+use audiobool_metadata::format::AudioFormat;
 use audiobool_metadata::parse_file;
 use thiserror::Error;
 use walkdir::WalkDir;
@@ -28,13 +30,6 @@ pub enum ScanError {
 
     #[error("library path is not a directory: {0}")]
     NotADirectory(String),
-
-    #[error("failed to walk library folder {path}: {source}")]
-    Walk {
-        path: String,
-        #[source]
-        source: walkdir::Error,
-    },
 }
 
 /// Scans `folder` incrementally against `prior` state.
@@ -76,7 +71,7 @@ pub fn scan_folder(
         return Err(ScanError::NotADirectory(folder_str));
     }
 
-    let candidates = collect_candidates(folder)?;
+    let (candidates, walk_failures) = collect_candidates(folder)?;
 
     let mut prior_by_path: HashMap<String, &PriorFile> = HashMap::with_capacity(prior.len());
     for file in prior {
@@ -94,6 +89,7 @@ pub fn scan_folder(
 
     let total = candidates.len();
     let mut result = ScanResult::default();
+    result.failures.extend(walk_failures);
     let mut found_paths: HashSet<String> = HashSet::with_capacity(total);
 
     let now_ms = unix_ms(SystemTime::now());
@@ -225,6 +221,9 @@ pub fn scan_folder(
         .collect();
 
     result.removed = removed;
+    if let Some(progress) = on_progress.as_deref_mut() {
+        progress(tick(&result, total, None));
+    }
     sort_for_determinism(&mut result);
     Ok(result)
 }
@@ -259,14 +258,14 @@ fn process_one(candidate: &Candidate, cache_dir: &Path) -> ProcessedFile {
             };
         }
     };
-    match parse_file(&candidate.path, cache_dir, &fingerprint) {
+    match parse_file(&candidate.path, cache_dir, fingerprint.as_str()) {
         Ok(metadata) => ProcessedFile {
-            fingerprint: Some(fingerprint),
+            fingerprint: Some(fingerprint.into()),
             failure: None,
             metadata: Some(metadata),
         },
         Err(error) => ProcessedFile {
-            fingerprint: Some(fingerprint),
+            fingerprint: Some(fingerprint.into()),
             failure: Some(error.to_string()),
             metadata: None,
         },
@@ -282,8 +281,7 @@ fn run_parallel(dirty: &[Candidate], cache_dir: &Path, out: &mut [Option<Process
     let workers = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(4)
-        .clamp(1, dirty.len())
-        .min(2);
+        .clamp(1, dirty.len());
     let chunk_size = dirty.len().div_ceil(workers);
 
     let (sender, receiver) = mpsc::channel::<(usize, ProcessedFile)>();
@@ -327,8 +325,13 @@ fn tick(result: &ScanResult, total: usize, current: Option<String>) -> ScanProgr
 /// modification time. Hidden directories (names starting with a dot, e.g.
 /// `.git`, `.Trash`) are skipped, as are unsupported and non-file entries.
 /// Symlinks are not followed.
-fn collect_candidates(folder: &Path) -> Result<Vec<Candidate>, ScanError> {
+///
+/// Unreadable entries (permission errors and the like) do not abort the scan:
+/// they are reported as [`ScanFailure`]s alongside the returned candidates so
+/// the caller can surface them instead of silently losing files.
+fn collect_candidates(folder: &Path) -> Result<(Vec<Candidate>, Vec<ScanFailure>), ScanError> {
     let mut candidates = Vec::new();
+    let mut failures = Vec::new();
     let walker = WalkDir::new(folder)
         .follow_links(false)
         .into_iter()
@@ -336,10 +339,21 @@ fn collect_candidates(folder: &Path) -> Result<Vec<Candidate>, ScanError> {
             !(entry.file_type().is_dir() && is_hidden_dir(entry.file_name()))
         });
     for entry in walker {
-        let entry = entry.map_err(|source| ScanError::Walk {
-            path: folder.to_string_lossy().into_owned(),
-            source,
-        })?;
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(source) => {
+                // A subdirectory we cannot traverse (e.g. PermissionDenied):
+                // record it and keep scanning the rest of the tree.
+                failures.push(ScanFailure {
+                    path: source
+                        .path()
+                        .map(path_key)
+                        .unwrap_or_else(|| folder.to_string_lossy().into_owned()),
+                    error: source.to_string(),
+                });
+                continue;
+            }
+        };
         if !entry.file_type().is_file() {
             continue;
         }
@@ -347,11 +361,25 @@ fn collect_candidates(folder: &Path) -> Result<Vec<Candidate>, ScanError> {
         if format::from_path(path).is_none() {
             continue;
         }
-        let Ok(metadata) = entry.metadata() else {
-            continue; // Unreadable entry: not a supported audio file problem.
+        let metadata = match entry.metadata() {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                failures.push(ScanFailure {
+                    path: path_key(path),
+                    error: error.to_string(),
+                });
+                continue;
+            }
         };
-        let Ok(modified) = metadata.modified() else {
-            continue;
+        let modified = match metadata.modified() {
+            Ok(modified) => modified,
+            Err(error) => {
+                failures.push(ScanFailure {
+                    path: path_key(path),
+                    error: error.to_string(),
+                });
+                continue;
+            }
         };
         candidates.push(Candidate {
             path: path.to_path_buf(),
@@ -359,7 +387,7 @@ fn collect_candidates(folder: &Path) -> Result<Vec<Candidate>, ScanError> {
             modified_at: unix_ms(modified),
         });
     }
-    Ok(candidates)
+    Ok((candidates, failures))
 }
 
 /// A directory entry whose name starts with a dot is a hidden directory.
@@ -387,8 +415,9 @@ fn sort_for_determinism(result: &mut ScanResult) {
     result.failures.sort_by(|a, b| a.path.cmp(&b.path));
 }
 
-/// Supported formats, useful for tests and documentation.
-pub fn supported_formats() -> Vec<AudioFormat> {
+/// Supported formats, useful for scanner tests.
+#[cfg(test)]
+fn supported_formats() -> Vec<AudioFormat> {
     vec![
         AudioFormat::Mp3,
         AudioFormat::M4b,
@@ -696,13 +725,48 @@ mod tests {
             1,
             "identical content collapses to one book"
         );
-        assert_eq!(result.duplicates.len(), 99);
-        assert_eq!(ticks.len(), 100, "one progress tick per candidate");
+assert_eq!(result.duplicates.len(), 99);
+        assert_eq!(ticks.len(), 101, "one progress tick per candidate plus completion");
         let last = ticks.last().unwrap();
         assert_eq!(last.total, 100);
-        // Progress is emitted before the current file is processed.
-        assert_eq!(last.processed, 99);
-        assert!(last.current.is_some());
+        assert_eq!(last.processed, 100);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn permission_denied_entries_are_reported_not_fatal() {
+        use std::os::unix::fs::PermissionsExt;
+
+        if !fixtures_exist() {
+            return;
+        }
+        let dir = temp_dir("perm");
+        copy_fixture(dir.path(), "tagged_book.mp3", "ok.mp3");
+        let blocked = dir.path().join("blocked");
+        std::fs::create_dir(&blocked).unwrap();
+        copy_fixture(&blocked, "tagged_book.mp3", "secret.mp3");
+        std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read_dir(&blocked).is_ok() {
+            // Running with privileges that ignore mode bits (e.g. root):
+            // nothing to assert about permission errors here.
+            let _ = std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o755));
+            return;
+        }
+
+        let result = scan_folder(dir.path(), dir.path(), &[], None).unwrap();
+        let _ = std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o755));
+
+        assert!(
+            result.failures.iter().any(|f| f.path.contains("blocked")),
+            "unreadable directory reported as a failure, got {:?}",
+            result.failures
+        );
+        assert_eq!(
+            result.added.len(),
+            1,
+            "readable sibling files still scanned"
+        );
+        assert!(result.added[0].file_path.ends_with("ok.mp3"));
     }
 
     #[test]

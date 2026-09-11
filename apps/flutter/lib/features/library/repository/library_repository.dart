@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../models/book_summary.dart';
 import '../models/chapter.dart';
 import '../models/scan_status.dart';
@@ -17,6 +19,14 @@ abstract class LibraryRepository {
 
   /// Fetch chapters for a given book ID.
   Future<List<Chapter>> fetchChapters(String bookId);
+
+  /// Returns the cached waveform peaks (0.0–1.0) for a book, or `null` when
+  /// they have not been extracted yet.
+  Future<Float32List?> waveformFor(String bookId);
+
+  /// Decodes the book into waveform peaks (caching them), returning `null`
+  /// when the file cannot be decoded. May take minutes for long books.
+  Future<Float32List?> generateWaveform(String bookId);
 
   /// Trigger folder selection & scanning.
   Future<void> scanFolder(String folderPath);

@@ -9,10 +9,17 @@ pub struct BookSummary {
     pub fingerprint: String,
     pub title: String,
     pub author: Option<String>,
+    pub album: Option<String>,
     pub narrator: Option<String>,
     pub series: Option<String>,
+    pub publisher: Option<String>,
+    pub genre: Option<String>,
+    pub year: Option<String>,
+    pub description: Option<String>,
     pub duration_ms: i64,
     pub format: String,
+    pub bitrate_kbps: Option<i64>,
+    pub sample_rate_hz: Option<i64>,
     pub cover_art_path: Option<String>,
     pub file_size: i64,
     pub modified_at: i64,
@@ -38,8 +45,7 @@ pub struct PlaybackState {
 
 /// A saved position prepared for resuming with smart rewind applied.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PlaybackResume {
-    pub book_id: String,
+pub struct PlaybackResume {    pub book_id: String,
     pub saved_position_ms: i64,
     pub resume_position_ms: i64,
     pub duration_ms: i64,
@@ -67,6 +73,19 @@ impl PlaybackResume {
             updated_at: record.updated_at,
         }
     }
+}
+
+/// Everything the player needs to start one book, resolved in a single
+/// native call (one settings read + one SQLite row).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PrepareResume {
+    /// Smart-rewind-applied position to seek to; `None` when nothing saved.
+    pub resume_position_ms: Option<i64>,
+    /// Raw saved position before rewind was applied.
+    pub saved_position_ms: Option<i64>,
+    /// Per-book speed override; `None` when unset so the global
+    /// preference is left untouched.
+    pub playback_speed: Option<f64>,
 }
 
 /// A timestamped bookmark with an optional note, tied to one audiobook.
@@ -200,10 +219,17 @@ impl From<BookSummary> for BookRecord {
             fingerprint: book.fingerprint,
             title: book.title,
             author: book.author,
+            album: book.album,
             narrator: book.narrator,
             series: book.series,
+            publisher: book.publisher,
+            genre: book.genre,
+            year: book.year,
+            description: book.description,
             duration_ms: book.duration_ms,
             format: book.format,
+            bitrate_kbps: book.bitrate_kbps,
+            sample_rate_hz: book.sample_rate_hz,
             cover_art_path: book.cover_art_path,
             file_size: book.file_size,
             modified_at: book.modified_at,
@@ -221,10 +247,17 @@ impl From<BookRecord> for BookSummary {
             fingerprint: book.fingerprint,
             title: book.title,
             author: book.author,
+            album: book.album,
             narrator: book.narrator,
             series: book.series,
+            publisher: book.publisher,
+            genre: book.genre,
+            year: book.year,
+            description: book.description,
             duration_ms: book.duration_ms,
             format: book.format,
+            bitrate_kbps: book.bitrate_kbps,
+            sample_rate_hz: book.sample_rate_hz,
             cover_art_path: book.cover_art_path,
             file_size: book.file_size,
             modified_at: book.modified_at,

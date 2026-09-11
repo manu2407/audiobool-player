@@ -148,6 +148,17 @@ class _AppShellState extends State<AppShell> {
       smartRewind: _smartRewind,
       defaultSpeed: _defaultSpeed,
     );
+    unawaited(_loadWaveform(book.bookId));
+  }
+
+  /// Fills the player's progress bar with the book's real waveform, decoding
+  /// it in the background (and caching it) the first time.
+  Future<void> _loadWaveform(String bookId) async {
+    var peaks = await _repository.waveformFor(bookId);
+    peaks ??= await _repository.generateWaveform(bookId);
+    if (peaks != null && _playerController.bookId == bookId) {
+      _playerController.setWaveformPeaks(peaks.toList());
+    }
   }
 
   Future<void> _openBook(BookSummary book, {Duration? startAt}) async {

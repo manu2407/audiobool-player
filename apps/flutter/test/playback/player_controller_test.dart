@@ -106,6 +106,12 @@ class FakePlaybackBackend implements PlaybackBackend {
   @override
   Future<void> setSpeed(double speed) async {}
 
+  @override
+  Future<void> setVolume(double volume) async {}
+
+  @override
+  Future<void> playChime() async {}
+
   void emit(PlaybackState state) => _states.add(state);
 
   @override

@@ -114,6 +114,17 @@ void setLibraryFolder(
         {required LibraryStore store, required LibraryFolder folder}) =>
     RustLib.instance.api.crateApiSetLibraryFolder(store: store, folder: folder);
 
+/// Returns the cached waveform peaks for one book, if already extracted.
+Float32List? waveformForBook(
+        {required LibraryStore store, required String bookId}) =>
+    RustLib.instance.api.crateApiWaveformForBook(store: store, bookId: bookId);
+
+/// Decodes one book into waveform peaks (caching them), or `None` when the
+/// file cannot be decoded. Runs off the UI thread.
+Future<Float32List?> generateWaveform(
+        {required LibraryStore store, required String bookId}) =>
+    RustLib.instance.api.crateApiGenerateWaveform(store: store, bookId: bookId);
+
 /// Scans a filesystem folder and updates SQLite.
 /// Async so large folder scans do not block the Flutter UI thread.
 Future<ScanSummary> scanFolder(

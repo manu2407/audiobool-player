@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
 
@@ -88,6 +89,30 @@ class RustLibraryRepository implements LibraryRepository, PlaybackStore {
         .listChapters(store: _store, bookId: bookId)
         .map(_toChapter)
         .toList();
+  }
+
+  final Map<String, Future<Float32List?>> _waveformJobs = {};
+
+  @override
+  Future<Float32List?> waveformFor(String bookId) async {
+    return rust_api.waveformForBook(store: _store, bookId: bookId);
+  }
+
+  @override
+  Future<Float32List?> generateWaveform(String bookId) {
+    return _waveformJobs.putIfAbsent(
+      bookId,
+      () async {
+        try {
+          return await rust_api.generateWaveform(
+            store: _store,
+            bookId: bookId,
+          );
+        } finally {
+          _waveformJobs.remove(bookId);
+        }
+      },
+    );
   }
 
   @override
@@ -299,10 +324,17 @@ class RustLibraryRepository implements LibraryRepository, PlaybackStore {
       fingerprint: book.fingerprint,
       title: book.title,
       author: book.author,
+      album: book.album,
       narrator: book.narrator,
       series: book.series,
+      publisher: book.publisher,
+      genre: book.genre,
+      year: book.year,
+      description: book.description,
       durationMs: book.durationMs,
       format: book.format,
+      bitrateKbps: book.bitrateKbps,
+      sampleRateHz: book.sampleRateHz,
       coverArtPath: book.coverArtPath,
       addedAt: DateTime.fromMillisecondsSinceEpoch(book.addedAt),
       lastPlayedAt: book.lastPlayedAt == null

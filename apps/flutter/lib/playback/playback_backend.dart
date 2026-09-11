@@ -29,6 +29,13 @@ abstract interface class PlaybackBackend {
   /// Changes the playback rate.
   Future<void> setSpeed(double speed);
 
+  /// Sets the player output volume (0.0–1.0). No-op where unsupported.
+  Future<void> setVolume(double volume) async {}
+
+  /// Plays a short confirmation chime (sleep-timer expiry). No-op where
+  /// unsupported.
+  Future<void> playChime() async {}
+
   /// Releases native playback resources.
   Future<void> dispose();
 }

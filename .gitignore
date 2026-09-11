@@ -31,3 +31,11 @@ issues.md
 docs/
 .opencode/
 test_scan.rs
+
+# Release signing — never commit keys
+apps/android/release.jks
+apps/android/keystore.properties
+apps/android/app/release/
+*.jks
+*.keystore
+apps/android/KEYS_TMP.md

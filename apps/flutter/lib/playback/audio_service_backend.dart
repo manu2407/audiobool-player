@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:rxdart/rxdart.dart';
 
 import 'audio_handler.dart';
+import 'chime.dart';
 import 'playback_backend.dart';
 import 'playback_state.dart';
 
@@ -76,6 +77,14 @@ class AudioServiceBackend implements PlaybackBackend {
     _speed.add(speed);
     await _handler.customAction('setSpeed', speed);
   }
+
+  @override
+  Future<void> setVolume(double volume) async {
+    await _handler.customAction('setVolume', volume.clamp(0.0, 1.0));
+  }
+
+  @override
+  Future<void> playChime() => playChimeWithJustAudio();
 
   @override
   Future<void> dispose() async {

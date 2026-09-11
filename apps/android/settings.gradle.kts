@@ -15,3 +15,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "Audiobool-player"
 include(":app")
+include(":benchmark")
+include(":baselineprofile")

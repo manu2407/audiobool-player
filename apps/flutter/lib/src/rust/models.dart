@@ -13,10 +13,17 @@ class BookSummary {
   final String fingerprint;
   final String title;
   final String? author;
+  final String? album;
   final String? narrator;
   final String? series;
+  final String? publisher;
+  final String? genre;
+  final String? year;
+  final String? description;
   final PlatformInt64 durationMs;
   final String format;
+  final PlatformInt64? bitrateKbps;
+  final PlatformInt64? sampleRateHz;
   final String? coverArtPath;
   final PlatformInt64 fileSize;
   final PlatformInt64 modifiedAt;
@@ -29,10 +36,17 @@ class BookSummary {
     required this.fingerprint,
     required this.title,
     this.author,
+    this.album,
     this.narrator,
     this.series,
+    this.publisher,
+    this.genre,
+    this.year,
+    this.description,
     required this.durationMs,
     required this.format,
+    this.bitrateKbps,
+    this.sampleRateHz,
     this.coverArtPath,
     required this.fileSize,
     required this.modifiedAt,
@@ -47,10 +61,17 @@ class BookSummary {
       fingerprint.hashCode ^
       title.hashCode ^
       author.hashCode ^
+      album.hashCode ^
       narrator.hashCode ^
       series.hashCode ^
+      publisher.hashCode ^
+      genre.hashCode ^
+      year.hashCode ^
+      description.hashCode ^
       durationMs.hashCode ^
       format.hashCode ^
+      bitrateKbps.hashCode ^
+      sampleRateHz.hashCode ^
       coverArtPath.hashCode ^
       fileSize.hashCode ^
       modifiedAt.hashCode ^
@@ -67,10 +88,17 @@ class BookSummary {
           fingerprint == other.fingerprint &&
           title == other.title &&
           author == other.author &&
+          album == other.album &&
           narrator == other.narrator &&
           series == other.series &&
+          publisher == other.publisher &&
+          genre == other.genre &&
+          year == other.year &&
+          description == other.description &&
           durationMs == other.durationMs &&
           format == other.format &&
+          bitrateKbps == other.bitrateKbps &&
+          sampleRateHz == other.sampleRateHz &&
           coverArtPath == other.coverArtPath &&
           fileSize == other.fileSize &&
           modifiedAt == other.modifiedAt &&

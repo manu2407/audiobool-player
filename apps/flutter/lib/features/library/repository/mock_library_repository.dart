@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import '../models/book_summary.dart';
 import '../models/chapter.dart';
@@ -76,6 +77,12 @@ class MockLibraryRepository implements LibraryRepository, PlaybackStore {
 
   @override
   Stream<ScanStatus> get scanStatus => _scanStatusController.stream;
+
+  @override
+  Future<Float32List?> waveformFor(String bookId) async => null;
+
+  @override
+  Future<Float32List?> generateWaveform(String bookId) async => null;
 
   @override
   Future<List<Chapter>> fetchChapters(String bookId) async {

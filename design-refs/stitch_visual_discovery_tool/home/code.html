@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Fluid Story - Library</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "surface-tint": "#bec2ff",
+                        "tertiary": "#4cd6ff",
+                        "on-background": "#e2e2e8",
+                        "on-secondary-fixed": "#280057",
+                        "on-tertiary-container": "#ebf8ff",
+                        "surface-container-low": "#1a1c20",
+                        "on-primary-fixed": "#000569",
+                        "surface": "#111318",
+                        "on-tertiary": "#003543",
+                        "primary-fixed-dim": "#bec2ff",
+                        "on-surface": "#e2e2e8",
+                        "on-primary-container": "#f7f4ff",
+                        "surface-bright": "#37393e",
+                        "secondary-container": "#6207c3",
+                        "on-tertiary-fixed": "#001f28",
+                        "primary-fixed": "#e0e0ff",
+                        "inverse-on-surface": "#2f3035",
+                        "secondary-fixed-dim": "#d6baff",
+                        "surface-variant": "#333539",
+                        "surface-container-lowest": "#0c0e12",
+                        "inverse-primary": "#3846ec",
+                        "on-primary": "#000ca5",
+                        "error": "#ffb4ab",
+                        "surface-container-highest": "#333539",
+                        "on-secondary": "#420089",
+                        "on-secondary-container": "#caa9ff",
+                        "surface-container-high": "#282a2e",
+                        "on-error": "#690005",
+                        "surface-container": "#1e2024",
+                        "tertiary-fixed": "#b7eaff",
+                        "primary": "#bec2ff",
+                        "error-container": "#93000a",
+                        "surface-dim": "#111318",
+                        "on-primary-fixed-variant": "#1523d6",
+                        "on-secondary-fixed-variant": "#5f00c0",
+                        "on-tertiary-fixed-variant": "#004e60",
+                        "on-surface-variant": "#c5c5d9",
+                        "on-error-container": "#ffdad6",
+                        "secondary": "#d6baff",
+                        "tertiary-container": "#007b97",
+                        "secondary-fixed": "#ecdcff",
+                        "tertiary-fixed-dim": "#4cd6ff",
+                        "inverse-surface": "#e2e2e8",
+                        "outline-variant": "#454556",
+                        "background": "#111318",
+                        "outline": "#8f8fa2",
+                        "primary-container": "#4d5bff"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "xs": "8px",
+                        "xl": "32px",
+                        "gutter": "12px",
+                        "sm": "12px",
+                        "base": "4px",
+                        "md": "16px",
+                        "container-margin": "20px",
+                        "lg": "24px"
+                    },
+                    "fontFamily": {
+                        "title-lg": ["Plus Jakarta Sans"],
+                        "headline-md": ["Plus Jakarta Sans"],
+                        "label-md": ["Plus Jakarta Sans"],
+                        "display-lg-mobile": ["Plus Jakarta Sans"],
+                        "body-lg": ["Plus Jakarta Sans"],
+                        "display-lg": ["Plus Jakarta Sans"],
+                        "body-md": ["Plus Jakarta Sans"]
+                    },
+                    "fontSize": {
+                        "title-lg": ["20px", { "lineHeight": "28px", "fontWeight": "600" }],
+                        "headline-md": ["24px", { "lineHeight": "32px", "fontWeight": "600" }],
+                        "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.05em", "fontWeight": "500" }],
+                        "display-lg-mobile": ["28px", { "lineHeight": "36px", "fontWeight": "700" }],
+                        "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+                        "display-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        /* Custom scrollbar for edge-to-edge scrolling */
+        .hide-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .hide-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        
+        /* Subtle glow for play buttons */
+        .play-glow {
+            box-shadow: 0 0 15px rgba(190, 194, 255, 0.4);
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background font-body-lg min-h-screen pb-32">
+<!-- TopAppBar -->
+<header class="flex justify-between items-center px-container-margin py-md w-full bg-background text-primary docked full-width top-0 z-40 sticky">
+<h1 class="text-display-lg-mobile font-display-lg-mobile text-on-background tracking-tight">Library</h1>
+<button class="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center overflow-hidden border border-white/5 hover:opacity-80 transition-opacity">
+<img alt="Profile" class="w-full h-full object-cover" data-alt="A detailed, high-quality profile picture of a person looking forward, stylized with a subtle neon backlight in a dark setting, matching the sleek and premium aesthetic of the application." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDMxqpGcI8hSm6zt_jDIHp6iLfmnF2OWHavAFPjqLQHL7EkNBVyNUbYzvfO-QUzIWE72Hg5YeB0sIa292rn3vwXbQTPvDfW3lgoljRVE4WMcy2KgFiTTP90BXUle-Ra-YEVjb6HYOOUboux3a_LAA0vnqrLkBHsgq4RDqHZzzph4Xj1ZImPfM-aB1fV6fNb1nFlcYWO810nLmA7sy1K-wZ62H_zgunWT870OxF9n3ZEDqfP2eRyEPWrsQ"/>
+</button>
+</header>
+<main class="px-container-margin space-y-lg">
+<!-- Search & Filter Bar -->
+<div class="relative flex items-center w-full bg-surface-container rounded-full px-4 py-3 border border-white/5 shadow-sm">
+<span class="material-symbols-outlined text-on-surface-variant mr-3">search</span>
+<input class="bg-transparent border-none outline-none text-body-lg font-body-lg text-on-surface w-full placeholder:text-on-surface-variant focus:ring-0 p-0" placeholder="Search books, authors, or chapters..." type="text"/>
+<button class="ml-3 text-on-surface-variant hover:text-primary transition-colors">
+<span class="material-symbols-outlined">tune</span>
+</button>
+</div>
+<!-- Filter Chips -->
+<div class="flex gap-sm overflow-x-auto hide-scrollbar pb-2">
+<button class="flex items-center gap-2 px-4 py-2 rounded-full bg-primary-container text-on-primary-container text-label-md font-label-md whitespace-nowrap transition-transform active:scale-95">
+<span class="material-symbols-outlined" style="font-size: 16px;">grid_view</span>
+                All
+            </button>
+<button class="flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container text-on-surface-variant border border-white/5 text-label-md font-label-md whitespace-nowrap hover:bg-surface-variant transition-colors active:scale-95">
+<span class="material-symbols-outlined" style="font-size: 16px;">timelapse</span>
+                In Progress
+            </button>
+<button class="flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container text-on-surface-variant border border-white/5 text-label-md font-label-md whitespace-nowrap hover:bg-surface-variant transition-colors active:scale-95">
+<span class="material-symbols-outlined" style="font-size: 16px;">check_circle</span>
+                Completed
+            </button>
+<button class="flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container text-on-surface-variant border border-white/5 text-label-md font-label-md whitespace-nowrap hover:bg-surface-variant transition-colors active:scale-95">
+<span class="material-symbols-outlined" style="font-size: 16px;">favorite</span>
+                Favorites
+            </button>
+</div>
+<!-- Continue Listening (Large Card) -->
+<section>
+<div class="flex justify-between items-end mb-md">
+<h2 class="text-title-lg font-title-lg text-on-background">Continue Listening</h2>
+<button class="text-primary text-label-md font-label-md hover:underline flex items-center">
+                    See All <span class="material-symbols-outlined ml-1" style="font-size: 16px;">chevron_right</span>
+</button>
+</div>
+<div class="flex gap-md overflow-x-auto hide-scrollbar -mx-container-margin px-container-margin pb-4">
+<!-- Main Card -->
+<div class="min-w-[280px] w-[80vw] max-w-[320px] bg-surface-container rounded-xl overflow-hidden border border-white/5 flex flex-col relative group shrink-0">
+<div class="absolute top-2 right-2 z-10 bg-surface/80 backdrop-blur-md rounded-full px-2 py-1 flex items-center gap-1 border border-white/10">
+<span class="material-symbols-outlined text-primary" style="font-size: 14px; font-variation-settings: 'FILL' 1;">bookmark</span>
+</div>
+<div class="relative h-48 w-full">
+<img alt="The Name of the Wind Cover" class="w-full h-full object-cover" data-alt="A highly detailed and atmospheric book cover illustration for a fantasy novel. A lone, cloaked figure stands before a dark, eerie forest with twisted branches, rendered in deep blues and teals with moonlight filtering through. The typography 'THE NAME OF THE WIND' is elegant and prominent." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDacjFmHHfHxowpU2GJV4HkRZRdTDwlfV4h2_3XWPkzDM3XjJ1P8clPCGbxLyQcArRAxb7k3GHzhGMNnOXQBR1pBTslTzub9CtriazZfhERHBHWgSvlygEtlIYk3LTXwJY2nnO4GvPJUVMwhjDejDzYvViws31xOUTw3LflDrrfwmu6S85iAsQonZN449nLX2mvmU1BWwwDXn_mRCG5o0tRafUnNhSDsjC7M64lZBKpTHkFbsW2vZULYg"/>
+<div class="absolute inset-0 bg-gradient-to-t from-surface-container to-transparent opacity-80"></div>
+</div>
+<div class="p-4 flex-1 flex flex-col justify-end z-10 -mt-16">
+<div class="flex justify-between items-center mb-2">
+<span class="text-label-md font-label-md text-on-surface-variant">Chapter 14</span>
+<span class="text-primary text-label-md font-label-md font-bold">63%</span>
+</div>
+<div class="w-full h-1.5 bg-surface-variant rounded-full overflow-hidden">
+<div class="h-full bg-gradient-to-r from-primary-container to-primary w-[63%] rounded-full shadow-[0_0_8px_rgba(190,194,255,0.6)]"></div>
+</div>
+</div>
+</div>
+<!-- Secondary Card -->
+<div class="min-w-[280px] w-[80vw] max-w-[320px] bg-surface-container rounded-xl overflow-hidden border border-white/5 flex flex-col relative shrink-0 opacity-90">
+<div class="relative h-48 w-full">
+<img alt="Dune Cover" class="w-full h-full object-cover" data-alt="A dramatic and vast science fiction book cover illustration. A barren, sandy landscape stretches under a sky featuring multiple large moons or planets. Warm orange and amber hues dominate the scene, creating a sense of a harsh, alien desert world. The title 'DUNE' is clear." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAPSVM4gfqmY4ZqduGvGUoHYjHwSkoa7lVRmVgU2cSYxxnVTI2daaU0tiASSQFxHiC_-3SdGuaGGzKeil2jDi0waaHYBEF3Lris5qLRaf3z49y095aOCmX0ebvbpe7kWkjD4OvgDfeileNTgEy0xAOM_Z00JjNKbLhjIT4Vqw5xQnAuhhQlWnhWKWlSDxK3V-1n1OaNKEFTNewsOxseDh8fDnC4FiIq_j9pulivPy5g8UgHOalwQ80U7g"/>
+<div class="absolute inset-0 bg-gradient-to-t from-surface-container to-transparent opacity-80"></div>
+</div>
+<div class="p-4 flex-1 flex flex-col justify-end z-10 -mt-16">
+<div class="flex justify-between items-center mb-2">
+<span class="text-label-md font-label-md text-on-surface-variant">Chapter 8</span>
+<span class="text-tertiary text-label-md font-label-md font-bold">42%</span>
+</div>
+<div class="w-full h-1.5 bg-surface-variant rounded-full overflow-hidden">
+<div class="h-full bg-tertiary w-[42%] rounded-full"></div>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- Your Books Grid -->
+<section>
+<div class="flex justify-between items-center mb-md">
+<h2 class="text-title-lg font-title-lg text-on-background">Your Books</h2>
+<div class="flex gap-2">
+<div class="flex bg-surface-container rounded-lg border border-white/5 p-1">
+<button class="p-1.5 rounded-md bg-primary-container text-primary flex items-center justify-center">
+<span class="material-symbols-outlined" style="font-size: 18px;">grid_view</span>
+</button>
+<button class="p-1.5 rounded-md text-on-surface-variant hover:text-on-surface flex items-center justify-center transition-colors">
+<span class="material-symbols-outlined" style="font-size: 18px;">format_list_bulleted</span>
+</button>
+</div>
+<button class="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-white/10 text-on-surface-variant text-label-md font-label-md hover:bg-surface-container transition-colors">
+                        Sort <span class="material-symbols-outlined" style="font-size: 16px;">keyboard_arrow_down</span>
+</button>
+</div>
+</div>
+<div class="grid grid-cols-2 md:grid-cols-4 gap-md">
+<!-- Book Item 1 -->
+<div class="flex flex-col gap-2 group cursor-pointer">
+<div class="relative aspect-[2/3] rounded-lg overflow-hidden border border-white/5 shadow-sm group-hover:border-primary/30 transition-colors">
+<div class="absolute top-0 right-3 z-10 w-6 h-8 bg-[#f5a623] shadow-md flex justify-center items-end pb-1" style="clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);">
+<span class="material-symbols-outlined text-white" style="font-size: 12px; font-variation-settings: 'FILL' 1;">star</span>
+</div>
+<img alt="Atomic Habits" class="w-full h-full object-cover" data-alt="A clean, minimalist book cover for a self-help or non-fiction book. The design features a simple, slightly textured off-white background with elegant, serif typography for the title 'Atomic Habits'. A small, abstract icon or figure might be present, conveying a sense of subtle change." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDT7o1zEsHVGNimKTDoDAVpnVLe5JuDwGe3D64t2e6fh_y141smopXAnOxjScj5owTyTe6fqSSXZWa98Uu9GpjMzgSPTTtz8p9b56BrCWDj8BlJen6SzDGXebvMzQ-B6Saf7-zm3ESBrLeDLAJ3TOe14Q14-uMB32P5f3B4vrlXuoKCyWU7nOzVS3uiM5gNpLH9qFI324qyRIIKbbS-FdWQV0UGEhlYZgXgRj8lKaSDxW0GObmBDssNzg"/>
+</div>
+<div class="flex justify-between items-start mt-1">
+<div class="flex items-center gap-1 text-on-surface-variant text-label-md font-label-md">
+<span class="material-symbols-outlined" style="font-size: 14px;">headphones</span>
+                            16h 17m
+                        </div>
+<button class="text-on-surface-variant hover:text-on-surface">
+<span class="material-symbols-outlined" style="font-size: 18px;">more_vert</span>
+</button>
+</div>
+</div>
+<!-- Book Item 2 -->
+<div class="flex flex-col gap-2 group cursor-pointer">
+<div class="relative aspect-[2/3] rounded-lg overflow-hidden border border-white/5 shadow-sm group-hover:border-primary/30 transition-colors">
+<img alt="The Hobbit" class="w-full h-full object-cover" data-alt="A lush, picturesque book cover illustrating a serene, green hilly landscape with a small, quaint dwelling nestled among the trees. The style is reminiscent of classic fantasy illustrations, evoking a sense of adventure and tranquility. The title 'The Hobbit' is prominently displayed." src="https://lh3.googleusercontent.com/aida-public/AB6AXuB-VZPHb5DLho28uSPReOqLbq3y9NHnJ-WzPUm1m7vdpRalCk9Jku4wVoLWnAJoybYz6fRjpFFpRJNecZgI6BTk8zG6aC3i8y-2ksfSsVGEb5bPJc8kUNu-aaRV6t3QeittjKvXNz5lN9Je0lxRFeI8iVK5qWUQuF1ywaojSeRQC983qRAteMYCLq1T0FnKEA7IytNvc5ehyh4OeBPrMgm38ZcHlv42CHvgh4Eby7HhnFjJaXx61RPyCA"/>
+</div>
+<div class="flex justify-between items-start mt-1">
+<div class="flex items-center gap-1 text-on-surface-variant text-label-md font-label-md">
+<span class="material-symbols-outlined" style="font-size: 14px;">headphones</span>
+                            10h 26m
+                        </div>
+<button class="text-on-surface-variant hover:text-on-surface">
+<span class="material-symbols-outlined" style="font-size: 18px;">more_vert</span>
+</button>
+</div>
+</div>
+<!-- Book Item 3 -->
+<div class="flex flex-col gap-2 group cursor-pointer">
+<div class="relative aspect-[2/3] rounded-lg overflow-hidden border border-white/5 shadow-sm group-hover:border-primary/30 transition-colors">
+<img alt="1984" class="w-full h-full object-cover" data-alt="A dark, ominous book cover design centered around a large, watchful eye looking directly out. The background is a stark, textured dark grey or black, with bold, stark red typography for the title '1984', creating a feeling of surveillance and dystopia." src="https://lh3.googleusercontent.com/aida-public/AB6AXuD0Ang86p0ArB9cyNkHb4Y1pH_B_44mQnkWUQ-ych0bGI7TY19QfX75prHWWop_ydRMNR4JjsAkaLx19WdJyjRN_tsnIo3mzAxZg6BFwCrDACpKezn1hy7yK2PHF2riPtmeJhIRLqMPVmqnjrVRR4FzSTg5CILeS0cNTPX6bV2hO7RIG656g0WdNOmb8ZWY_QHvSK4Z8VBKhCDvbVrSehZPxzRLyZ8EhT7ILy3o6Qz5DA_DlpniiZ4iLw"/>
+</div>
+<div class="flex justify-between items-start mt-1">
+<div class="flex items-center gap-1 text-on-surface-variant text-label-md font-label-md">
+<span class="material-symbols-outlined" style="font-size: 14px;">headphones</span>
+                            11h 15m
+                        </div>
+<button class="text-on-surface-variant hover:text-on-surface">
+<span class="material-symbols-outlined" style="font-size: 18px;">more_vert</span>
+</button>
+</div>
+</div>
+<!-- Book Item 4 -->
+<div class="flex flex-col gap-2 group cursor-pointer">
+<div class="relative aspect-[2/3] rounded-lg overflow-hidden border border-white/5 shadow-sm group-hover:border-primary/30 transition-colors">
+<div class="absolute top-0 right-3 z-10 w-6 h-8 bg-primary shadow-md flex justify-center items-end pb-1" style="clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);">
+</div>
+<img alt="Project Hail Mary" class="w-full h-full object-cover" data-alt="A cosmic, awe-inspiring science fiction book cover showing an astronaut floating in deep space against a backdrop of swirling nebulas, stars, and celestial bodies in deep blues and bright golds. The title 'Project Hail Mary' is clean and modern." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCebxyoazSRHE9hHB05rdQMeuD4INyN5090FdEXmlBkziMilFr79bB6agGzWWvBVObMPRJDUYjJ8-fIZQsH0oxoQ22EZRH_pk275P7B7fBp_2V4KMauQ9cAYibcOvm5FmlId8hxXJzH6odas3Xrczt2vK-4FxspBW39yc0HQbI00l3hH9_dZyeOP0E_OjSU7ycFznx-QfNOqLGSrgdp11ExZwr3XudaMtIEZ_BbUcI1Ib7K8F92GhDPog"/>
+</div>
+<div class="flex justify-between items-start mt-1">
+<div class="flex items-center gap-1 text-on-surface-variant text-label-md font-label-md">
+<span class="material-symbols-outlined" style="font-size: 14px;">headphones</span>
+                            16h 54m
+                        </div>
+<button class="text-on-surface-variant hover:text-on-surface">
+<span class="material-symbols-outlined" style="font-size: 18px;">more_vert</span>
+</button>
+</div>
+</div>
+</div>
+</section>
+</main>
+<!-- Mini Player Overlay -->
+<div class="fixed bottom-[88px] left-0 right-0 px-container-margin z-40 pointer-events-none">
+<div class="pointer-events-auto bg-surface/90 backdrop-blur-xl border border-white/10 shadow-[0_-8px_30px_rgba(0,0,0,0.5)] rounded-2xl p-3 flex items-center gap-3 relative overflow-hidden">
+<!-- Progress line at top -->
+<div class="absolute top-0 left-0 w-full h-1 bg-surface-variant">
+<div class="h-full bg-primary w-[63%] shadow-[0_0_8px_rgba(190,194,255,0.8)]"></div>
+</div>
+<button class="text-on-surface-variant hover:text-on-surface p-1">
+<span class="material-symbols-outlined">expand_less</span>
+</button>
+<div class="w-12 h-12 rounded-md overflow-hidden shrink-0 shadow-md">
+<img alt="Current Track Cover" class="w-full h-full object-cover" data-alt="A highly detailed and atmospheric book cover illustration for a fantasy novel. A lone, cloaked figure stands before a dark, eerie forest with twisted branches, rendered in deep blues and teals with moonlight filtering through. The typography 'THE NAME OF THE WIND' is elegant and prominent." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCRW6sTLv9t6jdQO9ThM71szB-4yTVzPFilATZnHkq_3yv4Qf88V73KqP6busKW5sf69QnInuH1pTocAAKk9chT1cU5sbZMG8SF269o76vHoJ6BeUlj_3ouQdI3IeAuBTLgXL9ZYCn8jU0WopcuiO_qGlMuRqGiBbdUNYjtHqIbeTsDnVrtyNRWD82V06WaG3dAMMWaUcEOL7hSio8OQKSndI9TOg6qzITBmSaLtnx-kMKEL-dm7209yQ"/>
+</div>
+<div class="flex-1 min-w-0 flex flex-col justify-center">
+<h3 class="text-body-md font-bold text-on-surface truncate leading-tight">Chapter 14 <span class="font-normal text-on-surface-variant">• The Journey Continues</span></h3>
+<p class="text-label-md text-on-surface-variant truncate">The Name of the Wind</p>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<button class="w-10 h-10 rounded-full bg-primary text-on-primary flex items-center justify-center hover:bg-primary-fixed transition-colors play-glow">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+</button>
+<button class="w-10 h-10 rounded-full text-on-surface-variant flex items-center justify-center hover:text-on-surface transition-colors">
+<span class="material-symbols-outlined">skip_next</span>
+</button>
+</div>
+</div>
+</div>
+<!-- BottomNavBar -->
+<nav class="bg-surface/80 backdrop-blur-xl dark:bg-surface/80 text-primary font-label-md docked full-width bottom-0 z-50 fixed w-full flex justify-around items-center px-4 pt-3 pb-8">
+<button class="flex flex-col items-center justify-center text-primary font-bold group">
+<div class="relative mb-1">
+<span class="material-symbols-outlined text-primary" style="font-variation-settings: 'FILL' 1; font-size: 28px;">auto_stories</span>
+<!-- Active Indicator -->
+<div class="absolute -bottom-2 left-1/2 transform -translate-x-1/2 w-1 h-1 bg-primary rounded-full shadow-[0_0_5px_rgba(190,194,255,1)]"></div>
+</div>
+<span class="text-label-md text-primary mt-1">Library</span>
+</button>
+<button class="flex flex-col items-center justify-center text-on-surface-variant hover:text-primary-fixed Transition-colors duration-300 ease-in-out group">
+<span class="material-symbols-outlined text-on-surface-variant group-hover:text-primary-fixed transition-colors" style="font-size: 28px;">search</span>
+<span class="text-label-md mt-1">Search</span>
+</button>
+<button class="flex flex-col items-center justify-center text-on-surface-variant hover:text-primary-fixed Transition-colors duration-300 ease-in-out group">
+<span class="material-symbols-outlined text-on-surface-variant group-hover:text-primary-fixed transition-colors" style="font-size: 28px;">play_circle</span>
+<span class="text-label-md mt-1">Player</span>
+</button>
+<button class="flex flex-col items-center justify-center text-on-surface-variant hover:text-primary-fixed Transition-colors duration-300 ease-in-out group">
+<span class="material-symbols-outlined text-on-surface-variant group-hover:text-primary-fixed transition-colors" style="font-size: 28px;">history</span>
+<span class="text-label-md mt-1">History</span>
+</button>
+<button class="flex flex-col items-center justify-center text-on-surface-variant hover:text-primary-fixed Transition-colors duration-300 ease-in-out group">
+<span class="material-symbols-outlined text-on-surface-variant group-hover:text-primary-fixed transition-colors" style="font-size: 28px;">more_horiz</span>
+<span class="text-label-md mt-1">More</span>
+</button>
+</nav>
+</body></html>

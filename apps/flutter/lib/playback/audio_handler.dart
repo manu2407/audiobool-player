@@ -132,6 +132,9 @@ class AudiobookAudioHandler extends BaseAudioHandler {
         await _player.setSpeed((arguments as num).toDouble());
         _broadcastState();
         return null;
+      case 'setVolume':
+        await _player.setVolume((arguments as num).toDouble());
+        return null;
     }
     return null;
   }

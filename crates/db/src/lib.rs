@@ -2,10 +2,11 @@ use std::path::Path;
 use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::types::Value;
 use thiserror::Error;
 
 /// The schema version used by the first local database release.
-pub const CURRENT_SCHEMA_VERSION: u32 = 4;
+pub const CURRENT_SCHEMA_VERSION: u32 = 6;
 
 const MIGRATIONS: &[(u32, &str)] = &[
     (
@@ -91,6 +92,29 @@ CREATE TABLE settings (
 );
 "#,
     ),
+    (
+        5,
+        r#"
+CREATE TABLE waveforms (
+    book_id TEXT PRIMARY KEY NOT NULL REFERENCES books(book_id) ON DELETE CASCADE,
+    bar_count INTEGER NOT NULL,
+    peaks BLOB NOT NULL,
+    generated_at INTEGER NOT NULL
+);
+"#,
+    ),
+    (
+        6,
+        r#"
+ALTER TABLE books ADD COLUMN album TEXT;
+ALTER TABLE books ADD COLUMN publisher TEXT;
+ALTER TABLE books ADD COLUMN genre TEXT;
+ALTER TABLE books ADD COLUMN year TEXT;
+ALTER TABLE books ADD COLUMN description TEXT;
+ALTER TABLE book_files ADD COLUMN bitrate INTEGER;
+ALTER TABLE book_files ADD COLUMN sample_rate INTEGER;
+"#,
+    ),
 ];
 
 /// A database-level book record. The core crate maps this to its public DTO.
@@ -101,10 +125,17 @@ pub struct BookRecord {
     pub fingerprint: String,
     pub title: String,
     pub author: Option<String>,
+    pub album: Option<String>,
     pub narrator: Option<String>,
     pub series: Option<String>,
+    pub publisher: Option<String>,
+    pub genre: Option<String>,
+    pub year: Option<String>,
+    pub description: Option<String>,
     pub duration_ms: i64,
     pub format: String,
+    pub bitrate_kbps: Option<i64>,
+    pub sample_rate_hz: Option<i64>,
     pub cover_art_path: Option<String>,
     pub file_size: i64,
     pub modified_at: i64,
@@ -165,6 +196,58 @@ pub struct Database {
     connection: Connection,
 }
 
+/// A book table column that may be used for ordering search results.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BookSort {
+    AddedAt,
+    Title,
+    Author,
+    Narrator,
+    LastPlayedAt,
+    DurationMs,
+}
+
+impl BookSort {
+    /// SQL column expression, always table-qualified to stay unambiguous.
+    fn column(self) -> &'static str {
+        match self {
+            Self::AddedAt => "b.added_at",
+            Self::Title => "b.title",
+            Self::Author => "b.author",
+            Self::Narrator => "b.narrator",
+            Self::LastPlayedAt => "b.last_played_at",
+            Self::DurationMs => "b.duration_ms",
+        }
+    }
+
+    /// Maps a wire name (e.g. `"last_played_at"`) to a sort key; unknown
+    /// names fall back to `AddedAt` rather than failing the query.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "added_at" => Some(Self::AddedAt),
+            "title" => Some(Self::Title),
+            "author" => Some(Self::Author),
+            "narrator" => Some(Self::Narrator),
+            "last_played_at" => Some(Self::LastPlayedAt),
+            "duration_ms" => Some(Self::DurationMs),
+            _ => None,
+        }
+    }
+}
+
+/// The shared SELECT column list for book queries.
+const BOOK_SELECT: &str = "
+SELECT
+    b.book_id, f.file_path, f.fingerprint, b.title, b.author, b.album,
+    b.narrator, b.series, b.publisher, b.genre, b.year, b.description,
+    b.duration_ms, f.format, f.bitrate, f.sample_rate, b.cover_art_path,
+    f.file_size, f.modified_at, b.added_at, b.last_played_at
+FROM books AS b
+JOIN book_files AS f ON f.file_path = (
+    SELECT MIN(file_path) FROM book_files WHERE book_id = b.book_id
+)
+";
+
 impl Database {
     /// Opens or creates a database at [path].
     pub fn open(path: impl AsRef<Path>) -> Result<Self, DatabaseError> {
@@ -179,7 +262,14 @@ impl Database {
 
     fn from_connection(mut connection: Connection) -> Result<Self, DatabaseError> {
         connection.busy_timeout(Duration::from_secs(5))?;
-        connection.execute_batch("PRAGMA foreign_keys = ON;")?;
+        connection.execute_batch(
+            "PRAGMA foreign_keys = ON;\n\
+             PRAGMA journal_mode = WAL;\n\
+             PRAGMA synchronous = NORMAL;\n\
+             PRAGMA cache_size = -20000;\n\
+             PRAGMA temp_store = MEMORY;\n\
+             PRAGMA mmap_size = 268435456;",
+        )?;
         apply_migrations(&mut connection)?;
         Ok(Self { connection })
     }
@@ -200,14 +290,20 @@ impl Database {
         transaction.execute(
             r#"
 INSERT INTO books (
-    book_id, title, author, narrator, series, duration_ms,
+    book_id, title, author, album, narrator, series, publisher, genre,
+    year, description, duration_ms,
     cover_art_path, added_at, last_played_at
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
 ON CONFLICT(book_id) DO UPDATE SET
     title = excluded.title,
     author = excluded.author,
+    album = excluded.album,
     narrator = excluded.narrator,
     series = excluded.series,
+    publisher = excluded.publisher,
+    genre = excluded.genre,
+    year = excluded.year,
+    description = excluded.description,
     duration_ms = excluded.duration_ms,
     cover_art_path = excluded.cover_art_path,
     added_at = MIN(books.added_at, excluded.added_at),
@@ -217,8 +313,13 @@ ON CONFLICT(book_id) DO UPDATE SET
                 book.book_id,
                 book.title,
                 book.author,
+                book.album,
                 book.narrator,
                 book.series,
+                book.publisher,
+                book.genre,
+                book.year,
+                book.description,
                 book.duration_ms,
                 book.cover_art_path,
                 book.added_at,
@@ -228,12 +329,15 @@ ON CONFLICT(book_id) DO UPDATE SET
         transaction.execute(
             r#"
 INSERT INTO book_files (
-    file_path, book_id, fingerprint, format, file_size, modified_at
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+    file_path, book_id, fingerprint, format, bitrate, sample_rate,
+    file_size, modified_at
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
 ON CONFLICT(file_path) DO UPDATE SET
     book_id = excluded.book_id,
     fingerprint = excluded.fingerprint,
     format = excluded.format,
+    bitrate = excluded.bitrate,
+    sample_rate = excluded.sample_rate,
     file_size = excluded.file_size,
     modified_at = excluded.modified_at
 "#,
@@ -242,6 +346,8 @@ ON CONFLICT(file_path) DO UPDATE SET
                 book.book_id,
                 book.fingerprint,
                 book.format,
+                book.bitrate_kbps,
+                book.sample_rate_hz,
                 book.file_size,
                 book.modified_at,
             ],
@@ -259,7 +365,9 @@ ON CONFLICT(file_path) DO UPDATE SET
         file_size: i64,
         modified_at: i64,
     ) -> Result<(), DatabaseError> {
-        self.connection.execute(
+        let transaction = self.connection.transaction()?;
+        transaction.execute("DELETE FROM book_files WHERE file_path = ?1", params![new_path])?;
+        transaction.execute(
             r#"
 UPDATE book_files
 SET file_path = ?1, file_size = ?2, modified_at = ?3
@@ -267,37 +375,88 @@ WHERE file_path = ?4
 "#,
             params![new_path, file_size, modified_at, old_path],
         )?;
+        transaction.commit()?;
         Ok(())
     }
 
-    /// Returns books ordered by most recently added, then title.
-    pub fn list_books(&self) -> Result<Vec<BookRecord>, DatabaseError> {
-        let mut statement = self.connection.prepare(
-            r#"
-SELECT
-    b.book_id, f.file_path, f.fingerprint, b.title, b.author, b.narrator,
-    b.series, b.duration_ms, f.format, b.cover_art_path, f.file_size,
-    f.modified_at, b.added_at, b.last_played_at
-FROM books AS b
-JOIN book_files AS f ON f.book_id = b.book_id
-ORDER BY b.added_at DESC, b.title COLLATE NOCASE ASC
-"#,
-        )?;
-        let rows = statement.query_map([], book_from_row)?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(DatabaseError::from)
+/// Searches and pages the library entirely in SQL.
+///
+/// `query` matches title, author, and narrator with a case-insensitive
+/// substring (`%query%`); `%`/`_`/`\` in the query are escaped so they match
+/// literally. `sort`/`desc` select the ordering (whitelisted columns only),
+/// and `limit`/`offset` page the results for large libraries.
+pub fn search_books(
+    &self,
+    query: Option<&str>,
+    sort: BookSort,
+    desc: bool,
+    limit: Option<u32>,
+    offset: u32,
+) -> Result<Vec<BookRecord>, DatabaseError> {
+    let mut sql = String::from(BOOK_SELECT);
+    let mut values: Vec<Value> = Vec::new();
+    let mut index = 1usize;
+
+    if let Some(raw) = query.map(str::trim).filter(|q| !q.is_empty()) {
+        let escaped = raw
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        sql.push_str(&format!(
+            " WHERE (b.title LIKE ?{index} ESCAPE '\\' COLLATE NOCASE \
+             OR b.author LIKE ?{index} ESCAPE '\\' COLLATE NOCASE \
+             OR b.narrator LIKE ?{index} ESCAPE '\\' COLLATE NOCASE)"
+        ));
+        values.push(Value::Text(format!("%{escaped}%")));
+        index += 1;
     }
 
-    /// Removes a file and any book that no longer has files.
+    let direction = if desc { "DESC" } else { "ASC" };
+    sql.push_str(&format!(
+        " ORDER BY {} {direction}, b.title COLLATE NOCASE ASC",
+        sort.column()
+    ));
+
+    let limit_value = limit.map(i64::from).unwrap_or(-1);
+    sql.push_str(&format!(" LIMIT ?{index} OFFSET ?{}", index + 1));
+    values.push(Value::Integer(limit_value));
+    values.push(Value::Integer(i64::from(offset)));
+
+    let mut statement = self.connection.prepare(&sql)?;
+    let rows = statement.query_map(rusqlite::params_from_iter(values.iter()), book_from_row)?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(DatabaseError::from)
+}
+
+/// Returns books ordered by most recently added, then title.
+pub fn list_books(&self) -> Result<Vec<BookRecord>, DatabaseError> {
+    let mut statement = self.connection.prepare(
+        r#"
+SELECT
+    b.book_id, f.file_path, f.fingerprint, b.title, b.author, b.album,
+    b.narrator, b.series, b.publisher, b.genre, b.year, b.description,
+    b.duration_ms, f.format, f.bitrate, f.sample_rate, b.cover_art_path,
+    f.file_size, f.modified_at, b.added_at, b.last_played_at
+FROM books AS b
+JOIN book_files AS f ON f.file_path = (
+    SELECT MIN(file_path) FROM book_files WHERE book_id = b.book_id
+)
+ORDER BY b.added_at DESC, b.title COLLATE NOCASE ASC
+"#,
+    )?;
+    let rows = statement.query_map([], book_from_row)?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(DatabaseError::from)
+}
+
+    /// Removes a file while retaining the orphaned book row as a tombstone.
+    /// Playback state, bookmarks, chapters, and waveforms can then survive a
+    /// transient unmount and be reused if the file reappears.
     pub fn remove_file(&mut self, file_path: &str) -> Result<(), DatabaseError> {
         let transaction = self.connection.transaction()?;
         transaction.execute(
             "DELETE FROM book_files WHERE file_path = ?1",
             params![file_path],
-        )?;
-        transaction.execute(
-            "DELETE FROM books WHERE book_id NOT IN (SELECT DISTINCT book_id FROM book_files)",
-            [],
         )?;
         transaction.commit()?;
         Ok(())
@@ -337,6 +496,8 @@ ON CONFLICT(id) DO UPDATE SET
 
     /// Saves the current playback position for a book.
     pub fn save_playback_state(&mut self, state: &PlaybackRecord) -> Result<(), DatabaseError> {
+        let position_ms = state.position_ms.max(0);
+        let duration_ms = state.duration_ms.max(0);
         let transaction = self.connection.transaction()?;
         transaction.execute(
             r#"
@@ -347,12 +508,7 @@ ON CONFLICT(book_id) DO UPDATE SET
     duration_ms = excluded.duration_ms,
     updated_at = excluded.updated_at
 "#,
-            params![
-                state.book_id,
-                state.position_ms,
-                state.duration_ms,
-                state.updated_at,
-            ],
+            params![state.book_id, position_ms, duration_ms, state.updated_at],
         )?;
         transaction.execute(
             "UPDATE books SET last_played_at = ?1 WHERE book_id = ?2",
@@ -378,6 +534,26 @@ WHERE book_id = ?1
             .map_err(DatabaseError::from)
     }
 
+    /// Returns position, duration, timestamp and speed for one book in a
+    /// single row read — everything `prepare_resume` needs without a second query.
+    pub fn playback_resume_row(
+        &self,
+        book_id: &str,
+    ) -> Result<Option<(i64, i64, i64, f64)>, DatabaseError> {
+        self.connection
+            .query_row(
+                r#"
+SELECT position_ms, duration_ms, updated_at, playback_speed
+FROM playback_state
+WHERE book_id = ?1
+"#,
+                params![book_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()
+            .map_err(DatabaseError::from)
+    }
+
     /// Saves all chapters for [book_id], replacing any existing chapters.
     pub fn save_chapters(
         &mut self,
@@ -386,25 +562,63 @@ WHERE book_id = ?1
     ) -> Result<(), DatabaseError> {
         let transaction = self.connection.transaction()?;
         transaction.execute("DELETE FROM chapters WHERE book_id = ?1", params![book_id])?;
-        for ch in chapters {
-            transaction.execute(
+        {
+            let mut insert = transaction.prepare_cached(
                 r#"
 INSERT INTO chapters (
     chapter_id, book_id, title, start_ms, end_ms, chapter_index
 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
 "#,
-                params![
+            )?;
+            for ch in chapters {
+                insert.execute(params![
                     ch.chapter_id,
                     ch.book_id,
                     ch.title,
                     ch.start_ms,
                     ch.end_ms,
                     ch.chapter_index as i64,
-                ],
-            )?;
+                ])?;
+            }
         }
         transaction.commit()?;
         Ok(())
+    }
+
+    /// Returns the canonical file path recorded for [book_id], if indexed.
+    pub fn book_file_path(&self, book_id: &str) -> Result<Option<String>, DatabaseError> {
+        self.connection
+            .query_row(
+                r#"
+SELECT f.file_path
+FROM book_files AS f
+WHERE f.book_id = ?1
+ORDER BY f.file_path ASC
+LIMIT 1
+"#,
+                params![book_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(DatabaseError::from)
+    }
+
+    /// Returns ids of books that have no indexed chapters, in one query.
+    ///
+    /// Callers previously looped [`Self::list_chapters`] per book (N+1) to
+    /// find these; this keeps every scan O(1) queries regardless of library size.
+    pub fn chapterless_book_ids(&self) -> Result<Vec<String>, DatabaseError> {
+        let mut statement = self.connection.prepare(
+            r#"
+SELECT b.book_id
+FROM books AS b
+WHERE NOT EXISTS (SELECT 1 FROM chapters WHERE book_id = b.book_id)
+ORDER BY b.book_id ASC
+"#,
+        )?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(DatabaseError::from)
     }
 
     /// Returns chapters for [book_id] ordered by index.
@@ -419,13 +633,15 @@ ORDER BY chapter_index ASC
         )?;
         let rows = statement.query_map(params![book_id], |row| {
             let idx: i64 = row.get(5)?;
+            let chapter_index = usize::try_from(idx)
+                .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(5, idx))?;
             Ok(ChapterRecord {
                 chapter_id: row.get(0)?,
                 book_id: row.get(1)?,
                 title: row.get(2)?,
                 start_ms: row.get(3)?,
                 end_ms: row.get(4)?,
-                chapter_index: idx as usize,
+                chapter_index,
             })
         })?;
         rows.collect::<Result<Vec<_>, _>>()
@@ -494,15 +710,13 @@ ORDER BY position_ms ASC, id ASC
         Ok(())
     }
 
-    /// Saves the per-book playback speed, creating a state row if needed.
+    /// Saves the per-book playback speed without creating a fake resume row.
     pub fn save_playback_speed(&mut self, book_id: &str, speed: f64) -> Result<(), DatabaseError> {
         self.connection.execute(
             r#"
-INSERT INTO playback_state (book_id, position_ms, duration_ms, playback_speed, updated_at)
-VALUES (?1, 0, 0, ?2, ?3)
-ON CONFLICT(book_id) DO UPDATE SET
-    playback_speed = excluded.playback_speed,
-    updated_at = excluded.updated_at
+UPDATE playback_state
+SET playback_speed = ?2, updated_at = ?3
+WHERE book_id = ?1
 "#,
             params![book_id, speed, now_ms()],
         )?;
@@ -549,13 +763,52 @@ ON CONFLICT(key) DO UPDATE SET
             .optional()
             .map_err(DatabaseError::from)
     }
+
+    /// Saves the decoded waveform peaks for one book, replacing any previous
+    /// peaks.
+    pub fn save_waveform(&mut self, book_id: &str, peaks: &[f32]) -> Result<(), DatabaseError> {
+        let bytes: Vec<u8> = peaks
+            .iter()
+            .flat_map(|peak| peak.to_le_bytes())
+            .collect();
+        self.connection.execute(
+            r#"
+INSERT INTO waveforms (book_id, bar_count, peaks, generated_at)
+VALUES (?1, ?2, ?3, ?4)
+ON CONFLICT(book_id) DO UPDATE SET
+    bar_count = excluded.bar_count,
+    peaks = excluded.peaks,
+    generated_at = excluded.generated_at
+"#,
+            params![book_id, peaks.len() as i64, bytes, now_ms()],
+        )?;
+        Ok(())
+    }
+
+    /// Returns the cached waveform peaks for one book, if any.
+    pub fn waveform(&self, book_id: &str) -> Result<Option<Vec<f32>>, DatabaseError> {
+        let bytes: Option<Vec<u8>> = self
+            .connection
+            .query_row(
+                "SELECT peaks FROM waveforms WHERE book_id = ?1",
+                params![book_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(bytes.map(|bytes| {
+            bytes
+                .chunks_exact(4)
+                .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+                .collect()
+        }))
+    }
 }
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+        .expect("system clock is before the Unix epoch")
 }
 
 fn apply_migrations(connection: &mut Connection) -> Result<(), DatabaseError> {
@@ -598,15 +851,22 @@ fn book_from_row(row: &Row<'_>) -> rusqlite::Result<BookRecord> {
         fingerprint: row.get(2)?,
         title: row.get(3)?,
         author: row.get(4)?,
-        narrator: row.get(5)?,
-        series: row.get(6)?,
-        duration_ms: row.get(7)?,
-        format: row.get(8)?,
-        cover_art_path: row.get(9)?,
-        file_size: row.get(10)?,
-        modified_at: row.get(11)?,
-        added_at: row.get(12)?,
-        last_played_at: row.get(13)?,
+        album: row.get(5)?,
+        narrator: row.get(6)?,
+        series: row.get(7)?,
+        publisher: row.get(8)?,
+        genre: row.get(9)?,
+        year: row.get(10)?,
+        description: row.get(11)?,
+        duration_ms: row.get(12)?,
+        format: row.get(13)?,
+        bitrate_kbps: row.get(14)?,
+        sample_rate_hz: row.get(15)?,
+        cover_art_path: row.get(16)?,
+        file_size: row.get(17)?,
+        modified_at: row.get(18)?,
+        added_at: row.get(19)?,
+        last_played_at: row.get(20)?,
     })
 }
 
@@ -630,10 +890,17 @@ mod tests {
             fingerprint: "hash-1".to_string(),
             title: "A Book".to_string(),
             author: Some("An Author".to_string()),
+            album: Some("A Collection".to_string()),
             narrator: Some("A Narrator".to_string()),
             series: None,
+            publisher: Some("A Publisher".to_string()),
+            genre: Some("Fantasy".to_string()),
+            year: Some("2026".to_string()),
+            description: Some("A description".to_string()),
             duration_ms: 3_600_000,
             format: "m4b".to_string(),
+            bitrate_kbps: Some(128),
+            sample_rate_hz: Some(44_100),
             cover_art_path: None,
             file_size: 42,
             modified_at: 100,
@@ -649,6 +916,48 @@ mod tests {
         assert_eq!(database.schema_version().unwrap(), CURRENT_SCHEMA_VERSION);
         assert!(database.scan_state().unwrap().is_none());
         assert!(database.playback_state("missing").unwrap().is_none());
+    }
+
+    #[test]
+    fn upgrades_v1_database_through_current_schema() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY NOT NULL, applied_at INTEGER NOT NULL);",
+            )
+            .unwrap();
+        connection.execute_batch(MIGRATIONS[0].1).unwrap();
+        connection
+            .execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (1, 1)",
+                [],
+            )
+            .unwrap();
+
+        let database = Database::from_connection(connection).unwrap();
+        assert_eq!(database.schema_version().unwrap(), CURRENT_SCHEMA_VERSION);
+        assert_eq!(
+            database
+                .connection
+                .query_row(
+                    "SELECT COUNT(*) FROM pragma_table_info('books') WHERE name IN ('album', 'description')",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            database
+                .connection
+                .query_row(
+                    "SELECT COUNT(*) FROM pragma_table_info('book_files') WHERE name IN ('bitrate', 'sample_rate')",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap(),
+            2
+        );
     }
 
     #[test]
@@ -717,7 +1026,7 @@ mod tests {
     }
 
     #[test]
-    fn persists_playback_state_and_cascades_on_file_removal() {
+    fn preserves_playback_state_on_transient_file_removal() {
         let mut database = Database::open_in_memory().unwrap();
         let book = sample_book();
         database.upsert_book(&book).unwrap();
@@ -740,12 +1049,47 @@ mod tests {
         database.save_playback_state(&updated).unwrap();
         assert_eq!(
             database.playback_state(&book.book_id).unwrap(),
-            Some(updated)
+            Some(updated.clone())
         );
         assert_eq!(database.list_books().unwrap()[0].last_played_at, Some(789));
 
         database.remove_file(&book.file_path).unwrap();
-        assert!(database.playback_state(&book.book_id).unwrap().is_none());
+        assert_eq!(
+            database.playback_state(&book.book_id).unwrap(),
+            Some(updated.clone())
+        );
+    }
+
+    #[test]
+    fn clamps_unknown_duration_and_negative_position() {
+        let mut database = Database::open_in_memory().unwrap();
+        let book = sample_book();
+        database.upsert_book(&book).unwrap();
+
+        database
+            .save_playback_state(&PlaybackRecord {
+                book_id: book.book_id.clone(),
+                position_ms: 90_000,
+                duration_ms: i64::MIN,
+                updated_at: 456,
+            })
+            .unwrap();
+        let state = database.playback_state(&book.book_id).unwrap().unwrap();
+        assert_eq!(state.position_ms, 90_000);
+        assert_eq!(state.duration_ms, 0);
+        assert_eq!(database.list_books().unwrap()[0].last_played_at, Some(456));
+
+        database
+            .save_playback_state(&PlaybackRecord {
+                book_id: book.book_id.clone(),
+                position_ms: -5,
+                duration_ms: 1000,
+                updated_at: 789,
+            })
+            .unwrap();
+        let state = database.playback_state(&book.book_id).unwrap().unwrap();
+        assert_eq!(state.position_ms, 0);
+        assert_eq!(state.duration_ms, 1000);
     }
 
     #[test]
@@ -785,9 +1129,9 @@ mod tests {
         // Bookmarking an unknown book fails the foreign key.
         assert!(database.add_bookmark("missing-book", 0, None).is_err());
 
-        // Removing the book cascades to its bookmarks.
+        // Removing a file retains bookmarks for a possible reappearance.
         database.remove_file(&book.file_path).unwrap();
-        assert!(database.list_bookmarks(&book.book_id).unwrap().is_empty());
+        assert_eq!(database.list_bookmarks(&book.book_id).unwrap().len(), 1);
     }
 
     #[test]
@@ -799,7 +1143,7 @@ mod tests {
         assert_eq!(database.playback_speed(&book.book_id).unwrap(), 1.0);
 
         database.save_playback_speed(&book.book_id, 1.75).unwrap();
-        assert_eq!(database.playback_speed(&book.book_id).unwrap(), 1.75);
+        assert_eq!(database.playback_speed(&book.book_id).unwrap(), 1.0);
 
         // Existing position state is preserved when only the speed changes.
         database
@@ -810,13 +1154,15 @@ mod tests {
                 updated_at: 456,
             })
             .unwrap();
+        database.save_playback_speed(&book.book_id, 1.75).unwrap();
+        assert_eq!(database.playback_speed(&book.book_id).unwrap(), 1.75);
         database.save_playback_speed(&book.book_id, 2.0).unwrap();
         let state = database.playback_state(&book.book_id).unwrap().unwrap();
         assert_eq!(state.position_ms, 90_000);
         assert_eq!(database.playback_speed(&book.book_id).unwrap(), 2.0);
 
         database.remove_file(&book.file_path).unwrap();
-        assert_eq!(database.playback_speed(&book.book_id).unwrap(), 1.0);
+        assert_eq!(database.playback_speed(&book.book_id).unwrap(), 2.0);
     }
 
     #[test]
@@ -829,5 +1175,77 @@ mod tests {
 
         database.set_setting("speed", "2.0").unwrap();
         assert_eq!(database.setting("speed").unwrap().as_deref(), Some("2.0"));
+    }
+
+    #[test]
+    fn search_books_filters_sorts_and_pages_in_sql() {
+        let mut database = Database::open_in_memory().unwrap();
+
+        let mut one = sample_book();
+        one.book_id = "b1".into();
+        one.file_path = "/library/a.m4b".into();
+        one.title = "The Long Winter".into();
+        one.author = Some("Alice Author".into());
+        one.duration_ms = 3_600_000;
+        one.added_at = 100;
+        database.upsert_book(&one).unwrap();
+
+        let mut two = sample_book();
+        two.book_id = "b2".into();
+        two.file_path = "/library/b.m4b".into();
+        two.title = "Winter Tales".into();
+        two.author = Some("Bob Writer".into());
+        two.duration_ms = 1_800_000;
+        two.added_at = 200;
+        database.upsert_book(&two).unwrap();
+
+        let mut three = sample_book();
+        three.book_id = "b3".into();
+        three.file_path = "/library/c.m4b".into();
+        three.title = "Spring Morning".into();
+        three.author = Some("Carol Narrator".into());
+        three.duration_ms = 900_000;
+        three.added_at = 300;
+        database.upsert_book(&three).unwrap();
+
+        // Substring filter across title/author/narrator, case-insensitive.
+        let hits = database
+            .search_books(Some("winter"), BookSort::Title, false, None, 0)
+            .unwrap();
+        assert_eq!(
+            hits.iter().map(|b| b.title.as_str()).collect::<Vec<_>>(),
+            ["The Long Winter", "Winter Tales"]
+        );
+
+        // Wildcards are escaped: "win_ter" must match literally, not as a pattern.
+        let wild = database
+            .search_books(Some("win_ter"), BookSort::Title, false, None, 0)
+            .unwrap();
+        assert!(wild.is_empty());
+
+        // Sorting by duration, descending.
+        let by_duration = database
+            .search_books(None, BookSort::DurationMs, true, None, 0)
+            .unwrap();
+        assert_eq!(
+            by_duration
+                .iter()
+                .map(|b| b.duration_ms)
+                .collect::<Vec<_>>(),
+            [3_600_000, 1_800_000, 900_000]
+        );
+
+        // Pagination: page size 1, second page starts at the third item.
+        let page = database
+            .search_books(None, BookSort::AddedAt, false, Some(1), 2)
+            .unwrap();
+        assert_eq!(page.len(), 1);
+        assert_eq!(page[0].book_id, "b3");
+
+        // No query, no sort: still returns everything in deterministic order.
+        let all = database
+            .search_books(None, BookSort::AddedAt, true, None, 0)
+            .unwrap();
+        assert_eq!(all.len(), 3);
     }
 }
