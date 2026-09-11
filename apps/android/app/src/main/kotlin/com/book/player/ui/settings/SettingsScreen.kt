@@ -52,6 +52,9 @@ fun SettingsScreen(
     onPaywallClick: () -> Unit = {},
     onDonateClick: () -> Unit = {},
     onWhyProClick: () -> Unit = {},
+    onStatsClick: () -> Unit = {},
+    onBackupClick: () -> Unit = {},
+    onRestoreClick: () -> Unit = {},
     isProForAudio: Boolean = true,
     onShowChapterMarksChanged: ((Boolean) -> Unit)? = null
 ) {
@@ -285,6 +288,27 @@ fun SettingsScreen(
                         icon = Icons.Default.Delete,
                         destructive = true,
                         onClick = {}
+                    )
+                    SettingsDivider()
+                    SettingsItem(
+                        title = "Statistics",
+                        subtitle = "Hours banked, finished books, library size",
+                        icon = Icons.Default.BarChart,
+                        onClick = onStatsClick
+                    )
+                    SettingsDivider()
+                    SettingsItem(
+                        title = "Backup library data",
+                        subtitle = "Save positions, bookmarks and settings to a file",
+                        icon = Icons.Default.Save,
+                        onClick = onBackupClick
+                    )
+                    SettingsDivider()
+                    SettingsItem(
+                        title = "Restore",
+                        subtitle = "Restore positions, bookmarks and settings from a file",
+                        icon = Icons.Default.Restore,
+                        onClick = onRestoreClick
                     )
                 }
             }

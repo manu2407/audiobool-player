@@ -18,6 +18,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.math.abs
@@ -61,6 +63,12 @@ class PlayerController(
         const val EQ_BANDS_PREFIX = "eq_bands_"
         private const val SETTING_EQ_PRESET_GLOBAL = "audio_eq_preset"
         private const val SETTING_EQ_BANDS_GLOBAL = "audio_eq_bands"
+        // Finished-book archive (features.md Storage P1): visible BookPlayer/DataStatics/
+        // folder inside the library root — cover snapshots + append-only metadata index.
+        private const val ARCHIVE_ROOT_DIR = "BookPlayer/DataStatics"
+        private const val ARCHIVE_COVERS_DIR = "covers"
+        private const val ARCHIVE_INDEX_FILE = "archive.jsonl"
+        private val archiveJson = Json { ignoreUnknownKeys = true }
     }
 
     private val _currentBook = MutableStateFlow<BookSummary?>(null)
@@ -153,6 +161,9 @@ class PlayerController(
                         "Completion",
                         "Finished '${book.title}' — free $sizeMb MB? (position=$position duration=$duration)"
                     )
+                    // Best-effort archive snapshot; guarded internally so it can
+                    // never break playback or the completion prompt.
+                    viewModelScope.launch { snapshotFinishedBookArchive(book) }
                 }
             }
             .launchIn(viewModelScope)
@@ -454,6 +465,64 @@ class PlayerController(
         }
     }
 
+    /**
+     * Snapshots a finished book's cover + metadata into
+     * `<libraryRoot>/BookPlayer/DataStatics/` (`covers/<fingerprint>.jpg` plus one
+     * appended line in `archive.jsonl`).
+     *
+     * Best-effort by design: the library root may be missing (no folder picked),
+     * the volume may be read-only/full, or the cover may be gone. Every step is
+     * guarded so archive failures never break playback or completion UI.
+     * Runs on Dispatchers.IO, fire-and-forget from the completion collector.
+     */
+    private suspend fun snapshotFinishedBookArchive(book: BookSummary) = withContext(Dispatchers.IO) {
+        try {
+            val rootPath = repository.getSelectedFolder()?.path ?: return@withContext
+            val base = File(rootPath, ARCHIVE_ROOT_DIR)
+            val coversDir = File(base, ARCHIVE_COVERS_DIR)
+            if (!coversDir.exists() && !coversDir.mkdirs()) return@withContext
+            // Fingerprints are hex from the scanner, but sanitize anyway so the
+            // file name is always FAT-safe. Falls back to book_id when blank.
+            val safeFingerprint = book.fingerprint.map { c ->
+                if (c.isLetterOrDigit() || c == '-' || c == '_') c else '_'
+            }.joinToString("").takeIf { it.isNotBlank() } ?: book.book_id
+            try {
+                val src = book.cover_art_path?.let { File(it) }
+                val dest = File(coversDir, "$safeFingerprint.jpg")
+                if (src != null && src.exists() && !dest.exists()) src.copyTo(dest)
+            } catch (_: Exception) {
+                // Cover snapshot is optional; metadata below still lands.
+            }
+            try {
+                val index = File(base, ARCHIVE_INDEX_FILE)
+                // archive.jsonl is an append-only log; skip when this fingerprint
+                // is already indexed (e.g. user replayed the final seconds).
+                val alreadyArchived = if (index.exists()) {
+                    runCatching { index.readText().contains(safeFingerprint) }.getOrDefault(false)
+                } else false
+                if (!alreadyArchived) {
+                    val entry = ArchivedBook(
+                        book_id = book.book_id,
+                        fingerprint = book.fingerprint,
+                        title = book.title,
+                        author = book.author,
+                        narrator = book.narrator,
+                        series = book.series,
+                        duration_ms = book.duration_ms,
+                        file_size = book.file_size,
+                        format = book.format,
+                        completed_at = System.currentTimeMillis()
+                    )
+                    index.appendText(archiveJson.encodeToString(ArchivedBook.serializer(), entry) + "\n")
+                }
+            } catch (_: Exception) {
+                // Index write failed; cover snapshot (if any) still stands.
+            }
+        } catch (_: Throwable) {
+            // Archive must never break playback.
+        }
+    }
+
     /** Consume the one-shot completion event after UI shows the Snackbar. */
     fun consumeCompleted() {
         _completedBook.value = null
@@ -510,3 +579,22 @@ class PlayerController(
         PlayerRef.onJumpChapter = null
     }
 }
+
+/**
+ * One line in `BookPlayer/DataStatics/archive.jsonl`: the durable record of a
+ * finished book, keyed by scanner fingerprint so it survives file renames and
+ * survives the audio file itself being deleted to free storage.
+ */
+@Serializable
+internal data class ArchivedBook(
+    val book_id: String,
+    val fingerprint: String,
+    val title: String,
+    val author: String? = null,
+    val narrator: String? = null,
+    val series: String? = null,
+    val duration_ms: Long = 0L,
+    val file_size: Long = 0L,
+    val format: String? = null,
+    val completed_at: Long = 0L
+)

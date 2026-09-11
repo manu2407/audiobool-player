@@ -44,6 +44,9 @@ import com.book.player.playback.PlayerController
 import com.book.player.ui.components.AudioboolBackground
 import com.book.player.ui.components.GlassCard
 import com.book.player.ui.library.components.BookCover
+import com.book.player.ui.library.components.BookDetailsSheet
+import com.book.player.ui.library.components.LibraryPullToRefresh
+import com.book.player.ui.library.components.LibraryShimmer
 import com.book.player.ui.theme.BookPlayerTheme
 import com.book.player.util.StoragePathResolver
 import kotlinx.coroutines.launch
@@ -79,6 +82,8 @@ fun LibraryScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var pendingDelete by remember { mutableStateOf<BookSummary?>(null) }
+    // Per-book overflow "Details" sheet (Grid + List menus).
+    var detailsBook by remember { mutableStateOf<BookSummary?>(null) }
 
     // Completion detection snackbar: observe PlayerController.completedBook (one-shot per book)
     val completedBook by playerController?.completedBook?.collectAsState() ?: remember { mutableStateOf<BookSummary?>(null) }
@@ -122,9 +127,13 @@ fun LibraryScreen(
                         val toDelete = book
                         pendingDelete = null
                         scope.launch {
-                            viewModel.deleteBook(context, toDelete)
+                            val deleted = viewModel.deleteBook(context, toDelete)
                             viewModel.refreshBooks()
-                            snackbarHostState.showSnackbar("Deleted '${toDelete.title}'")
+                            if (deleted) {
+                                snackbarHostState.showSnackbar("Deleted '${toDelete.title}'")
+                            } else {
+                                snackbarHostState.showSnackbar("Couldn't delete '${toDelete.title}'")
+                            }
                         }
                     }
                 ) {
@@ -140,6 +149,11 @@ fun LibraryScreen(
             titleContentColor = BookPlayerTheme.colors.textPrimary,
             textContentColor = BookPlayerTheme.colors.textSecondary
         )
+    }
+
+    // Per-book details sheet — null-safe rows, dismissed on tap-outside/back.
+    detailsBook?.let { book ->
+        BookDetailsSheet(book = book, onDismiss = { detailsBook = null })
     }
 
     AudioboolBackground {
@@ -186,29 +200,43 @@ fun LibraryScreen(
                 }
 
                 Box(modifier = Modifier.weight(1f)) {
-                    if (uiState.books.isEmpty() && !uiState.isLoading) {
-                        EmptyLibraryView(onFolderClick = effectiveFolderClick, isAddGated = isAddGated, onProClick = onProClick)
-                    } else {
-                        LibraryContent(
-                            books = uiState.books,
-                            filteredBooks = uiState.filteredBooks,
-                            viewMode = uiState.viewMode,
-                            onViewModeChanged = viewModel::onViewModeChanged,
-                            currentSort = uiState.sortOption,
-                            onSortOptionChanged = viewModel::onSortOptionChanged,
-                            onBookClick = onBookClick,
-                            onPlayClick = onPlayClick,
-                            onDeleteClick = { pendingDelete = it },
-                            onFavoriteClick = { book ->
-                                scope.launch {
-                                    viewModel.setFavorite(book.book_id, !book.is_favorite)
-                                }
-                            },
-                            searchQuery = uiState.searchQuery,
-                            category = uiState.category,
-                            onClearSearch = { viewModel.onSearchQueryChanged("") },
-                            onSeeAll = onSeeAll
-                        )
+                    when {
+                        uiState.isLoading && uiState.books.isEmpty() -> {
+                            // First listing in flight / scan on empty library:
+                            // shimmer placeholders instead of content or empty art.
+                            LibraryShimmer(viewMode = uiState.viewMode)
+                        }
+                        uiState.books.isEmpty() -> {
+                            EmptyLibraryView(onFolderClick = effectiveFolderClick, isAddGated = isAddGated, onProClick = onProClick)
+                        }
+                        else -> {
+                            LibraryPullToRefresh(
+                                isRefreshing = scanStatus.isScanning,
+                                onRefresh = viewModel::refreshBooks
+                            ) {
+                                LibraryContent(
+                                    books = uiState.books,
+                                    filteredBooks = uiState.filteredBooks,
+                                    viewMode = uiState.viewMode,
+                                    onViewModeChanged = viewModel::onViewModeChanged,
+                                    currentSort = uiState.sortOption,
+                                    onSortOptionChanged = viewModel::onSortOptionChanged,
+                                    onBookClick = onBookClick,
+                                    onPlayClick = onPlayClick,
+                                    onDeleteClick = { pendingDelete = it },
+                                    onDetailsClick = { detailsBook = it },
+                                    onFavoriteClick = { book ->
+                                        scope.launch {
+                                            viewModel.setFavorite(book.book_id, !book.is_favorite)
+                                        }
+                                    },
+                                    searchQuery = uiState.searchQuery,
+                                    category = uiState.category,
+                                    onClearSearch = { viewModel.onSearchQueryChanged("") },
+                                    onSeeAll = onSeeAll
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -461,7 +489,7 @@ private fun LibraryHeader(
                     .height(48.dp),
                 placeholder = {
                     Text(
-                        text = "Search books or authors...",
+                        text = "Search books, authors, or chapters...",
                         style = MaterialTheme.typography.bodyMedium,
                         color = BookPlayerTheme.colors.textMuted
                     )
@@ -580,6 +608,7 @@ private fun LibraryContent(
     onBookClick: (BookSummary) -> Unit,
     onPlayClick: (BookSummary) -> Unit,
     onDeleteClick: (BookSummary) -> Unit = {},
+    onDetailsClick: (BookSummary) -> Unit = {},
     onFavoriteClick: (BookSummary) -> Unit = {},
     searchQuery: String = "",
     category: LibraryCategory = LibraryCategory.All,
@@ -605,7 +634,7 @@ private fun LibraryContent(
 
     if (viewMode == LibraryViewMode.Grid) {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
+            columns = GridCells.Adaptive(minSize = 160.dp),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(BookPlayerTheme.spacing.medium),
@@ -625,7 +654,7 @@ private fun LibraryContent(
                 )
             }
             items(filteredBooks, key = { it.book_id }) { book ->
-                GridBookItem(book, onClick = { onBookClick(book) }, onPlayClick = { onPlayClick(book) }, onDeleteClick = { onDeleteClick(book) }, onFavoriteClick = { onFavoriteClick(book) })
+                GridBookItem(book, onClick = { onBookClick(book) }, onPlayClick = { onPlayClick(book) }, onDeleteClick = { onDeleteClick(book) }, onDetailsClick = { onDetailsClick(book) }, onFavoriteClick = { onFavoriteClick(book) })
             }
         }
     } else {
@@ -648,7 +677,7 @@ private fun LibraryContent(
                 )
             }
             items(filteredBooks, key = { it.book_id }) { book ->
-                ListBookItem(book, onClick = { onBookClick(book) }, onPlayClick = { onPlayClick(book) }, onDeleteClick = { onDeleteClick(book) }, onFavoriteClick = { onFavoriteClick(book) })
+                ListBookItem(book, onClick = { onBookClick(book) }, onPlayClick = { onPlayClick(book) }, onDeleteClick = { onDeleteClick(book) }, onDetailsClick = { onDetailsClick(book) }, onFavoriteClick = { onFavoriteClick(book) })
             }
         }
     }
@@ -922,6 +951,7 @@ private fun GridBookItem(
     onClick: () -> Unit,
     onPlayClick: () -> Unit,
     onDeleteClick: () -> Unit = {},
+    onDetailsClick: () -> Unit = {},
     onFavoriteClick: () -> Unit = {}
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -980,6 +1010,16 @@ private fun GridBookItem(
                         onClick = {
                             showMenu = false
                             onFavoriteClick()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Details") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Info, contentDescription = null)
+                        },
+                        onClick = {
+                            showMenu = false
+                            onDetailsClick()
                         }
                     )
                     DropdownMenuItem(
@@ -1109,6 +1149,7 @@ private fun ListBookItem(
     onClick: () -> Unit,
     onPlayClick: () -> Unit,
     onDeleteClick: () -> Unit = {},
+    onDetailsClick: () -> Unit = {},
     onFavoriteClick: () -> Unit = {}
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -1205,6 +1246,16 @@ private fun ListBookItem(
                         }
                     )
                     DropdownMenuItem(
+                        text = { Text("Details") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Info, contentDescription = null)
+                        },
+                        onClick = {
+                            showMenu = false
+                            onDetailsClick()
+                        }
+                    )
+                    DropdownMenuItem(
                         text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
                         leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                         onClick = {
@@ -1244,7 +1295,7 @@ private fun EmptyResultsView(
         searchQuery.isNotBlank() -> Triple(
             Icons.Default.SearchOff,
             "No results for '${searchQuery.trim()}'",
-            "Try a different title or author."
+            "Try a different title, author, or chapter."
         )
         category == LibraryCategory.InProgress -> Triple(
             Icons.Default.Timelapse,
@@ -1463,7 +1514,8 @@ private fun EmptyLibraryView(
     }
 }
 
-private fun formatDuration(ms: Long): String {
+/** "3h 5m" / "42m". Shared with the Details sheet; kept unit-tested. */
+internal fun formatDuration(ms: Long): String {
     val totalSeconds = ms / 1000
     val hours = totalSeconds / 3600
     val minutes = (totalSeconds % 3600) / 60

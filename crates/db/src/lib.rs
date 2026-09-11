@@ -413,10 +413,13 @@ WHERE file_path = ?4
 
 /// Searches and pages the library entirely in SQL.
 ///
-/// `query` matches title, author, and narrator with a case-insensitive
-/// substring (`%query%`); `%`/`_`/`\` in the query are escaped so they match
-/// literally. `sort`/`desc` select the ordering (whitelisted columns only),
-/// and `limit`/`offset` page the results for large libraries.
+/// `query` matches title, author, narrator, and chapter titles with a
+/// case-insensitive substring (`%query%`); `%`/`_`/`\` in the query are
+/// escaped so they match literally. Chapter matching is an `EXISTS` subquery
+/// on the chapters table for the same book, reusing the single escaped
+/// parameter (no extra bind, no extra query). `sort`/`desc` select the
+/// ordering (whitelisted columns only), and `limit`/`offset` page the results
+/// for large libraries.
 pub fn search_books(
     &self,
     query: Option<&str>,
@@ -437,7 +440,10 @@ pub fn search_books(
         sql.push_str(&format!(
             " WHERE (b.title LIKE ?{index} ESCAPE '\\' COLLATE NOCASE \
              OR b.author LIKE ?{index} ESCAPE '\\' COLLATE NOCASE \
-             OR b.narrator LIKE ?{index} ESCAPE '\\' COLLATE NOCASE)"
+             OR b.narrator LIKE ?{index} ESCAPE '\\' COLLATE NOCASE \
+             OR EXISTS (SELECT 1 FROM chapters \
+             WHERE chapters.book_id = b.book_id \
+             AND chapters.title LIKE ?{index} ESCAPE '\\' COLLATE NOCASE))"
         ));
         values.push(Value::Text(format!("%{escaped}%")));
         index += 1;
@@ -1272,6 +1278,107 @@ mod tests {
             .search_books(None, BookSort::AddedAt, true, None, 0)
             .unwrap();
         assert_eq!(all.len(), 3);
+    }
+
+    #[test]
+    fn search_books_also_matches_chapter_titles() {
+        let mut database = Database::open_in_memory().unwrap();
+
+        let mut one = sample_book();
+        one.book_id = "c1".into();
+        one.file_path = "/library/c1.m4b".into();
+        one.title = "A Quiet Novel".into();
+        one.author = Some("Jane Doe".into());
+        one.narrator = Some("John Smith".into());
+        database.upsert_book(&one).unwrap();
+        database
+            .save_chapters(
+                "c1",
+                &[
+                    ChapterRecord {
+                        chapter_id: "c1-ch1".into(),
+                        book_id: "c1".into(),
+                        title: "The Lighthouse Keeper".into(),
+                        start_ms: 0,
+                        end_ms: 60_000,
+                        chapter_index: 0,
+                    },
+                    ChapterRecord {
+                        chapter_id: "c1-ch2".into(),
+                        book_id: "c1".into(),
+                        title: "A Calm Evening".into(),
+                        start_ms: 60_000,
+                        end_ms: 120_000,
+                        chapter_index: 1,
+                    },
+                ],
+            )
+            .unwrap();
+
+        let mut two = sample_book();
+        two.book_id = "c2".into();
+        two.file_path = "/library/c2.m4b".into();
+        two.title = "Another Story".into();
+        two.author = Some("Someone Else".into());
+        two.narrator = None;
+        database.upsert_book(&two).unwrap();
+        database
+            .save_chapters(
+                "c2",
+                &[ChapterRecord {
+                    chapter_id: "c2-ch1".into(),
+                    book_id: "c2".into(),
+                    title: "Unrelated Chapter".into(),
+                    start_ms: 0,
+                    end_ms: 60_000,
+                    chapter_index: 0,
+                }],
+            )
+            .unwrap();
+
+        // Matches only via the chapter title — book title/author/narrator
+        // contain none of these words.
+        let hits = database
+            .search_books(Some("lighthouse"), BookSort::Title, false, None, 0)
+            .unwrap();
+        assert_eq!(
+            hits.iter().map(|b| b.book_id.as_str()).collect::<Vec<_>>(),
+            ["c1"]
+        );
+
+        // Case-insensitive chapter match.
+        let hits = database
+            .search_books(Some("CALM evening"), BookSort::Title, false, None, 0)
+            .unwrap();
+        assert_eq!(
+            hits.iter().map(|b| b.book_id.as_str()).collect::<Vec<_>>(),
+            ["c1"]
+        );
+
+        // LIKE wildcards in the query stay escaped for chapter titles too.
+        let wild = database
+            .search_books(Some("light_house"), BookSort::Title, false, None, 0)
+            .unwrap();
+        assert!(wild.is_empty());
+
+        // A book whose chapters were replaced no longer matches the old title.
+        database
+            .save_chapters(
+                "c1",
+                &[ChapterRecord {
+                    chapter_id: "c1-ch1".into(),
+                    book_id: "c1".into(),
+                    title: "Something Entirely Different".into(),
+                    start_ms: 0,
+                    end_ms: 60_000,
+                    chapter_index: 0,
+                }],
+            )
+            .unwrap();
+        let stale = database
+            .search_books(Some("lighthouse"), BookSort::Title, false, None, 0)
+            .unwrap();
+        assert!(stale.is_empty());
     }
 
     #[test]

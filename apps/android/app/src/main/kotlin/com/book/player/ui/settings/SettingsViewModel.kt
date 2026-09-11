@@ -26,6 +26,11 @@ class SettingsViewModel(
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
     init {
+        refreshSettings()
+    }
+
+    /** Re-reads all settings (used after a backup restore replaces them). */
+    fun refreshSettings() {
         loadSettings()
     }
 

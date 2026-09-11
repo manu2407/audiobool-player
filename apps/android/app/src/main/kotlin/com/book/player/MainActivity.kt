@@ -54,6 +54,9 @@ import com.book.player.ui.repair.RepairViewModel
 import com.book.player.ui.settings.MediaButtonRemapScreen
 import com.book.player.ui.settings.SettingsScreen
 import com.book.player.ui.settings.SettingsViewModel
+import com.book.player.ui.settings.exportBackup
+import com.book.player.ui.settings.importBackup
+import com.book.player.ui.stats.StatsScreen
 import com.book.player.ui.theme.BookPlayerTheme
 import com.book.player.util.StoragePathResolver
 import java.io.File
@@ -111,9 +114,11 @@ class MainActivity : ComponentActivity() {
                 var showMediaButtons by remember { mutableStateOf(false) }
                 var showWhyPro by remember { mutableStateOf(false) }
                 var showWhyProNudge by remember { mutableStateOf(false) }
+                var showStats by remember { mutableStateOf(false) }
 
                 val entitlementState by entitlementRepository.state.collectAsState()
                 val showTrialConsent = entitlementState.needsConsent
+                val libraryBooks by repository.books.collectAsState()
 
                 fun launchDonate() {
                     try {
@@ -211,6 +216,44 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Single-file backup (SAF CreateDocument) / restore (SAF OpenDocument).
+                // Orchestration lives in ui.settings.BackupRestore; launchers here
+                // follow the same rememberLauncherForActivityResult pattern as pickFolder.
+                val backupLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.CreateDocument("application/json")
+                ) { uri: Uri? ->
+                    uri?.let {
+                        scope.launch {
+                            try {
+                                val backup = exportBackup(repository, this@MainActivity, it)
+                                snackbarHostState.showSnackbar(
+                                    "Backup saved: ${backup.positions.size} positions, ${backup.bookmarks.size} bookmarks."
+                                )
+                            } catch (_: Exception) {
+                                snackbarHostState.showSnackbar("Backup failed. Storage may be unavailable.")
+                            }
+                        }
+                    }
+                }
+                val restoreLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument()
+                ) { uri: Uri? ->
+                    uri?.let {
+                        scope.launch {
+                            try {
+                                val summary = importBackup(repository, this@MainActivity, it)
+                                settingsViewModel.refreshSettings()
+                                snackbarHostState.showSnackbar(
+                                    "Restored ${summary.positions} positions, " +
+                                        "${summary.bookmarksAdded} bookmarks, ${summary.settings} settings."
+                                )
+                            } catch (_: Exception) {
+                                snackbarHostState.showSnackbar("Couldn't read that backup file. Pick an Audiobool backup JSON.")
+                            }
+                        }
+                    }
+                }
+
                 if (currentScreen == Screen.Player) {
                     BackHandler { currentScreen = Screen.Library }
                 }
@@ -234,6 +277,9 @@ class MainActivity : ComponentActivity() {
                 }
                 if (showWhyProNudge) {
                     BackHandler { showWhyProNudge = false }
+                }
+                if (showStats) {
+                    BackHandler { showStats = false }
                 }
                 // Notification/lockscreen tap: jump straight to the Player screen.
                 LaunchedEffect(pendingOpenPlayer.value) {
@@ -266,7 +312,7 @@ class MainActivity : ComponentActivity() {
                     containerColor = MaterialTheme.colorScheme.background,
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
-                        if (!showTrialConsent && !showRepair && !showEqualizer && !showEnhancements && !showPaywall && !showMediaButtons && !showWhyPro && !showWhyProNudge) {
+                        if (!showTrialConsent && !showRepair && !showEqualizer && !showEnhancements && !showPaywall && !showMediaButtons && !showWhyPro && !showWhyProNudge && !showStats) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -331,6 +377,11 @@ class MainActivity : ComponentActivity() {
                             )
                         } else if (showMediaButtons) {
                             MediaButtonRemapScreen(onBackClick = { showMediaButtons = false })
+                        } else if (showStats) {
+                            StatsScreen(
+                                books = libraryBooks,
+                                onBackClick = { showStats = false }
+                            )
                         } else {
                         when (currentScreen) {
                             Screen.Library -> {
@@ -382,6 +433,9 @@ class MainActivity : ComponentActivity() {
                                     onPaywallClick = { showPaywall = true },
                                     onDonateClick = { launchDonate() },
                                     onWhyProClick = { showWhyPro = true },
+                                    onStatsClick = { showStats = true },
+                                    onBackupClick = { backupLauncher.launch("audiobool-backup.json") },
+                                    onRestoreClick = { restoreLauncher.launch(arrayOf("application/json")) },
                                     isProForAudio = entitlementState.isPro || entitlementState.trialActive,
                                     onShowChapterMarksChanged = { playerController.setShowChapterMarks(it) }
                                 )

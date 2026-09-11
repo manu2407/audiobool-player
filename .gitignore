@@ -39,3 +39,9 @@ apps/android/app/release/
 *.jks
 *.keystore
 apps/android/KEYS_TMP.md
+
+# Gradle / build outputs — never commit
+.gradle/
+**/.gradle/
+*.apk
+*.aab

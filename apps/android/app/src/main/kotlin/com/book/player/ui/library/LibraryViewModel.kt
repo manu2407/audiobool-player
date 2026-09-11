@@ -71,12 +71,24 @@ internal fun SortOption.toSql(): Pair<String, Boolean> = when (this) {
     SortOption.Size -> "file_size" to true
 }
 
+/**
+ * Loading-shimmer gate for the Library.
+ *
+ * True only while the first SQL listing is still in flight (the collector has
+ * not emitted yet — the ViewModel starts with `isLoading = true` to cover
+ * that window) or while a scan is running against an empty library. False in
+ * every other case — in particular once books exist, so a manual refresh
+ * never shimmers over content.
+ */
+internal fun computeIsLibraryLoading(booksEmpty: Boolean, isScanning: Boolean): Boolean =
+    booksEmpty && isScanning
+
 @OptIn(FlowPreview::class)
 class LibraryViewModel(
     private val repository: AudioboolRepository
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(LibraryUiState())
+    private val _uiState = MutableStateFlow(LibraryUiState(isLoading = true))
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
 
     // Bumped whenever the listing must re-query even though the query, sort
@@ -116,7 +128,14 @@ class LibraryViewModel(
                 val filtered = searched.filter { matchesCategory(it, category) }
                 Triple(books, filtered, scanStatus)
             }.collect { (books, filtered, scanStatus) ->
-                _uiState.update { it.copy(books = books, filteredBooks = filtered, scanStatus = scanStatus) }
+                // Loading covers the first listing (initial state is true until
+                // this first emission) and scans against an empty library.
+                // Once books exist this is always false, so refreshes never
+                // shimmer over content.
+                val loading = computeIsLibraryLoading(books.isEmpty(), scanStatus.isScanning)
+                _uiState.update {
+                    it.copy(books = books, filteredBooks = filtered, scanStatus = scanStatus, isLoading = loading)
+                }
             }
         }
 
