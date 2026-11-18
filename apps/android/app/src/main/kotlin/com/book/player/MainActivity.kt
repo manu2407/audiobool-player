@@ -11,16 +11,24 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayCircle
@@ -28,7 +36,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -36,6 +43,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.book.player.playback.PlayerController
 import com.book.player.ui.audio.AudioEnhancementsScreen
 import com.book.player.ui.audio.EqualizerScreen
+import com.book.player.ui.components.AppleGlassBar
 import com.book.player.ui.components.DockDestination
 import com.book.player.ui.components.FloatingDockNav
 import com.book.player.ui.components.NowPlayingBar
@@ -59,12 +67,15 @@ import com.book.player.ui.settings.importBackup
 import com.book.player.ui.stats.StatsScreen
 import com.book.player.ui.theme.BookPlayerTheme
 import com.book.player.util.StoragePathResolver
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.haze
 import java.io.File
 import kotlinx.coroutines.launch
 
 enum class Screen(val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
     Library("Library", Icons.Default.AutoStories, Icons.Default.AutoStories),
     Player("Player", Icons.Default.Headphones, Icons.Default.PlayCircle),
+    Discover("Discover", Icons.Default.Explore, Icons.Default.Explore),
     History("History", Icons.Default.History, Icons.Default.History),
     Settings("Settings", Icons.Default.Tune, Icons.Default.Settings)
 }
@@ -85,6 +96,7 @@ class MainActivity : ComponentActivity() {
         if (intent.action == ACTION_OPEN_PLAYER) pendingOpenPlayer.value = true
     }
 
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent?.action == ACTION_OPEN_PLAYER) pendingOpenPlayer.value = true
@@ -106,7 +118,39 @@ class MainActivity : ComponentActivity() {
             val settingsState by settingsViewModel.uiState.collectAsState()
 
             BookPlayerTheme(preset = settingsState.themePreset) {
-                var currentScreen by remember { mutableStateOf(Screen.Library) }
+                // Clean-V0 Discover gate: tab exists only while at least one
+                // API plugin is enabled in Settings → API Plugins.
+                val discoveryVisible = settingsState.discoveryEnabled
+                val visibleScreens = remember(discoveryVisible) {
+                    if (discoveryVisible) Screen.entries
+                    else Screen.entries.filter { it != Screen.Discover }
+                }
+                val pagerState = rememberPagerState(initialPage = 0) { visibleScreens.size }
+                val currentScreen = visibleScreens.getOrElse(pagerState.currentPage) { Screen.Library }
+                val scope = rememberCoroutineScope()
+
+                fun navigateToScreen(target: Screen) {
+                    val targetIndex = visibleScreens.indexOf(target)
+                    if (targetIndex >= 0) {
+                        scope.launch {
+                            pagerState.animateScrollToPage(
+                                page = targetIndex,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioLowBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            )
+                        }
+                    }
+                }
+
+                // If the user disables the last source while on Discover,
+                // fall back to Library instead of stranding navigation.
+                LaunchedEffect(discoveryVisible) {
+                    if (!discoveryVisible && currentScreen == Screen.Discover) {
+                        navigateToScreen(Screen.Library)
+                    }
+                }
                 var showRepair by remember { mutableStateOf(false) }
                 var showEqualizer by remember { mutableStateOf(false) }
                 var showEnhancements by remember { mutableStateOf(false) }
@@ -164,8 +208,38 @@ class MainActivity : ComponentActivity() {
                     }
                 )
 
+                val discoveryViewModel: com.book.player.discovery.DiscoveryViewModel = viewModel(
+                    factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+                        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                            @Suppress("UNCHECKED_CAST")
+                            return com.book.player.discovery.DiscoveryViewModel(
+                                repository = com.book.player.discovery.DiscoveryRepository(
+                                    ravebsdConfig = {
+                                        // A cleared field stores "", not null; fall
+                                        // back to the defaults so the app keeps working.
+                                        val endpoint = repository.getSetting(
+                                            com.book.player.discovery.DiscoveryKeys.RAVEBSD_ENDPOINT_KEY
+                                        )?.takeIf { it.isNotBlank() }
+                                            ?: com.book.player.discovery.plugins.RavebsdPlugin.DEFAULT_ENDPOINT
+                                        val key = repository.getSetting(
+                                            com.book.player.discovery.DiscoveryKeys.RAVEBSD_API_KEY_KEY
+                                        )?.takeIf { it.isNotBlank() }
+                                            ?: com.book.player.discovery.plugins.RavebsdPlugin.DEFAULT_API_KEY
+                                        endpoint to key
+                                    }
+                                ),
+                                libraryTreeUri = { repository.getSetting("library_tree_uri") },
+                                contentResolver = { application.contentResolver },
+                                onLibraryChanged = { libraryViewModel.refreshBooks() }
+                            ) as T
+                        }
+                    }
+                )
+
                 val snackbarHostState = remember { SnackbarHostState() }
-                val scope = rememberCoroutineScope()
+                // Shared frosted-glass state: screen content registers here via
+                // hazeChild, the dock + mini-player blur it via haze.
+                val hazeState = remember { HazeState() }
 
                 val launcher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocumentTree()
@@ -255,7 +329,10 @@ class MainActivity : ComponentActivity() {
                 }
 
                 if (currentScreen == Screen.Player) {
-                    BackHandler { currentScreen = Screen.Library }
+                    BackHandler { navigateToScreen(Screen.Library) }
+                }
+                if (currentScreen == Screen.Discover) {
+                    BackHandler { navigateToScreen(Screen.Library) }
                 }
                 if (showRepair) {
                     BackHandler { showRepair = false }
@@ -281,10 +358,17 @@ class MainActivity : ComponentActivity() {
                 if (showStats) {
                     BackHandler { showStats = false }
                 }
-                // Notification/lockscreen tap: jump straight to the Player screen.
-                LaunchedEffect(pendingOpenPlayer.value) {
+                // Notification/lockscreen/widget tap: jump straight to the Player screen.
+                LaunchedEffect(pendingOpenPlayer.value, libraryBooks) {
                     if (pendingOpenPlayer.value) {
-                        currentScreen = Screen.Player
+                        if (playerController.currentBook.value == null && libraryBooks.isNotEmpty()) {
+                            val candidate = libraryBooks.filter { (it.last_played_at ?: 0L) > 0L }
+                                .maxByOrNull { it.last_played_at ?: 0L }
+                                ?: libraryBooks.maxByOrNull { it.added_at }
+                                ?: libraryBooks.firstOrNull()
+                            candidate?.let { playerController.loadBook(it) }
+                        }
+                        navigateToScreen(Screen.Player)
                         pendingOpenPlayer.value = false
                     }
                 }
@@ -304,7 +388,7 @@ class MainActivity : ComponentActivity() {
                         if (showPaywall) showPaywall = false
                         if (showWhyPro) showWhyPro = false
                         if (showWhyProNudge) showWhyProNudge = false
-                        currentScreen = Screen.Library
+                        navigateToScreen(Screen.Library)
                     }
                 }
 
@@ -313,33 +397,57 @@ class MainActivity : ComponentActivity() {
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
                         if (!showTrialConsent && !showRepair && !showEqualizer && !showEnhancements && !showPaywall && !showMediaButtons && !showWhyPro && !showWhyProNudge && !showStats) {
-                            Column(
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .navigationBarsPadding()
-                                    .padding(horizontal = 16.dp)
-                            ) {
-                                if (currentScreen != Screen.Player) {
-                                    NowPlayingBar(
-                                        controller = playerController,
-                                        onBarClick = { currentScreen = Screen.Player },
-                                        modifier = Modifier.padding(bottom = 8.dp)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                MaterialTheme.colorScheme.background.copy(alpha = 0.55f),
+                                                MaterialTheme.colorScheme.background.copy(alpha = 0.92f)
+                                            )
+                                        )
                                     )
-                                }
-                                FloatingDockNav(
-                                    selectedIndex = currentScreen.ordinal,
-                                    onDestinationSelected = { currentScreen = Screen.entries[it] },
-                                    destinations = Screen.entries.map {
-                                        DockDestination(it.label, it.icon, it.selectedIcon)
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                            ) {
+                                val currentPagerPosition = if (visibleScreens.isNotEmpty()) {
+                                    (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, (visibleScreens.size - 1).toFloat())
+                                } else 0f
+
+                                AppleGlassBar(
+                                    currentScreen = currentScreen,
+                                    visibleScreens = visibleScreens,
+                                    onDestinationSelected = { screen ->
+                                        navigateToScreen(screen)
                                     },
-                                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                                    playerController = playerController,
+                                    onOpenPlayer = {
+                                        navigateToScreen(Screen.Player)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    hazeState = hazeState,
+                                    pagerPosition = currentPagerPosition
                                 )
-                                Spacer(modifier = Modifier.height(10.dp))
                             }
                         }
                     }
                 ) { innerPadding ->
-                    Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                    // Full-bleed: content draws UNDER the floating glass dock so the
+                    // frosted glass has real pixels to blur as covers dissolve on scroll.
+                    // Screens reserve bottom clearance (BookPlayerTheme.glass) so the
+                    // last row scrolls clear. Top inset kept for the status bar.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = innerPadding.calculateTopPadding())
+                            .haze(
+                                state = hazeState,
+                                backgroundColor = MaterialTheme.colorScheme.background,
+                                blurRadius = 24.dp
+                            )
+                    ) {
                         if (showTrialConsent) {
                             TrialConsentDialog(
                                 onAccept = { scope.launch { entitlementRepository.recordTrialConsent(true) } },
@@ -383,80 +491,99 @@ class MainActivity : ComponentActivity() {
                                 onBackClick = { showStats = false }
                             )
                         } else {
-                        when (currentScreen) {
-                            Screen.Library -> {
-                                LibraryScreen(
-                                    viewModel = libraryViewModel,
-                                    playerController = playerController,
-                                    onBookClick = { book ->
-                                        playerController.loadBook(book)
-                                        currentScreen = Screen.Player
-                                    },
-                                    onPlayClick = { book ->
-                                        playerController.loadBook(book)
-                                        currentScreen = Screen.Player
-                                    },
-                                    onFolderClick = { pickFolder() },
-                                    showWhyProCard = !entitlementState.isPro && entitlementState.trialConsent != null,
-                                    onWhyProClick = { showWhyPro = true },
-                                    isPro = entitlementState.isPro || entitlementState.trialActive,
-                                    onProClick = { showPaywall = true },
-                                    onSeeAll = { libraryViewModel.onCategoryChanged(LibraryCategory.InProgress) },
-                                    onProfileClick = { currentScreen = Screen.Settings }
-                                )
-                            }
-                            Screen.Player -> {
-                                PlayerScreen(
-                                    controller = playerController,
-                                    onBackClick = { currentScreen = Screen.Library },
-                                    isPro = entitlementState.isPro || entitlementState.trialActive,
-                                    onProClick = { showPaywall = true }
-                                )
-                            }
-                            Screen.History -> {
-                                HistoryScreen(
-                                    viewModel = historyViewModel,
-                                    onBookClick = { book ->
-                                        playerController.loadBook(book)
-                                        currentScreen = Screen.Player
+                            HorizontalPager(
+                                state = pagerState,
+                                modifier = Modifier.fillMaxSize(),
+                                beyondBoundsPageCount = 1
+                            ) { page ->
+                                when (visibleScreens[page]) {
+                                    Screen.Library -> {
+                                        LibraryScreen(
+                                            viewModel = libraryViewModel,
+                                            playerController = playerController,
+                                            onBookClick = { book ->
+                                                playerController.loadBook(book)
+                                                navigateToScreen(Screen.Player)
+                                            },
+                                            onPlayClick = { book ->
+                                                playerController.loadBook(book)
+                                                navigateToScreen(Screen.Player)
+                                            },
+                                            onFolderClick = { pickFolder() },
+                                            showWhyProCard = !entitlementState.isPro && entitlementState.trialConsent != null,
+                                            onWhyProClick = { showWhyPro = true },
+                                            isPro = entitlementState.isPro || entitlementState.trialActive,
+                                            onProClick = { showPaywall = true },
+                                            onSeeAll = { libraryViewModel.onCategoryChanged(LibraryCategory.InProgress) },
+                                            onProfileClick = { navigateToScreen(Screen.Settings) }
+                                        )
                                     }
-                                )
-                            }
-                            Screen.Settings -> {
-                                SettingsScreen(
-                                    viewModel = settingsViewModel,
-                                    onFolderClick = { pickFolder() },
-                                    onRepairClick = { if (entitlementState.isPro || entitlementState.trialActive) showRepair = true else showPaywall = true },
-                                    onEqualizerClick = { if (entitlementState.isPro || entitlementState.trialActive) showEqualizer = true else showPaywall = true },
-                                    onEnhancementsClick = { if (entitlementState.isPro || entitlementState.trialActive) showEnhancements = true else showPaywall = true },
-                                    onMediaButtonsClick = { showMediaButtons = true },
-                                    onPaywallClick = { showPaywall = true },
-                                    onDonateClick = { launchDonate() },
-                                    onWhyProClick = { showWhyPro = true },
-                                    onStatsClick = { showStats = true },
-                                    onBackupClick = { backupLauncher.launch("bookplayer-backup.json") },
-                                    onRestoreClick = { restoreLauncher.launch(arrayOf("application/json")) },
-                                    isProForAudio = entitlementState.isPro || entitlementState.trialActive,
-                                    onShowChapterMarksChanged = { playerController.setShowChapterMarks(it) },
-                                    onSkipSilenceDefaultChanged = { playerController.setDefaultSkipSilence(it) },
-                                    booksForCleanup = libraryBooks,
-                                    onCleanupRescan = {
-                                        libraryViewModel.refreshBooks()
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Rescan started — invalid entries clear automatically.")
+                                    Screen.Player -> {
+                                        PlayerScreen(
+                                            controller = playerController,
+                                            onBackClick = { navigateToScreen(Screen.Library) },
+                                            isPro = entitlementState.isPro || entitlementState.trialActive,
+                                            onProClick = { showPaywall = true }
+                                        )
+                                    }
+                                    Screen.History -> {
+                                        HistoryScreen(
+                                            viewModel = historyViewModel,
+                                            onBookClick = { book ->
+                                                playerController.loadBook(book)
+                                                navigateToScreen(Screen.Player)
+                                            }
+                                        )
+                                    }
+                                    Screen.Discover -> {
+                                        if (discoveryVisible) {
+                                            com.book.player.ui.discovery.DiscoveryScreen(
+                                                viewModel = discoveryViewModel,
+                                                enabledPluginIds = settingsState.enabledPluginIds,
+                                                onOpenPlugins = { navigateToScreen(Screen.Settings) },
+                                                onPickFolder = { pickFolder() }
+                                            )
+                                        } else {
+                                            // Stale nav guard — should already have fallen back via LaunchedEffect.
+                                            navigateToScreen(Screen.Library)
                                         }
-                                    },
-                                    onOpenSleepTimer = {
-                                        playerController.requestSheet(PlayerController.PlayerSheetRequest.Sleep)
-                                        currentScreen = Screen.Player
-                                    },
-                                    onOpenBookmarks = {
-                                        playerController.requestSheet(PlayerController.PlayerSheetRequest.Bookmarks)
-                                        currentScreen = Screen.Player
                                     }
-                                )
+                                    Screen.Settings -> {
+                                        SettingsScreen(
+                                            viewModel = settingsViewModel,
+                                            onFolderClick = { pickFolder() },
+                                            onRepairClick = { if (entitlementState.isPro || entitlementState.trialActive) showRepair = true else showPaywall = true },
+                                            onEqualizerClick = { if (entitlementState.isPro || entitlementState.trialActive) showEqualizer = true else showPaywall = true },
+                                            onEnhancementsClick = { if (entitlementState.isPro || entitlementState.trialActive) showEnhancements = true else showPaywall = true },
+                                            onMediaButtonsClick = { showMediaButtons = true },
+                                            onPaywallClick = { showPaywall = true },
+                                            onDonateClick = { launchDonate() },
+                                            onWhyProClick = { showWhyPro = true },
+                                            onStatsClick = { showStats = true },
+                                            onBackupClick = { backupLauncher.launch("bookplayer-backup.json") },
+                                            onRestoreClick = { restoreLauncher.launch(arrayOf("application/json")) },
+                                            isProForAudio = entitlementState.isPro || entitlementState.trialActive,
+                                            onShowChapterMarksChanged = { playerController.setShowChapterMarks(it) },
+                                            onSkipSilenceDefaultChanged = { playerController.setDefaultSkipSilence(it) },
+                                            booksForCleanup = libraryBooks,
+                                            onCleanupRescan = {
+                                                libraryViewModel.refreshBooks()
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar("Rescan started — invalid entries clear automatically.")
+                                                }
+                                            },
+                                            onOpenSleepTimer = {
+                                                playerController.requestSheet(PlayerController.PlayerSheetRequest.Sleep)
+                                                navigateToScreen(Screen.Player)
+                                            },
+                                            onOpenBookmarks = {
+                                                playerController.requestSheet(PlayerController.PlayerSheetRequest.Bookmarks)
+                                                navigateToScreen(Screen.Player)
+                                            }
+                                        )
+                                    }
+                                }
                             }
-                        }
                         }
                     }
                     if (showWhyProNudge && !showTrialConsent) {

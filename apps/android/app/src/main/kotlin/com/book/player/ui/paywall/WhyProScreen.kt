@@ -246,7 +246,7 @@ private fun WhyProComparisonBadge(text: String, highlighted: Boolean) {
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            color = if (highlighted) Color.White else BookPlayerTheme.colors.textMuted
+            color = if (highlighted) BookPlayerTheme.colors.onAccentSecondary else BookPlayerTheme.colors.textMuted
         )
     }
 }
@@ -312,7 +312,7 @@ private fun WhyProCtaCard(
                 shape = RoundedCornerShape(BookPlayerTheme.shapes.button),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = BookPlayerTheme.colors.accentSecondary,
-                    contentColor = Color.White
+                    contentColor = BookPlayerTheme.colors.onAccentSecondary
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {

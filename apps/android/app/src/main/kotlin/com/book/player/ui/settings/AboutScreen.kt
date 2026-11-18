@@ -180,7 +180,7 @@ fun ColumnScope.AboutContent(
                 Icon(
                     imageVector = Icons.Default.AutoStories,
                     contentDescription = "Knock knock",
-                    tint = Color.White,
+                    tint = BookPlayerTheme.colors.onAccentSecondary,
                     modifier = Modifier.size(34.dp)
                 )
             }

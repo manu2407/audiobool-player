@@ -75,6 +75,10 @@ fun SlimSeekBar(
     val textMeasurer = rememberTextMeasurer()
     val bubbleColor = BookPlayerTheme.colors.bgGlass
     val bubbleBorderColor = BookPlayerTheme.colors.borderColor
+    val isLight = BookPlayerTheme.colors.isLightTheme
+    val chapterTickColor = if (isLight) BookPlayerTheme.colors.textSecondary.copy(alpha = 0.40f) else Color.White.copy(alpha = 0.28f)
+    val knobColor = if (isLight) BookPlayerTheme.colors.accentPrimary else Color.White
+    val previewTextColor = BookPlayerTheme.colors.textPrimary
 
     // Linear easing over one tick period so the fill glides between updates.
     val animatedProgress by animateFloatAsState(
@@ -178,7 +182,7 @@ fun SlimSeekBar(
                 if (chapter.start_ms <= 0L || chapter.start_ms >= durationMs) continue
                 val tickX = (chapter.start_ms.toFloat() / durationMs) * width
                 drawLine(
-                    color = Color.White.copy(alpha = 0.28f),
+                    color = chapterTickColor,
                     start = Offset(tickX, centerY - stroke * 0.7f),
                     end = Offset(tickX, centerY + stroke * 0.7f),
                     strokeWidth = notchStroke,
@@ -204,12 +208,12 @@ fun SlimSeekBar(
 
         // Knob
         drawCircle(
-            color = Color.White.copy(alpha = 0.18f),
+            color = knobColor.copy(alpha = 0.20f),
             radius = stroke * 2.4f,
             center = Offset(fillEnd, centerY)
         )
         drawCircle(
-            color = Color.White,
+            color = knobColor,
             radius = stroke * 1.35f,
             center = Offset(fillEnd, centerY)
         )
@@ -226,7 +230,7 @@ fun SlimSeekBar(
 
                 val label = buildAnnotatedString {
                     if (curChap != null) {
-                        withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.Bold)) {
+                        withStyle(SpanStyle(color = previewTextColor, fontWeight = FontWeight.Bold)) {
                             append("Ch ${curChap.chapter_index + 1}: ${curChap.title}\n")
                         }
                     }

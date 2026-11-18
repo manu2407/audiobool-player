@@ -75,11 +75,11 @@ fun ObsidianPreview() {
     }
 }
 
-@Preview(name = "Midnight Cyber")
+@Preview(name = "Oxford Leather")
 @Composable
-fun MidnightCyberPreview() {
-    BookPlayerTheme(preset = ThemePreset.MidnightCyber) {
-        ThemePreviewContent("Midnight Cyber")
+fun OxfordLeatherPreview() {
+    BookPlayerTheme(preset = ThemePreset.OxfordLeather) {
+        ThemePreviewContent("Oxford Leather")
     }
 }
 
@@ -99,6 +99,14 @@ fun SunsetEmberPreview() {
     }
 }
 
+@Preview(name = "Tokyo Cassette")
+@Composable
+fun TokyoCassettePreview() {
+    BookPlayerTheme(preset = ThemePreset.TokyoCassette) {
+        ThemePreviewContent("Tokyo Cassette")
+    }
+}
+
 @Preview(name = "OLED Black")
 @Composable
 fun OledBlackPreview() {
@@ -106,3 +114,4 @@ fun OledBlackPreview() {
         ThemePreviewContent("OLED Pure Black")
     }
 }
+

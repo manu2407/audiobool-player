@@ -2,6 +2,9 @@ package com.book.player.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.book.player.discovery.DiscoveryKeys
+import com.book.player.discovery.DiscoveryVisibility
+import com.book.player.discovery.plugins.RavebsdPlugin
 import com.book.player.repository.PlaybackStore
 import com.book.player.ui.theme.ThemePreset
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,7 +24,15 @@ data class SettingsUiState(
     /** About-page Easter egg progress — found secret ids. */
     val secretsFound: Set<String> = emptySet(),
     /** True once the 5/5 crowning celebration has fired. */
-    val crownedForCompletion: Boolean = false
+    val crownedForCompletion: Boolean = false,
+    // --- Clean-V0 Discover gate (all OFF by default) ---
+    val discoveryEnabled: Boolean = false,
+    val enabledPluginIds: Set<String> = emptySet(),
+    /** Loopback bridge address; API key itself is never persisted here. */
+    val bridgeEndpoint: String = "http://127.0.0.1:8080",
+    /** RaveBSD pairing. Stored on-device so searches keep working after a restart. */
+    val ravebsdEndpoint: String = RavebsdPlugin.DEFAULT_ENDPOINT,
+    val ravebsdApiKey: String = RavebsdPlugin.DEFAULT_API_KEY
 )
 
 class SettingsViewModel(
@@ -51,16 +62,36 @@ class SettingsViewModel(
             val skipDefault = playbackStore.getSetting("skip_silence")?.toBooleanStrictOrNull() ?: false
             val secrets = parseSecretsFound(playbackStore.getSetting(SECRETS_STORE_KEY))
             val crowned = playbackStore.getSetting(CROWNED_STORE_KEY)?.toBooleanStrictOrNull() ?: false
+            val masterRaw = playbackStore.getSetting(DiscoveryKeys.DISCOVERY_ENABLED_MASTER)
+            val enabledPlugins = DiscoveryKeys.CLEAN_PLUGIN_IDS.filter { id ->
+                DiscoveryVisibility.isEnabled(playbackStore.getSetting(DiscoveryKeys.pluginKey(id)))
+            }.toSet()
+            val bridgeEndpoint = playbackStore.getSetting(BRIDGE_ENDPOINT_KEY) ?: "http://127.0.0.1:8080"
+            val ravebsdEndpoint = playbackStore.getSetting(DiscoveryKeys.RAVEBSD_ENDPOINT_KEY)
+                ?: RavebsdPlugin.DEFAULT_ENDPOINT
+            val ravebsdApiKey = playbackStore.getSetting(DiscoveryKeys.RAVEBSD_API_KEY_KEY)
+                ?: RavebsdPlugin.DEFAULT_API_KEY
 
             _uiState.update { state ->
                 state.copy(
-                    themePreset = theme?.let { try { ThemePreset.valueOf(it) } catch(e: Exception) { null } } ?: ThemePreset.MoonlitKingdom,
+                    themePreset = theme?.let {
+                        when (it) {
+                            "MidnightCyber" -> ThemePreset.OxfordLeather
+                            "AuroraRealms" -> ThemePreset.BotanicalSage
+                            else -> try { ThemePreset.valueOf(it) } catch (e: Exception) { null }
+                        }
+                    } ?: ThemePreset.MoonlitKingdom,
                     smartRewindMs = rewind,
                     showChapterMarks = marks,
                     defaultSpeed = speed,
                     skipSilenceDefault = skipDefault,
                     secretsFound = secrets,
-                    crownedForCompletion = crowned
+                    crownedForCompletion = crowned,
+                    discoveryEnabled = DiscoveryVisibility.isDiscoveryVisible(masterRaw, enabledPlugins),
+                    enabledPluginIds = enabledPlugins,
+                    bridgeEndpoint = bridgeEndpoint,
+                    ravebsdEndpoint = ravebsdEndpoint,
+                    ravebsdApiKey = ravebsdApiKey
                 )
             }
         }
@@ -119,5 +150,48 @@ class SettingsViewModel(
         viewModelScope.launch {
             playbackStore.setSetting("skip_silence", enabled.toString())
         }
+    }
+
+    /**
+     * Toggles one clean-V0 plugin and keeps the master flag consistent
+     * (master = any plugin enabled). Discover visibility derives from both.
+     */
+    fun onPluginToggled(pluginId: String, enabled: Boolean) {
+        if (pluginId !in DiscoveryKeys.CLEAN_PLUGIN_IDS) return
+        val updated = _uiState.value.enabledPluginIds.toMutableSet().apply {
+            if (enabled) add(pluginId) else remove(pluginId)
+        }
+        val master = DiscoveryVisibility.recomputedMaster(updated)
+        _uiState.update { it.copy(enabledPluginIds = updated, discoveryEnabled = master) }
+        viewModelScope.launch {
+            playbackStore.setSetting(DiscoveryKeys.pluginKey(pluginId), enabled.toString())
+            playbackStore.setSetting(DiscoveryKeys.DISCOVERY_ENABLED_MASTER, master.toString())
+        }
+    }
+
+    fun onBridgeEndpointChanged(endpoint: String) {
+        _uiState.update { it.copy(bridgeEndpoint = endpoint) }
+        viewModelScope.launch {
+            playbackStore.setSetting(BRIDGE_ENDPOINT_KEY, endpoint)
+        }
+    }
+
+    fun onRavebsdEndpointChanged(endpoint: String) {
+        _uiState.update { it.copy(ravebsdEndpoint = endpoint) }
+        viewModelScope.launch {
+            playbackStore.setSetting(DiscoveryKeys.RAVEBSD_ENDPOINT_KEY, endpoint)
+        }
+    }
+
+    fun onRavebsdApiKeyChanged(key: String) {
+        _uiState.update { it.copy(ravebsdApiKey = key) }
+        viewModelScope.launch {
+            playbackStore.setSetting(DiscoveryKeys.RAVEBSD_API_KEY_KEY, key)
+        }
+    }
+
+    companion object {
+        /** Loopback-only bridge address; the API key itself is never stored. */
+        const val BRIDGE_ENDPOINT_KEY = "bridge_endpoint"
     }
 }

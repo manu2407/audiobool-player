@@ -1,6 +1,6 @@
 package com.book.player.ui.settings
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,14 +8,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,22 +27,29 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.book.player.BookPlayerApp
 import com.book.player.playback.MediaButtonAction
 import com.book.player.playback.MediaButtonSettings
 import com.book.player.playback.MediaButtonSlot
 import com.book.player.ui.components.BookPlayerBackground
 import com.book.player.ui.components.GlassCard
+import com.book.player.ui.components.SegmentItem
+import com.book.player.ui.components.TactileBadge
+import com.book.player.ui.components.TactileSegmentedPillRow
 import com.book.player.ui.theme.BookPlayerTheme
 import kotlinx.coroutines.launch
 
 /**
- * Standalone remapping screen (not yet wired into navigation): tap a slot row to
- * cycle its [MediaButtonAction]; each change updates the live cache immediately
- * and persists through the repository.
+ * Headphone Controls remapping screen:
+ * Displays interactive [TactileSegmentedPillRow] for each click pattern (Single, Double, Triple).
+ * Each selection updates the live cache immediately and persists through the repository.
  */
 @Composable
 fun MediaButtonRemapScreen(onBackClick: () -> Unit) {
@@ -50,11 +59,6 @@ fun MediaButtonRemapScreen(onBackClick: () -> Unit) {
     var single by remember { mutableStateOf(MediaButtonSettings.single) }
     var double by remember { mutableStateOf(MediaButtonSettings.double) }
     var triple by remember { mutableStateOf(MediaButtonSettings.triple) }
-
-    fun cycle(current: MediaButtonAction): MediaButtonAction {
-        val values = MediaButtonAction.entries
-        return values[(current.ordinal + 1) % values.size]
-    }
 
     BookPlayerBackground {
         LazyColumn(
@@ -68,17 +72,41 @@ fun MediaButtonRemapScreen(onBackClick: () -> Unit) {
                         .padding(horizontal = BookPlayerTheme.spacing.large, vertical = BookPlayerTheme.spacing.large),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowBack,
-                            contentDescription = "Back",
-                            tint = BookPlayerTheme.colors.textPrimary
+                    val isLight = BookPlayerTheme.colors.isLightTheme
+                    val backBg = if (isLight) Color(0xFFFBF8F3) else BookPlayerTheme.colors.bgSurface
+                    val specularBorder = BorderStroke(
+                        width = 1.25.dp,
+                        brush = Brush.verticalGradient(
+                            listOf(
+                                if (isLight) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.22f),
+                                if (isLight) Color.Black.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.40f)
+                            )
                         )
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = backBg,
+                        border = specularBorder,
+                        modifier = Modifier.shadow(
+                            elevation = 3.dp,
+                            shape = CircleShape,
+                            ambientColor = if (isLight) Color.Black.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.35f),
+                            spotColor = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.55f)
+                        )
+                    ) {
+                        IconButton(onClick = onBackClick, modifier = Modifier.size(40.dp)) {
+                            Icon(
+                                imageVector = Icons.Default.ArrowBack,
+                                contentDescription = "Back",
+                                tint = BookPlayerTheme.colors.textPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = "Headphone Controls",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = BookPlayerTheme.typography.serifHeader.copy(fontSize = 28.sp, lineHeight = 34.sp),
                         color = BookPlayerTheme.colors.textPrimary
                     )
                 }
@@ -98,7 +126,7 @@ fun MediaButtonRemapScreen(onBackClick: () -> Unit) {
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Tap a row to change what that click pattern does.",
+                        text = "Slide to choose what each headphone click pattern triggers.",
                         style = MaterialTheme.typography.bodySmall,
                         color = BookPlayerTheme.colors.textMuted
                     )
@@ -111,31 +139,28 @@ fun MediaButtonRemapScreen(onBackClick: () -> Unit) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(BookPlayerTheme.spacing.large),
-                        verticalArrangement = Arrangement.spacedBy(BookPlayerTheme.spacing.large)
+                        verticalArrangement = Arrangement.spacedBy(BookPlayerTheme.spacing.xlarge)
                     ) {
-                        RemapRow(
+                        TactileRemapSlot(
                             slot = MediaButtonSlot.SINGLE,
                             current = single,
-                            onClick = {
-                                val next = cycle(single)
+                            onActionSelected = { next ->
                                 single = next
                                 scope.launch { MediaButtonSettings.set(repository, MediaButtonSlot.SINGLE, next) }
                             }
                         )
-                        RemapRow(
+                        TactileRemapSlot(
                             slot = MediaButtonSlot.DOUBLE,
                             current = double,
-                            onClick = {
-                                val next = cycle(double)
+                            onActionSelected = { next ->
                                 double = next
                                 scope.launch { MediaButtonSettings.set(repository, MediaButtonSlot.DOUBLE, next) }
                             }
                         )
-                        RemapRow(
+                        TactileRemapSlot(
                             slot = MediaButtonSlot.TRIPLE,
                             current = triple,
-                            onClick = {
-                                val next = cycle(triple)
+                            onActionSelected = { next ->
                                 triple = next
                                 scope.launch { MediaButtonSettings.set(repository, MediaButtonSlot.TRIPLE, next) }
                             }
@@ -162,33 +187,41 @@ fun MediaButtonRemapScreen(onBackClick: () -> Unit) {
 }
 
 @Composable
-private fun RemapRow(
+private fun TactileRemapSlot(
     slot: MediaButtonSlot,
     current: MediaButtonAction,
-    onClick: () -> Unit
+    onActionSelected: (MediaButtonAction) -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically
+    val actionItems = remember {
+        MediaButtonAction.entries.map {
+            SegmentItem(it, it.displayName)
+        }
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            text = slot.label,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.titleMedium,
-            color = BookPlayerTheme.colors.textPrimary
-        )
-        Text(
-            text = current.displayName,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = BookPlayerTheme.colors.accentPrimary
-        )
-        Icon(
-            imageVector = Icons.Default.ChevronRight,
-            contentDescription = null,
-            tint = BookPlayerTheme.colors.textMuted
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = slot.label,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = BookPlayerTheme.colors.textPrimary
+            )
+            TactileBadge(
+                text = current.displayName,
+                isAccent = true
+            )
+        }
+        TactileSegmentedPillRow(
+            items = actionItems,
+            selectedItem = current,
+            onItemSelected = onActionSelected,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

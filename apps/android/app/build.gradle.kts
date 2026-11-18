@@ -34,8 +34,8 @@ android {
         applicationId = "com.book.player"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.9"
+        versionCode = 3
+        versionName = "0.9.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -102,7 +102,9 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.okhttp)
     implementation(libs.coil.compose)
+    implementation(libs.haze)
     implementation(libs.androidx.profileinstaller)
 
     testImplementation(libs.junit)

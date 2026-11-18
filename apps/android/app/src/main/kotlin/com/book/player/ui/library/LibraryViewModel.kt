@@ -108,15 +108,33 @@ class LibraryViewModel(
         // query); category stays a cheap in-memory filter on the result.
         // repository.books is a key so watcher-driven changes re-query too.
         val searchedFlow = combine(
-            _uiState.map { it.searchQuery }.distinctUntilChanged().debounce(250),
+            _uiState.map { it.searchQuery }.distinctUntilChanged().debounce(180),
             _uiState.map { it.sortOption }.distinctUntilChanged(),
             refreshTick,
             repository.books
-        ) { query, sort, _, _ -> query to sort }
-            .flatMapLatest { (query, sort) ->
+        ) { query, sort, _, allBooks -> Triple(query, sort, allBooks) }
+            .flatMapLatest { (query, sort, allBooks) ->
                 flow {
                     val (column, desc) = sort.toSql()
-                    emit(repository.searchBooks(query.ifBlank { null }, column, desc, 1000L, 0L))
+                    val trimmed = query.trim()
+                    if (trimmed.isEmpty()) {
+                        emit(repository.searchBooks(null, column, desc, 1000L, 0L))
+                    } else {
+                        val sqlResults = repository.searchBooks(trimmed, column, desc, 1000L, 0L)
+                        if (sqlResults.isNotEmpty()) {
+                            emit(sqlResults)
+                        } else {
+                            // Instant in-memory fallback matching title, author, narrator or file path
+                            val needle = trimmed.lowercase()
+                            val fallback = allBooks.filter { book ->
+                                book.title.lowercase().contains(needle) ||
+                                (book.author?.lowercase()?.contains(needle) == true) ||
+                                (book.narrator?.lowercase()?.contains(needle) == true) ||
+                                book.file_path.lowercase().contains(needle)
+                            }
+                            emit(fallback)
+                        }
+                    }
                 }
             }
 
@@ -125,9 +143,13 @@ class LibraryViewModel(
                 repository.books,
                 searchedFlow,
                 _uiState.map { it.category }.distinctUntilChanged(),
+                _uiState.map { it.searchQuery }.distinctUntilChanged(),
                 repository.scanStatus
-            ) { books, searched, category, scanStatus ->
-                val filtered = searched.filter { matchesCategory(it, category) }
+            ) { books, searched, category, query, scanStatus ->
+                val filtered = searched.filter { book ->
+                    // When actively searching by text, show all library matches; otherwise filter by selected category
+                    if (query.isNotBlank()) true else matchesCategory(book, category)
+                }
                 Triple(books, filtered, scanStatus)
             }.collect { (books, filtered, scanStatus) ->
                 // Loading covers the first listing (initial state is true until

@@ -61,7 +61,7 @@ fun WhyProNudgeDialog(
                         shape = RoundedCornerShape(BookPlayerTheme.shapes.button),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = BookPlayerTheme.colors.accentSecondary,
-                            contentColor = Color.White
+                            contentColor = BookPlayerTheme.colors.onAccentSecondary
                         ),
                         modifier = Modifier.fillMaxWidth()
                     ) {

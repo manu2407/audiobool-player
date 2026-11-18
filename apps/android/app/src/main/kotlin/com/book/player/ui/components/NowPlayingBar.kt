@@ -5,7 +5,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -31,12 +30,15 @@ import androidx.compose.ui.unit.dp
 import com.book.player.playback.PlayerController
 import com.book.player.ui.library.components.BookCover
 import com.book.player.ui.theme.BookPlayerTheme
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeChild
 
 @Composable
 fun NowPlayingBar(
     controller: PlayerController,
     onBarClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hazeState: HazeState? = null
 ) {
     val book by controller.currentBook.collectAsState()
     val state by controller.playbackState.collectAsState()
@@ -59,15 +61,50 @@ fun NowPlayingBar(
         targetValue = if (state.isPlaying) BookPlayerTheme.colors.accentSecondary else BookPlayerTheme.colors.accentPrimary,
         label = "play"
     )
+    val playIconTint by animateColorAsState(
+        targetValue = if (state.isPlaying) BookPlayerTheme.colors.onAccentSecondary else BookPlayerTheme.colors.onAccentPrimary,
+        label = "playIconTint"
+    )
+
+    val isLight = BookPlayerTheme.colors.isLightTheme
+    val glassShape = RoundedCornerShape(BookPlayerTheme.shapes.miniPlayer)
+    val specularBorder = androidx.compose.foundation.BorderStroke(
+        width = 1.25.dp,
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                if (isLight) Color.White.copy(alpha = 0.95f) else Color.White.copy(alpha = 0.42f),
+                if (isLight) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f),
+                if (isLight) Color(0xFFD4C8B8).copy(alpha = 0.30f) else Color.White.copy(alpha = 0.05f)
+            )
+        )
+    )
+
+    val frosted = hazeState?.let {
+        Modifier.hazeChild(
+            state = it,
+            shape = glassShape,
+            tint = if (isLight) Color.White.copy(alpha = 0.25f) else BookPlayerTheme.colors.bgSurface.copy(alpha = 0.35f)
+        )
+    } ?: Modifier
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(12.dp, RoundedCornerShape(BookPlayerTheme.shapes.miniPlayer), ambientColor = BookPlayerTheme.colors.shadowColor)
-            .clip(RoundedCornerShape(BookPlayerTheme.shapes.miniPlayer))
+            .shadow(
+                elevation = 20.dp,
+                shape = glassShape,
+                ambientColor = Color.Black.copy(alpha = if (isLight) 0.10f else 0.42f),
+                spotColor = Color.Black.copy(alpha = if (isLight) 0.16f else 0.55f)
+            )
+            .clip(glassShape)
+            .then(frosted)
             .clickable(onClick = onBarClick),
-        color = BookPlayerTheme.colors.bgGlass,
-        border = BorderStroke(1.dp, BookPlayerTheme.colors.borderColor)
+        color = if (isLight) {
+            Color(0xFFFBF8F3).copy(alpha = 0.89f)
+        } else {
+            BookPlayerTheme.colors.bgSurface.copy(alpha = 0.86f)
+        },
+        border = specularBorder
     ) {
         Box {
             // Thin progress line at the very top edge
@@ -161,7 +198,7 @@ fun NowPlayingBar(
                                 imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = if (playing) "Pause" else "Play",
                                 modifier = Modifier.size(18.dp),
-                                tint = BookPlayerTheme.colors.onAccentSecondary
+                                tint = playIconTint
                             )
                         }
                     }

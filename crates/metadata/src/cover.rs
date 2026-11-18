@@ -18,7 +18,7 @@ pub fn write_cover(cache_dir: &Path, fingerprint: &str, picture: &Picture) -> Op
     if data.is_empty() {
         return None;
     }
-    let extension = extension_for_mime(picture.mime_type().map(MimeType::as_str));
+    let extension = extension_for_mime(picture.mime_type().map(MimeType::as_str), data);
     let target = cache_dir.join(format!("{fingerprint}.{extension}"));
 
     if target.is_file() {
@@ -29,15 +29,28 @@ pub fn write_cover(cache_dir: &Path, fingerprint: &str, picture: &Picture) -> Op
     Some(target)
 }
 
-fn extension_for_mime(mime: Option<&str>) -> &'static str {
-    match mime {
-        Some("image/jpeg") => "jpg",
-        Some("image/png") => "png",
-        Some("image/webp") => "webp",
-        Some("image/gif") => "gif",
-        Some("image/bmp") => "bmp",
-        Some("image/tiff") => "tiff",
-        _ => "img",
+fn extension_for_mime(mime: Option<&str>, data: &[u8]) -> &'static str {
+    if let Some(m) = mime {
+        match m {
+            "image/jpeg" => return "jpg",
+            "image/png" => return "png",
+            "image/webp" => return "webp",
+            "image/gif" => return "gif",
+            "image/bmp" => return "bmp",
+            "image/tiff" => return "tiff",
+            _ => {}
+        }
+    }
+    if data.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "jpg"
+    } else if data.starts_with(&[0x89, b'P', b'N', b'G']) {
+        "png"
+    } else if data.len() >= 12 && &data[0..4] == b"RIFF" && &data[8..12] == b"WEBP" {
+        "webp"
+    } else if data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a") {
+        "gif"
+    } else {
+        "jpg"
     }
 }
 
@@ -50,7 +63,7 @@ mod tests {
         let dir = temp_dir("cover");
         let picture = Picture::unchecked(vec![1, 2, 3]).build();
         let path = write_cover(dir.path(), "abc123", &picture).unwrap();
-        assert_eq!(path.file_name().unwrap().to_str().unwrap(), "abc123.img");
+        assert_eq!(path.file_name().unwrap().to_str().unwrap(), "abc123.jpg");
         assert_eq!(fs::read(&path).unwrap(), vec![1, 2, 3]);
     }
 

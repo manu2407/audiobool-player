@@ -150,7 +150,7 @@ fun BookmarkSheet(
                 shape = RoundedCornerShape(BookPlayerTheme.shapes.button),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = BookPlayerTheme.colors.accentSecondary,
-                    contentColor = Color.White,
+                    contentColor = BookPlayerTheme.colors.onAccentSecondary,
                     disabledContainerColor = BookPlayerTheme.colors.bgCard,
                     disabledContentColor = BookPlayerTheme.colors.textMuted
                 ),
@@ -237,7 +237,7 @@ fun BookmarkSheet(
                             shape = RoundedCornerShape(BookPlayerTheme.shapes.button),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = BookPlayerTheme.colors.accentSecondary,
-                                contentColor = Color.White
+                                contentColor = BookPlayerTheme.colors.onAccentSecondary
                             ),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                         ) {

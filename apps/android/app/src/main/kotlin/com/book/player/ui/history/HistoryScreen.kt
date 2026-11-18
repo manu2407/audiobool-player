@@ -24,6 +24,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.book.player.model.BookSummary
 import com.book.player.ui.components.BookPlayerBackground
+import com.book.player.ui.components.SegmentItem
+import com.book.player.ui.components.TactileSegmentedPillRow
 import com.book.player.ui.library.components.BookCover
 import com.book.player.ui.theme.BookPlayerTheme
 import java.util.concurrent.TimeUnit
@@ -83,29 +85,24 @@ fun HistoryScreen(
                 }
             }
 
-            // Filter chips
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = BookPlayerTheme.spacing.large),
-                horizontalArrangement = Arrangement.spacedBy(BookPlayerTheme.spacing.small)
-            ) {
-                items(HistoryFilter.values().toList()) { f ->
-                    val selected = f == filter
-                    Surface(
-                        onClick = { filter = f },
-                        shape = RoundedCornerShape(BookPlayerTheme.shapes.pill),
-                        color = if (selected) BookPlayerTheme.colors.accentSecondary else BookPlayerTheme.colors.bgCard,
-                        border = if (selected) null else BorderStroke(1.dp, BookPlayerTheme.colors.borderColor)
-                    ) {
-                        Text(
-                            text = f.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (selected) BookPlayerTheme.colors.onAccentSecondary else BookPlayerTheme.colors.textSecondary,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                        )
-                    }
+            // Filter chips: tactile segmented row with continuous sliding pill
+            val items = remember {
+                HistoryFilter.values().map { f ->
+                    SegmentItem(f, f.label)
                 }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = BookPlayerTheme.spacing.large),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                TactileSegmentedPillRow(
+                    items = items,
+                    selectedItem = filter,
+                    onItemSelected = { filter = it },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.medium))
@@ -154,7 +151,7 @@ private fun HistoryTimeline(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = BookPlayerTheme.spacing.large, end = BookPlayerTheme.spacing.large, bottom = 24.dp)
+        contentPadding = PaddingValues(start = BookPlayerTheme.spacing.large, end = BookPlayerTheme.spacing.large, bottom = BookPlayerTheme.glass.playerBar)
     ) {
         item {
             TimelineSection(

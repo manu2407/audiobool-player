@@ -55,6 +55,28 @@ class PlaybackService : MediaSessionService() {
         AudioEngine.onPlayerReady(player)
         PlayerRef.player = player
 
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                com.book.player.widget.BookPlayerWidgetProvider.triggerUpdate(this@PlaybackService)
+            }
+
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                com.book.player.widget.BookPlayerWidgetProvider.triggerUpdate(this@PlaybackService)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                com.book.player.widget.BookPlayerWidgetProvider.triggerUpdate(this@PlaybackService)
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                com.book.player.widget.BookPlayerWidgetProvider.triggerUpdate(this@PlaybackService)
+            }
+        })
+
         // Load slot mappings once; MediaButtonSettings.set() keeps the cache fresh
         // afterwards when the remap screen persists a change.
         serviceScope.launch {

@@ -23,22 +23,34 @@ import kotlin.math.sqrt
 data class FluidPalette(
     val bgR: Float, val bgG: Float, val bgB: Float,
     val midR: Float, val midG: Float, val midB: Float,
-    val ac1R: Float, val ac1G: Float, val ac1B: Float,   // primary accent (cyan/teal)
-    val ac2R: Float, val ac2G: Float, val ac2B: Float    // secondary accent (gold)
+    val ac1R: Float, val ac1G: Float, val ac1B: Float,   // primary accent
+    val ac2R: Float, val ac2G: Float, val ac2B: Float    // secondary accent
 ) {
     companion object {
-        /** Neutral fallback — used until cover palette is ready. */
+        /** Neutral fallback — used until cover palette is ready or for ambient harmony. */
         fun fallback(baseR: Float, baseG: Float, baseB: Float, ac1R: Float, ac1G: Float, ac1B: Float, ac2R: Float, ac2G: Float, ac2B: Float): FluidPalette {
-            val mid = listOf(
-                (baseR * 0.30f + ac1R * 0.55f + ac2R * 0.15f),
-                (baseG * 0.30f + ac1G * 0.55f + ac2G * 0.15f),
-                (baseB * 0.30f + ac1B * 0.55f + ac2B * 0.15f)
-            )
+            val isLightBase = (0.2126f * baseR + 0.7152f * baseG + 0.0722f * baseB) > 0.45f
+            val mid = if (isLightBase) {
+                // For light parchment themes, mid is a soft, luminous blend between base paper and primary accent
+                listOf(
+                    (baseR * 0.72f + ac1R * 0.20f + ac2R * 0.08f).coerceIn(0f, 1f),
+                    (baseG * 0.72f + ac1G * 0.20f + ac2G * 0.08f).coerceIn(0f, 1f),
+                    (baseB * 0.72f + ac1B * 0.20f + ac2B * 0.08f).coerceIn(0f, 1f)
+                )
+            } else {
+                // For dark themes, mid is an atmospheric bridge between deep base and accents
+                listOf(
+                    (baseR * 0.48f + ac1R * 0.38f + ac2R * 0.14f).coerceIn(0f, 1f),
+                    (baseG * 0.48f + ac1G * 0.38f + ac2G * 0.14f).coerceIn(0f, 1f),
+                    (baseB * 0.48f + ac1B * 0.38f + ac2B * 0.14f).coerceIn(0f, 1f)
+                )
+            }
+            val bgShift = if (isLightBase) 0.02f else 0.04f
             return FluidPalette(
-                (baseR * 0.92f + ac1R * 0.06f + ac2R * 0.02f).coerceIn(0f, 1f),
-                (baseG * 0.92f + ac1G * 0.06f + ac2G * 0.02f).coerceIn(0f, 1f),
-                (baseB * 0.92f + ac1B * 0.06f + ac2B * 0.02f).coerceIn(0f, 1f),
-                mid[0].coerceIn(0f, 1f), mid[1].coerceIn(0f, 1f), mid[2].coerceIn(0f, 1f),
+                (baseR * (1f - bgShift) + ac1R * bgShift).coerceIn(0f, 1f),
+                (baseG * (1f - bgShift) + ac1G * bgShift).coerceIn(0f, 1f),
+                (baseB * (1f - bgShift) + ac1B * bgShift).coerceIn(0f, 1f),
+                mid[0], mid[1], mid[2],
                 ac1R, ac1G, ac1B,
                 ac2R, ac2G, ac2B
             )
@@ -50,8 +62,10 @@ object CoverPalette {
 
     /**
      * Extracts TWO dominant accents from the cover bitmap and harmonizes them
-     * with the theme background through OKLab: primary gets chroma clamped to 0.14,
-     * secondary gets slightly higher chroma (0.18) for the gold pop, both keep hue.
+     * with the theme background through OKLab color science.
+     * Accents are extracted using perceptual OKLab clustering. If the image has
+     * a genuine distinct secondary hue, it is preserved. If monochromatic, a
+     * split-complementary harmony is derived.
      */
     fun extract(coverPath: String, themeBg: Int, themeAccent: Int): FluidPalette? {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -62,44 +76,42 @@ object CoverPalette {
         val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
         val bmp = BitmapFactory.decodeFile(coverPath, decodeOpts) ?: return null
 
-        val accents = dominantColors(bmp, minSaturation = 0.12f, count = 2) ?: run {
+        val accents = dominantColors(bmp, minSaturation = 0.14f, count = 2) ?: run {
             bmp.recycle(); return null
         }
         bmp.recycle()
 
-        if (accents.size < 2) {
-            // Fallback if only one color found
-            val single = accents.firstOrNull() ?: run { return null }
-            val lab = srgbToOklab(Color.red(single)/255f, Color.green(single)/255f, Color.blue(single)/255f)
-            clampChroma(lab, 0.14f)
-            lab[0] = max(lab[0], 0.55f)
-            val (ar, ag, ab) = oklabToSrgb(lab[0], lab[1], lab[2])
-            val bgR = Color.red(themeBg)/255f; val bgG = Color.green(themeBg)/255f; val bgB = Color.blue(themeBg)/255f
-            return FluidPalette.fallback(bgR, bgG, bgB, ar, ag, ab, ar, ag, ab)
-        }
+        if (accents.isEmpty()) return null
 
         val primary = accents[0]
 
-        // Primary: OKLab clamp chroma to 0.14, lift L slightly
-        var lab1 = srgbToOklab(Color.red(primary)/255f, Color.green(primary)/255f, Color.blue(primary)/255f)
-        clampChroma(lab1, 0.14f)
-        lab1[0] = max(lab1[0], 0.55f)
+        // Primary: OKLab clamp chroma to 0.16, ensure comfortable luminance (L >= 0.52)
+        val lab1 = srgbToOklab(Color.red(primary)/255f, Color.green(primary)/255f, Color.blue(primary)/255f)
+        clampChroma(lab1, 0.16f)
+        lab1[0] = lab1[0].coerceIn(0.50f, 0.82f)
         val (ac1R, ac1G, ac1B) = oklabToSrgb(lab1[0], lab1[1], lab1[2])
 
-        // Secondary: synthesize a split-complementary GOLD from the primary's hue.
-        // In OKLab, shift hue by ~160° (toward warm gold) while keeping chroma high.
-        val L = lab1[0]
-        val a = lab1[1]
-        val b = lab1[2]
-        val chroma = sqrt(a*a + b*b)
-        val hueRad = atan2(b, a)  // primary hue (cyan ~ 2.8-3.0 rad)
-        // Split-complementary: primary hue + 160° = warm gold (~0.9-1.0 rad)
-        val goldHue = hueRad + (160f * 3.14159265f / 180f)
-        val targetChroma = max(0.16f, chroma * 1.1f)  // slightly richer for gold pop
-        val goldA = targetChroma * cos(goldHue)
-        val goldB = targetChroma * sin(goldHue)
-        val lab2 = floatArrayOf(max(0.55f, L), goldA, goldB)
-        val (ac2R, ac2G, ac2B) = oklabToSrgb(lab2[0], lab2[1], lab2[2])
+        // Secondary: If a real distinct accent was extracted from the cover art, use it!
+        // Otherwise, synthesize a split-complementary harmony (+150° hue shift) in OKLab.
+        val (ac2R, ac2G, ac2B) = if (accents.size >= 2) {
+            val secondary = accents[1]
+            val lab2 = srgbToOklab(Color.red(secondary)/255f, Color.green(secondary)/255f, Color.blue(secondary)/255f)
+            clampChroma(lab2, 0.18f)
+            lab2[0] = lab2[0].coerceIn(0.52f, 0.85f)
+            oklabToSrgb(lab2[0], lab2[1], lab2[2])
+        } else {
+            val L = lab1[0]
+            val a = lab1[1]
+            val b = lab1[2]
+            val chroma = sqrt(a * a + b * b)
+            val hueRad = atan2(b, a)
+            val compHue = hueRad + (150f * Math.PI.toFloat() / 180f)
+            val targetChroma = max(0.14f, chroma * 1.05f)
+            val compA = targetChroma * cos(compHue)
+            val compB = targetChroma * sin(compHue)
+            val lab2 = floatArrayOf(max(0.52f, L), compA, compB)
+            oklabToSrgb(lab2[0], lab2[1], lab2[2])
+        }
 
         val bgR = Color.red(themeBg)/255f; val bgG = Color.green(themeBg)/255f; val bgB = Color.blue(themeBg)/255f
         return FluidPalette.fallback(bgR, bgG, bgB, ac1R, ac1G, ac1B, ac2R, ac2G, ac2B)
@@ -110,7 +122,11 @@ object CoverPalette {
         if (c > cap) { lab[1] *= cap/c; lab[2] *= cap/c }
     }
 
-    /** Returns up to `count` distinct dominant colors by frequency, dropping grays. */
+    /**
+     * Returns up to `count` distinct dominant colors by frequency, filtering out
+     * extreme darks/lights and grays, and ensuring returned colors are perceptually distinct
+     * (Delta E >= 0.18 in OKLab space).
+     */
     private fun dominantColors(bmp: Bitmap, minSaturation: Float, count: Int): List<Int>? {
         val w = bmp.width; val h = bmp.height
         val pixels = IntArray(w * h); bmp.getPixels(pixels, 0, w, 0, 0, w, h)
@@ -122,18 +138,50 @@ object CoverPalette {
             val a = (p ushr 24) and 0xFF; if (a < 128) continue
             val r = (p ushr 16) and 0xFF; val g = (p ushr 8) and 0xFF; val b = p and 0xFF
             val mx = max(r, max(g, b)); val mn = min(r, min(g, b))
-            val sat = if (mx == 0) 0f else (mx - mn).toFloat()/mx
+            
+            // Filter out near-black and near-white
+            if (mx < 28 || mn > 238) continue
+
+            // Filter out low-saturation grays
+            val sat = if (mx == 0) 0f else (mx - mn).toFloat() / mx
             if (sat < minSaturation) continue
+
             val key = ((r ushr 3) shl 10) or ((g ushr 3) shl 5) or (b ushr 3)
             val bucket = buckets.getOrPut(key) { Bucket() }
             bucket.r += r.toLong(); bucket.g += g.toLong(); bucket.b += b.toLong(); bucket.n++
         }
         if (buckets.isEmpty()) return null
-        val sorted = buckets.values.sortedByDescending { it.n }.take(count)
-        return sorted.map { Color.rgb((it.r/it.n).toInt(), (it.g/it.n).toInt(), (it.b/it.n).toInt()) }
-    }
 
-    private class Bucket(var r: Long = 0, var g: Long = 0, var b: Long = 0, var n: Long = 0)
+        val sorted = buckets.values.sortedByDescending { it.n }
+        val distinct = mutableListOf<Int>()
+        val distinctLabs = mutableListOf<FloatArray>()
+
+        for (bucket in sorted) {
+            val cr = (bucket.r / bucket.n).toInt()
+            val cg = (bucket.g / bucket.n).toInt()
+            val cb = (bucket.b / bucket.n).toInt()
+            val lab = srgbToOklab(cr / 255f, cg / 255f, cb / 255f)
+
+            // Check perceptual distance from all already accepted accents
+            val isDistinct = distinctLabs.all { prevLab ->
+                val dL = lab[0] - prevLab[0]
+                val da = lab[1] - prevLab[1]
+                val db = lab[2] - prevLab[2]
+                val deltaE = sqrt(dL * dL + da * da + db * db)
+                deltaE >= 0.18f
+            }
+
+            if (isDistinct) {
+                distinct.add(Color.rgb(cr, cg, cb))
+                distinctLabs.add(lab)
+                if (distinct.size >= count) break
+            }
+        }
+
+        return if (distinct.isNotEmpty()) distinct else sorted.take(count).map {
+            Color.rgb((it.r / it.n).toInt(), (it.g / it.n).toInt(), (it.b / it.n).toInt())
+        }
+    }
 
     // --- OKLab (Björn Ottosson's matrices), linear-light sRGB in/out ---
 

@@ -24,11 +24,12 @@ import com.book.player.R
 enum class ThemePreset {
     MoonlitKingdom,
     ParchmentSaga,
-    AuroraRealms,
+    BotanicalSage,
     Obsidian,
-    MidnightCyber,
+    OxfordLeather,
     NordicSlate,
     SunsetEmber,
+    TokyoCassette,
     OledBlack
 }
 
@@ -160,9 +161,9 @@ fun BookPlayerTheme(
             tertiary = bookPlayerColors.accentTertiary,
             background = bookPlayerColors.bgBase,
             surface = bookPlayerColors.bgSurface,
-            onPrimary = Color.White,
-            onSecondary = Color.White,
-            onTertiary = Color.White,
+            onPrimary = bookPlayerColors.onAccentPrimary,
+            onSecondary = bookPlayerColors.onAccentSecondary,
+            onTertiary = bookPlayerColors.onAccentSecondary,
             onBackground = bookPlayerColors.textPrimary,
             onSurface = bookPlayerColors.textPrimary,
             surfaceVariant = bookPlayerColors.bgCard,
@@ -176,14 +177,14 @@ fun BookPlayerTheme(
             tertiary = bookPlayerColors.accentTertiary,
             background = bookPlayerColors.bgBase,
             surface = bookPlayerColors.bgSurface,
-            onPrimary = bookPlayerColors.textPrimary,
-            onSecondary = bookPlayerColors.textPrimary,
-            onTertiary = bookPlayerColors.textPrimary,
+            onPrimary = bookPlayerColors.onAccentPrimary,
+            onSecondary = bookPlayerColors.onAccentSecondary,
+            onTertiary = bookPlayerColors.onAccentPrimary,
             onBackground = bookPlayerColors.textPrimary,
             onSurface = bookPlayerColors.textPrimary,
             surfaceVariant = bookPlayerColors.bgCard,
             onSurfaceVariant = bookPlayerColors.textSecondary,
-            outline = bookPlayerColors.textMuted
+            outline = bookPlayerColors.borderColor
         )
     }
 
@@ -216,5 +217,6 @@ object BookPlayerTheme {
 
     val spacing = BookPlayerSpacing
     val shapes = BookPlayerShapes
+    val glass = BookPlayerGlass
     val typography = BookPlayerTypography
 }

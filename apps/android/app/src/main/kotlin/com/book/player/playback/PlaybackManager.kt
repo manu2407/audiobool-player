@@ -46,7 +46,11 @@ class PlaybackManager(context: Context) {
         val uri: String,
         val title: String,
         val artist: String?,
-        val startPositionMs: Long?
+        val startPositionMs: Long?,
+        val artworkUri: Uri? = null,
+        val artworkData: ByteArray? = null,
+        val album: String? = null,
+        val autoPlay: Boolean = false
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -77,7 +81,16 @@ class PlaybackManager(context: Context) {
             setupPlayer()
             pendingLoad?.let { pending ->
                 pendingLoad = null
-                loadMediaItem(pending.uri, pending.title, pending.artist, pending.startPositionMs)
+                loadMediaItem(
+                    uri = pending.uri,
+                    title = pending.title,
+                    artist = pending.artist,
+                    startPositionMs = pending.startPositionMs,
+                    artworkUri = pending.artworkUri,
+                    artworkData = pending.artworkData,
+                    album = pending.album,
+                    autoPlay = pending.autoPlay
+                )
             }
         }, MoreExecutors.directExecutor())
     }
@@ -192,12 +205,22 @@ class PlaybackManager(context: Context) {
         startPositionMs: Long? = null,
         artworkUri: Uri? = null,
         artworkData: ByteArray? = null,
-        album: String? = null
+        album: String? = null,
+        autoPlay: Boolean = false
     ) {
         val player = controller
         if (player == null) {
             // Controller still connecting; replay once it is ready instead of dropping the request.
-            pendingLoad = PendingLoad(uri, title, artist, startPositionMs)
+            pendingLoad = PendingLoad(
+                uri = uri,
+                title = title,
+                artist = artist,
+                startPositionMs = startPositionMs,
+                artworkUri = artworkUri,
+                artworkData = artworkData,
+                album = album,
+                autoPlay = autoPlay
+            )
             return
         }
         val metadata = MediaMetadata.Builder()
@@ -222,7 +245,13 @@ class PlaybackManager(context: Context) {
         pendingSeekMs = startPositionMs
         autoRetryCount = 0
         player.setMediaItem(mediaItem)
+        if (startPositionMs != null && startPositionMs > 0L) {
+            player.seekTo(startPositionMs)
+        }
         player.prepare()
+        if (autoPlay) {
+            player.play()
+        }
         prepareStartMs = android.os.SystemClock.elapsedRealtime()
     }
 

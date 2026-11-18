@@ -103,17 +103,31 @@ fun PlayerScreen(
     val themeBgInt = BookPlayerTheme.colors.bgBase.toArgb()
     val themeAcInt = BookPlayerTheme.colors.accentSecondary.toArgb()
     val fluidPalette by produceState<FluidPalette>(
-        initialValue = FluidPalette.fallback(
-            android.graphics.Color.red(themeBgInt) / 255f, android.graphics.Color.green(themeBgInt) / 255f, android.graphics.Color.blue(themeBgInt) / 255f,
-            android.graphics.Color.red(themeAcInt) / 255f, android.graphics.Color.green(themeAcInt) / 255f, android.graphics.Color.blue(themeAcInt) / 255f,
-            android.graphics.Color.red(themeAcInt) / 255f, android.graphics.Color.green(themeAcInt) / 255f, android.graphics.Color.blue(themeAcInt) / 255f
-        ),
-        key1 = book?.cover_art_path
+        initialValue = run {
+            val titleHue = ((book?.title?.hashCode() ?: 0) and 0x7FFFFFFF) % 360
+            val bookColor = Color.hsv(titleHue.toFloat(), 0.78f, 0.92f)
+            val compColor = Color.hsv((titleHue + 150f) % 360f, 0.65f, 0.95f)
+            FluidPalette.fallback(
+                android.graphics.Color.red(themeBgInt) / 255f, android.graphics.Color.green(themeBgInt) / 255f, android.graphics.Color.blue(themeBgInt) / 255f,
+                bookColor.red, bookColor.green, bookColor.blue,
+                compColor.red, compColor.green, compColor.blue
+            )
+        },
+        key1 = book?.cover_art_path ?: book?.title
     ) {
         val path = book?.cover_art_path
         value = if (path != null && File(path).exists()) {
             withContext(Dispatchers.IO) { CoverPalette.extract(path, themeBgInt, themeAcInt) } ?: value
-        } else value
+        } else {
+            val titleHue = ((book?.title?.hashCode() ?: 0) and 0x7FFFFFFF) % 360
+            val bookColor = Color.hsv(titleHue.toFloat(), 0.78f, 0.92f)
+            val compColor = Color.hsv((titleHue + 150f) % 360f, 0.65f, 0.95f)
+            FluidPalette.fallback(
+                android.graphics.Color.red(themeBgInt) / 255f, android.graphics.Color.green(themeBgInt) / 255f, android.graphics.Color.blue(themeBgInt) / 255f,
+                bookColor.red, bookColor.green, bookColor.blue,
+                compColor.red, compColor.green, compColor.blue
+            )
+        }
     }
 
     // Cover geometry for the fluid's cover-centered field (normalized 0..1).
@@ -280,7 +294,7 @@ fun PlayerScreen(
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = BookPlayerTheme.spacing.large)
-                        .padding(top = 4.dp, bottom = 24.dp),
+                        .padding(top = 4.dp, bottom = BookPlayerTheme.glass.dock),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     // Artwork with glow — also feeds the fluid's cover center.
@@ -299,6 +313,7 @@ fun PlayerScreen(
                         PlayerArtwork(
                             coverArtPath = book?.cover_art_path,
                             isPlaying = playing,
+                            accentColor = Color(fluidPalette.ac1R, fluidPalette.ac1G, fluidPalette.ac1B),
                             onRewind = { controller.skipBy(-15) },
                             onForward = { controller.skipBy(30) }
                         )
@@ -589,7 +604,7 @@ fun PlayerScreen(
                         Text(
                             text = if (sizeMb > 0) "Free $sizeMb MB" else "Delete File",
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = MaterialTheme.colorScheme.onError
                         )
                     }
                 },
@@ -620,7 +635,7 @@ private fun PillIconButton(
         onClick = onClick,
         shape = RoundedCornerShape(BookPlayerTheme.shapes.pill),
         color = BookPlayerTheme.colors.bgGlass,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+        border = BorderStroke(1.dp, BookPlayerTheme.colors.borderColor)
     ) {
         Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
             content()
@@ -634,7 +649,7 @@ private fun PanelDivider() {
         modifier = Modifier
             .width(1.dp)
             .height(34.dp)
-            .background(Color.White.copy(alpha = 0.08f))
+            .background(BookPlayerTheme.colors.borderColor)
     )
 }
 
@@ -821,11 +836,12 @@ private fun EmptyPlayerView(onBackClick: () -> Unit) {
 private fun PlayerArtwork(
     coverArtPath: String?,
     isPlaying: Boolean,
+    accentColor: Color = BookPlayerTheme.colors.accentSecondary,
     onRewind: (() -> Unit)? = null,
     onForward: (() -> Unit)? = null
 ) {
     val ringColor by animateColorAsState(
-        targetValue = BookPlayerTheme.colors.accentSecondary.copy(alpha = if (isPlaying) 0.5f else 0.15f),
+        targetValue = accentColor.copy(alpha = if (isPlaying) 0.55f else 0.20f),
         animationSpec = tween(durationMillis = 400),
         label = "ring"
     )
@@ -888,14 +904,20 @@ private fun PlayerArtwork(
             )
         } else {
             Box(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            listOf(accentColor.copy(alpha = 0.25f), Color.Transparent)
+                        )
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.AutoStories,
                     contentDescription = null,
                     modifier = Modifier.size(80.dp),
-                    tint = BookPlayerTheme.colors.textMuted
+                    tint = accentColor.copy(alpha = 0.85f)
                 )
             }
         }
@@ -912,7 +934,7 @@ private fun PlayerArtwork(
                     modifier = Modifier.padding(horizontal = 20.dp),
                     shape = RoundedCornerShape(50),
                     color = BookPlayerTheme.colors.bgElevated.copy(alpha = 0.92f),
-                    border = BorderStroke(1.dp, BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.6f))
+                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.6f))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -921,7 +943,7 @@ private fun PlayerArtwork(
                         Icon(
                             imageVector = if (gestureHint == "-15s") Icons.Default.Replay else Icons.Default.FastForward,
                             contentDescription = null,
-                            tint = BookPlayerTheme.colors.accentSecondary,
+                            tint = accentColor,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))

@@ -3,60 +3,149 @@
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#1E1B2E"
+    android:background="@drawable/bg_widget_card"
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:padding="12dp">
 
+    <!-- Cover Art (Rounded [16px]) with touch to open player -->
+    <FrameLayout
+        android:id="@+id/widget_cover_container"
+        android:layout_width="88dp"
+        android:layout_height="88dp"
+        android:layout_marginEnd="12dp">
+
+        <ImageView
+            android:id="@+id/widget_cover"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_widget_cover"
+            android:contentDescription="Book cover"
+            android:scaleType="centerCrop"
+            android:src="@drawable/ic_widget_book_placeholder" />
+    </FrameLayout>
+
+    <!-- Content: Title, Author, Progress Bar with timestamps, Tactile Pill Controls -->
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/widget_title"
+        <!-- Title & Author Block (touch opens app) -->
+        <LinearLayout
+            android:id="@+id/widget_title_block"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="BookPlayer"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/widget_author"
+            <TextView
+                android:id="@+id/widget_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="BookPlayer"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_author"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Nothing playing"
+                android:textColor="#9E9BB2"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Progress Slider with Timestamps (directly matching React CustomSlider) -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="Nothing playing"
-            android:textColor="#B0AEC0"
-            android:textSize="12sp" />
+            android:layout_marginTop="6dp"
+            android:orientation="vertical">
+
+            <ProgressBar
+                android:id="@+id/widget_progress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="4dp"
+                android:max="100"
+                android:progress="0"
+                android:progressDrawable="@drawable/widget_progress_bar" />
+
+            <RelativeLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp">
+
+                <TextView
+                    android:id="@+id/widget_time_current"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_alignParentStart="true"
+                    android:text="0:00"
+                    android:textColor="#88849E"
+                    android:textSize="10sp" />
+
+                <TextView
+                    android:id="@+id/widget_time_duration"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_alignParentEnd="true"
+                    android:text="0:00"
+                    android:textColor="#88849E"
+                    android:textSize="10sp" />
+            </RelativeLayout>
+        </LinearLayout>
+
+        <!-- Tactile Pill Controls Container (directly matching the React pill container) -->
+        <LinearLayout
+            android:id="@+id/widget_controls_pill"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_widget_pill"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp">
+
+            <!-- Rewind 15s / 30s -->
+            <ImageButton
+                android:id="@+id/widget_rewind"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Rewind 30 seconds"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_widget_rewind_15" />
+
+            <!-- Prominent Play / Pause Central Button -->
+            <ImageButton
+                android:id="@+id/widget_toggle"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_widget_play_btn"
+                android:contentDescription="Play or pause"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_widget_play" />
+
+            <!-- Forward 30s -->
+            <ImageButton
+                android:id="@+id/widget_forward"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Forward 30 seconds"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_notif_forward_30" />
+        </LinearLayout>
     </LinearLayout>
-
-    <ImageButton
-        android:id="@+id/widget_rewind"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:background="?android:attr/selectableItemBackgroundBorderless"
-        android:contentDescription="Back 30 seconds"
-        android:src="@android:drawable/ic_media_rew" />
-
-    <ImageButton
-        android:id="@+id/widget_toggle"
-        android:layout_width="52dp"
-        android:layout_height="52dp"
-        android:background="?android:attr/selectableItemBackgroundBorderless"
-        android:contentDescription="Play or pause"
-        android:src="@android:drawable/ic_media_play" />
-
-    <ImageButton
-        android:id="@+id/widget_forward"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:background="?android:attr/selectableItemBackgroundBorderless"
-        android:contentDescription="Forward 30 seconds"
-        android:src="@android:drawable/ic_media_ff" />
 </LinearLayout>

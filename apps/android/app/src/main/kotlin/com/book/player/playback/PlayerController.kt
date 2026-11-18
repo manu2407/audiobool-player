@@ -348,6 +348,10 @@ class PlayerController(
                     artworkData = artworkData,
                     album = book.album
                 )
+                val initialPos = prepared.resume_position_ms ?: 0L
+                launch {
+                    repository.savePlaybackState(book.book_id, initialPos, book.duration_ms)
+                }
             } else {
                 // Native path unavailable: legacy fallback so playback never blocks.
                 val rewindMs = repository.getSetting(SETTING_REWIND_MS)?.toLongOrNull() ?: DEFAULT_REWIND_MS
@@ -365,7 +369,12 @@ class PlayerController(
                     artworkData = artworkData,
                     album = book.album
                 )
+                val initialPos = resume?.resume_position_ms ?: 0L
+                launch {
+                    repository.savePlaybackState(book.book_id, initialPos, book.duration_ms)
+                }
             }
+            context?.let { com.book.player.widget.BookPlayerWidgetProvider.triggerUpdate(it) }
         }
     }
 
@@ -400,6 +409,7 @@ class PlayerController(
         viewModelScope.launch {
             repository.savePlaybackState(book.book_id, positionMs, playbackState.value.durationMs)
             PlaybackPrepCache.invalidate(book.book_id)
+            context?.let { com.book.player.widget.BookPlayerWidgetProvider.triggerUpdate(it) }
         }
     }
 
@@ -410,6 +420,7 @@ class PlayerController(
         } else {
             playbackManager.play()
         }
+        context?.let { com.book.player.widget.BookPlayerWidgetProvider.triggerUpdate(it) }
     }
 
     fun seek(positionMs: Long) {

@@ -233,7 +233,7 @@ private fun ProLockBanner(onProClick: () -> Unit) {
                             text = "PRO",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = BookPlayerTheme.colors.onAccentSecondary,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
@@ -249,7 +249,7 @@ private fun ProLockBanner(onProClick: () -> Unit) {
                         text = "See Pro",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = BookPlayerTheme.colors.onAccentSecondary,
                         modifier = Modifier.padding(vertical = 10.dp),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
@@ -883,14 +883,14 @@ private fun SuccessPanel(
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = BookPlayerTheme.colors.onAccentSecondary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Rescan Library",
                             style = MaterialTheme.typography.labelLarge,
-                            color = Color.White
+                            color = BookPlayerTheme.colors.onAccentSecondary
                         )
                     }
                 }
@@ -992,7 +992,7 @@ private fun ErrorPanel(
                 Text(
                     text = "Try Again",
                     style = MaterialTheme.typography.labelLarge,
-                    color = Color.White,
+                    color = BookPlayerTheme.colors.onAccentSecondary,
                     modifier = Modifier.padding(vertical = 12.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
@@ -1045,14 +1045,14 @@ private fun RepairBottomBar(
                         Icon(
                             imageVector = Icons.Default.Build,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = BookPlayerTheme.colors.onAccentSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Analyze & Repair",
                             style = MaterialTheme.typography.titleMedium,
-                            color = Color.White
+                            color = BookPlayerTheme.colors.onAccentSecondary
                         )
                     }
                 }

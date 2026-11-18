@@ -37,15 +37,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.book.player.playback.AudioEngine
 import com.book.player.playback.AudioEngine.EqPreset
 import com.book.player.playback.PlayerController
 import com.book.player.ui.components.BookPlayerBackground
 import com.book.player.ui.components.GlassCard
+import com.book.player.ui.components.SegmentItem
+import com.book.player.ui.components.TactileBadge
+import com.book.player.ui.components.TactileSegmentedPillRow
+import com.book.player.ui.components.TactileSwitch
 import com.book.player.ui.theme.BookPlayerTheme
 
 @Composable
@@ -81,17 +89,41 @@ fun EqualizerScreen(
                         .padding(horizontal = BookPlayerTheme.spacing.large, vertical = BookPlayerTheme.spacing.large),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowBack,
-                            contentDescription = "Back",
-                            tint = BookPlayerTheme.colors.textPrimary
+                    val isLight = BookPlayerTheme.colors.isLightTheme
+                    val backBg = if (isLight) Color(0xFFFBF8F3) else BookPlayerTheme.colors.bgSurface
+                    val specularBorder = BorderStroke(
+                        width = 1.25.dp,
+                        brush = Brush.verticalGradient(
+                            listOf(
+                                if (isLight) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.22f),
+                                if (isLight) Color.Black.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.40f)
+                            )
                         )
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = backBg,
+                        border = specularBorder,
+                        modifier = Modifier.shadow(
+                            elevation = 3.dp,
+                            shape = CircleShape,
+                            ambientColor = if (isLight) Color.Black.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.35f),
+                            spotColor = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.55f)
+                        )
+                    ) {
+                        IconButton(onClick = onBackClick, modifier = Modifier.size(40.dp)) {
+                            Icon(
+                                imageVector = Icons.Default.ArrowBack,
+                                contentDescription = "Back",
+                                tint = BookPlayerTheme.colors.textPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = "Equalizer",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = BookPlayerTheme.typography.serifHeader.copy(fontSize = 28.sp, lineHeight = 34.sp),
                         color = BookPlayerTheme.colors.textPrimary
                     )
                 }
@@ -140,27 +172,19 @@ fun EqualizerScreen(
                         color = BookPlayerTheme.colors.textMuted,
                         fontWeight = FontWeight.Bold
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(EqPreset.entries.filter { it != EqPreset.Custom }) { preset ->
-                            val selected = preset == state.eqPreset
-                            Surface(
-                                onClick = {
-                                    if (isPro) AudioEngine.setEqPreset(preset) else onProClick()
-                                },
-                                enabled = isPro || true,
-                                shape = RoundedCornerShape(BookPlayerTheme.shapes.pill),
-                                color = if (selected) BookPlayerTheme.colors.accentPrimary else BookPlayerTheme.colors.bgCard
-                            ) {
-                                Text(
-                                    text = preset.displayName,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (selected) Color.White else BookPlayerTheme.colors.textPrimary
-                                )
-                            }
+                    val presetItems = remember {
+                        EqPreset.entries.filter { it != EqPreset.Custom }.map {
+                            SegmentItem(it, it.displayName)
                         }
                     }
+                    TactileSegmentedPillRow(
+                        items = presetItems,
+                        selectedItem = state.eqPreset,
+                        onItemSelected = { preset ->
+                            if (isPro) AudioEngine.setEqPreset(preset) else onProClick()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
 
@@ -199,7 +223,7 @@ fun EqualizerScreen(
                                 )
                             }
                         }
-                        Switch(
+                        TactileSwitch(
                             checked = perBookEnabled && isPro,
                             onCheckedChange = { enabled ->
                                 if (!isPro) {
@@ -210,13 +234,7 @@ fun EqualizerScreen(
                                     controller?.setPerBookEqEnabled(enabled, isPro)
                                 }
                             },
-                            enabled = isPro && currentBook != null,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = BookPlayerTheme.colors.accentPrimary,
-                                uncheckedThumbColor = BookPlayerTheme.colors.textMuted,
-                                uncheckedTrackColor = BookPlayerTheme.colors.bgCard
-                            )
+                            enabled = isPro && currentBook != null
                         )
                     }
                 }
@@ -344,14 +362,14 @@ private fun EqualizerProBanner(onProClick: () -> Unit) {
                         Icon(
                             imageVector = Icons.Default.Lock,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = BookPlayerTheme.colors.onAccentSecondary,
                             modifier = Modifier.size(12.dp)
                         )
                         Text(
                             text = "PRO",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = BookPlayerTheme.colors.onAccentSecondary
                         )
                     }
                 }
@@ -361,7 +379,7 @@ private fun EqualizerProBanner(onProClick: () -> Unit) {
                 shape = RoundedCornerShape(BookPlayerTheme.shapes.button),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = BookPlayerTheme.colors.accentSecondary,
-                    contentColor = Color.White
+                    contentColor = BookPlayerTheme.colors.onAccentSecondary
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {

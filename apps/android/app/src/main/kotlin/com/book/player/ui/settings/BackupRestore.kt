@@ -59,7 +59,17 @@ val BACKED_UP_SETTING_KEYS: List<String> = listOf(
     "library_view_mode",
     "media_button_action_single",
     "media_button_action_double",
-    "media_button_action_triple"
+    "media_button_action_triple",
+    // Clean-V0 Discover gate: master flag + per-plugin toggles + loopback
+    // bridge address. The bridge API key itself is never persisted, so there
+    // is nothing secret to exclude here by construction.
+    "discovery_enabled_master",
+    "plugin_enabled_librivox",
+    "plugin_enabled_gutendex",
+    "plugin_enabled_open_library",
+    "plugin_enabled_archive_org",
+    "plugin_enabled_bridge",
+    "bridge_endpoint"
 )
 
 @Serializable

@@ -183,7 +183,7 @@ fun SpeedSheet(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            color = if (selected) Color.White else BookPlayerTheme.colors.textPrimary
+                            color = if (selected) BookPlayerTheme.colors.onAccentPrimary else BookPlayerTheme.colors.textPrimary
                         )
                     }
                 }
@@ -283,7 +283,7 @@ fun SleepTimerSheet(
             SleepTimerOption("120 minutes (2 hours)") { onSelectCountdown(120 * 60 * 1000L); onDismiss() }
             SleepTimerOption("End of chapter") { onSelectEndOfChapter(); onDismiss() }
 
-            Divider(modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = Color.White.copy(alpha = 0.06f))
+            Divider(modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = BookPlayerTheme.colors.borderColor)
 
             Row(
                 modifier = Modifier
@@ -309,7 +309,7 @@ fun SleepTimerSheet(
                     checked = shakeToSnoozeEnabled,
                     onCheckedChange = onToggleShakeToSnooze,
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
+                        checkedThumbColor = BookPlayerTheme.colors.onAccentPrimary,
                         checkedTrackColor = BookPlayerTheme.colors.accentPrimary,
                         uncheckedThumbColor = BookPlayerTheme.colors.textMuted,
                         uncheckedTrackColor = BookPlayerTheme.colors.bgCard
@@ -317,7 +317,7 @@ fun SleepTimerSheet(
                 )
             }
 
-            Divider(modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = Color.White.copy(alpha = 0.06f))
+            Divider(modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = BookPlayerTheme.colors.borderColor)
             SleepTimerOption("Turn off", icon = Icons.Default.CheckCircle) { onTurnOff(); onDismiss() }
         }
     }

@@ -17,6 +17,7 @@
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.BookPlayer">
         <activity
@@ -43,13 +44,14 @@
 
         <receiver
             android:name=".widget.BookPlayerWidgetProvider"
-            android:exported="false"
+            android:exported="true"
             android:label="BookPlayer controls">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.book.player.widget.TOGGLE" />
                 <action android:name="com.book.player.widget.REWIND" />
                 <action android:name="com.book.player.widget.FORWARD" />
+                <action android:name="com.book.player.widget.UPDATE_ALL" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

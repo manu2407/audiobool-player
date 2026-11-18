@@ -193,15 +193,51 @@ fn embedded_cover(
     cover::write_cover(cache_dir, fingerprint, picture)
 }
 
-/// Falls back to `cover.jpg` / `folder.jpg` in the book's directory when the
-/// audio file has no embedded artwork (Audiobookshelf-style priority).
+/// Falls back to common cover images in the book's directory when the
+/// audio file has no embedded artwork (Audiobookshelf & Audible/Libation-style priority).
 fn folder_cover(audio_path: &Path) -> Option<PathBuf> {
-    const NAMES: [&str; 2] = ["cover.jpg", "folder.jpg"];
     let parent = audio_path.parent()?;
+    const NAMES: &[&str] = &[
+        "cover.jpg",
+        "cover.jpeg",
+        "cover.png",
+        "cover.webp",
+        "folder.jpg",
+        "folder.jpeg",
+        "folder.png",
+        "folder.webp",
+        "EmbeddedCover.jpg",
+        "EmbeddedCover.jpeg",
+        "EmbeddedCover.png",
+        "Cover.jpg",
+        "Cover.jpeg",
+        "Cover.png",
+        "Folder.jpg",
+        "Folder.jpeg",
+        "Folder.png",
+        "artwork.jpg",
+        "artwork.png",
+        "front.jpg",
+        "front.png",
+    ];
     for name in NAMES {
         let candidate = parent.join(name);
         if candidate.is_file() {
             return Some(candidate);
+        }
+    }
+    // Inspect directory entries for any image file
+    if let Ok(entries) = std::fs::read_dir(parent) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_file() {
+                if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+                    let ext = ext.to_ascii_lowercase();
+                    if ext == "jpg" || ext == "jpeg" || ext == "png" || ext == "webp" {
+                        return Some(p);
+                    }
+                }
+            }
         }
     }
     None
@@ -441,6 +477,23 @@ mod tests {
             "end {}",
             parsed.chapters[2].end_ms
         );
+    }
+
+    #[test]
+    fn folder_cover_finds_embedded_cover_and_png() {
+        let dir = temp_dir("folder_cover");
+        let audio_path = dir.path().join("book.mp3");
+        let cover_path = dir.path().join("EmbeddedCover.jpg");
+        std::fs::write(&cover_path, b"fake-jpg").unwrap();
+        let found = folder_cover(&audio_path).expect("must find EmbeddedCover.jpg");
+        assert_eq!(found, cover_path);
+
+        let dir2 = temp_dir("folder_cover2");
+        let audio_path2 = dir2.path().join("book2.mp3");
+        let cover_path2 = dir2.path().join("artwork.png");
+        std::fs::write(&cover_path2, b"fake-png").unwrap();
+        let found2 = folder_cover(&audio_path2).expect("must find artwork.png");
+        assert_eq!(found2, cover_path2);
     }
 
     pub(super) struct TempDir {

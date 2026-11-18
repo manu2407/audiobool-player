@@ -304,6 +304,11 @@ impl Database {
         Ok(version)
     }
 
+    /// Exposes the underlying SQLite connection for diagnostics, query planning, and benchmarks.
+    pub fn connection(&self) -> &Connection {
+        &self.connection
+    }
+
     /// Inserts or updates one book and its current file record atomically.
     pub fn upsert_book(&mut self, book: &BookRecord) -> Result<(), DatabaseError> {
         let transaction = self.connection.transaction()?;

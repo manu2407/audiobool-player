@@ -36,6 +36,10 @@ import androidx.compose.ui.unit.sp
 import com.book.player.playback.AudioEngine
 import com.book.player.ui.components.BookPlayerBackground
 import com.book.player.ui.components.GlassCard
+import com.book.player.ui.components.SegmentItem
+import com.book.player.ui.components.TactileBadge
+import com.book.player.ui.components.TactileSegmentedPillRow
+import com.book.player.ui.components.TactileSwitch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,6 +51,7 @@ import com.book.player.ui.theme.displayName
 import com.book.player.ui.theme.getThemeColors
 import com.book.player.ui.theme.harmonyType
 import com.book.player.ui.theme.isLight
+import com.book.player.ui.theme.isFunky
 
 private data class InfoMessage(val title: String, val message: String)
 
@@ -61,6 +66,8 @@ private sealed interface SettingsDestination {
     object AboutHelp : SettingsDestination
     object Preferences : SettingsDestination
     object About : SettingsDestination
+    /** Clean-V0 API Plugins gate: enabling any source reveals Discover. */
+    object Plugins : SettingsDestination
 }
 
 private data class SearchEntry(
@@ -118,7 +125,7 @@ fun SettingsScreen(
 
     val privacyMessage = InfoMessage(
         title = "Privacy",
-        message = "BookPlayer is local-first. Your library, positions, bookmarks and settings stay on this device. No accounts, no ads, no tracking. Backups are plain files you own — share them nowhere unless you choose to."
+        message = "BookPlayer is local-first. Your library, positions, bookmarks and settings stay on this device. No accounts, no ads, no tracking. Network is used only for Discover sources you explicitly enable in Settings → API Plugins. Backups are plain files you own — share them nowhere unless you choose to."
     )
 
     BookPlayerBackground {
@@ -128,9 +135,18 @@ fun SettingsScreen(
                 playbackSummary = "$speedLabel · $rewindLabel",
                 audioSummary = if (isProForAudio) "$eqValue · $enhValue" else "Equalizer & enhancements",
                 isPro = isProForAudio,
+                pluginsSubtitle = if (uiState.discoveryEnabled) "Discover on — manage sources" else "Discover off — connect a source to unlock",
                 onNavigate = { destination = it },
                 onSecretFound = { viewModel.markSecretFound(it) }
             )
+
+            SettingsDestination.Plugins -> SubScreen(
+                title = "API Plugins",
+                subtitle = if (uiState.discoveryEnabled) "Discover is on" else "Discover is off — enable a source",
+                onBack = goHub
+            ) {
+                PluginsScreen(viewModel = viewModel)
+            }
 
             SettingsDestination.Appearance -> SubScreen(
                 title = "Appearance",
@@ -160,24 +176,43 @@ fun SettingsScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.4f))
-                            ) {
-                                Text(
-                                    text = uiState.themePreset.displayName,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = BookPlayerTheme.colors.accentSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
+                            TactileBadge(
+                                text = uiState.themePreset.displayName,
+                                isAccent = true
+                            )
+                        }
+                        var selectedCategory by remember { mutableStateOf("All") }
+                        val categories = remember {
+                            listOf(
+                                SegmentItem("All", "All"),
+                                SegmentItem("Dark", "Dark"),
+                                SegmentItem("Light", "Light"),
+                                SegmentItem("OLED", "OLED"),
+                                SegmentItem("Funky", "Funky")
+                            )
+                        }
+                        val filteredPresets = remember(selectedCategory) {
+                            when (selectedCategory) {
+                                "Dark" -> ThemePreset.entries.filter { !it.isLight && it != ThemePreset.OledBlack }
+                                "Light" -> ThemePreset.entries.filter { it.isLight }
+                                "OLED" -> ThemePreset.entries.filter { it == ThemePreset.OledBlack }
+                                "Funky" -> ThemePreset.entries.filter { it.isFunky }
+                                else -> ThemePreset.entries.toList()
                             }
                         }
+
+                        Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.medium))
+
+                        TactileSegmentedPillRow(
+                            items = categories,
+                            selectedItem = selectedCategory,
+                            onItemSelected = { selectedCategory = it },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
                         Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.medium))
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            ThemePreset.entries.toTypedArray().toList().chunked(2).forEach { row ->
+                            filteredPresets.chunked(2).forEach { row ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -222,6 +257,19 @@ fun SettingsScreen(
                             icon = Icons.Default.Speed,
                             onClick = { showSpeedDialog = true }
                         )
+                        val speedPillItems = remember {
+                            listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).map {
+                                SegmentItem(it, "${it}x")
+                            }
+                        }
+                        TactileSegmentedPillRow(
+                            items = speedPillItems,
+                            selectedItem = uiState.defaultSpeed,
+                            onItemSelected = { viewModel.onDefaultSpeedChanged(it) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 58.dp, bottom = 12.dp)
+                        )
                         SettingsDivider()
                         SettingsItem(
                             title = "Smart Rewind",
@@ -229,6 +277,23 @@ fun SettingsScreen(
                             value = rewindLabel,
                             icon = Icons.Default.Replay,
                             onClick = { showSmartRewindDialog = true }
+                        )
+                        val rewindPillItems = remember {
+                            listOf(
+                                SegmentItem(0L, "Off"),
+                                SegmentItem(5_000L, "5s"),
+                                SegmentItem(10_000L, "10s"),
+                                SegmentItem(15_000L, "15s"),
+                                SegmentItem(30_000L, "30s")
+                            )
+                        }
+                        TactileSegmentedPillRow(
+                            items = rewindPillItems,
+                            selectedItem = uiState.smartRewindMs,
+                            onItemSelected = { viewModel.onSmartRewindChanged(it) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 58.dp, bottom = 12.dp)
                         )
                         SettingsDivider()
                         SettingsItem(
@@ -241,18 +306,12 @@ fun SettingsScreen(
                                 onShowChapterMarksChanged?.invoke(next)
                             },
                             trailing = {
-                                Switch(
+                                TactileSwitch(
                                     checked = uiState.showChapterMarks,
                                     onCheckedChange = {
                                         viewModel.onShowChapterMarksChanged(it)
                                         onShowChapterMarksChanged?.invoke(it)
-                                    },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color.White,
-                                        checkedTrackColor = BookPlayerTheme.colors.accentPrimary,
-                                        uncheckedThumbColor = BookPlayerTheme.colors.textMuted,
-                                        uncheckedTrackColor = BookPlayerTheme.colors.bgCard
-                                    )
+                                    }
                                 )
                             }
                         )
@@ -415,18 +474,12 @@ fun SettingsScreen(
                                 onSkipSilenceDefaultChanged?.invoke(next)
                             },
                             trailing = {
-                                Switch(
+                                TactileSwitch(
                                     checked = uiState.skipSilenceDefault,
                                     onCheckedChange = {
                                         viewModel.onSkipSilenceDefaultChanged(it)
                                         onSkipSilenceDefaultChanged?.invoke(it)
-                                    },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color.White,
-                                        checkedTrackColor = BookPlayerTheme.colors.accentPrimary,
-                                        uncheckedThumbColor = BookPlayerTheme.colors.textMuted,
-                                        uncheckedTrackColor = BookPlayerTheme.colors.bgCard
-                                    )
+                                    }
                                 )
                             }
                         )
@@ -896,6 +949,7 @@ private fun SettingsHub(
     playbackSummary: String,
     audioSummary: String,
     isPro: Boolean,
+    pluginsSubtitle: String = "Discover off — connect a source to unlock",
     onNavigate: (SettingsDestination) -> Unit,
     onSecretFound: (String) -> Unit = {}
 ) {
@@ -929,7 +983,10 @@ private fun SettingsHub(
         SearchEntry(SettingsDestination.Audio, "Audio", "Equalizer", "Audiobook-tailored presets", Icons.Default.Equalizer),
         SearchEntry(SettingsDestination.Audio, "Audio", "Audio Enhancements", "Loudness, clarity, normalization", Icons.Default.Tune),
         SearchEntry(SettingsDestination.Audio, "Audio", "Skip Silence", "Trim quiet pauses", Icons.Default.FastForward),
-        SearchEntry(SettingsDestination.Audio, "Audio", "Headphone Controls", "Single, double and triple click actions", Icons.Default.Headset),        SearchEntry(SettingsDestination.Premium, "Premium & Support", "BookPlayer Pro", "Buy once, own forever", Icons.Default.WorkspacePremium),
+        SearchEntry(SettingsDestination.Audio, "Audio", "Headphone Controls", "Single, double and triple click actions", Icons.Default.Headset),        SearchEntry(SettingsDestination.Plugins, "API Plugins", "API Plugins", "Connect sources to unlock Discover", Icons.Default.Extension),
+        SearchEntry(SettingsDestination.Plugins, "API Plugins", "LibriVox", "Free public-domain audiobooks", Icons.Default.CloudQueue),
+        SearchEntry(SettingsDestination.Plugins, "API Plugins", "Bridge app", "Pair the local companion", Icons.Default.Extension),
+        SearchEntry(SettingsDestination.Premium, "Premium & Support", "BookPlayer Pro", "Buy once, own forever", Icons.Default.WorkspacePremium),
         SearchEntry(SettingsDestination.Premium, "Premium & Support", "Why Pro?", "What Pro unlocks", Icons.Default.Star),
         SearchEntry(SettingsDestination.Premium, "Premium & Support", "Donate", "Support indie development", Icons.Default.VolunteerActivism),
         SearchEntry(SettingsDestination.Preferences, "About & Help", "Preferences", "Language, notifications, updates", Icons.Default.Settings),
@@ -965,54 +1022,77 @@ private fun SettingsHub(
             )
         }
 
-        TextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = BookPlayerTheme.spacing.small),
-            placeholder = {
-                Text(
-                    "Search settings — try “sleep”, “backup”, “theme”…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = BookPlayerTheme.colors.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        val isLight = BookPlayerTheme.colors.isLightTheme
+        val searchContainerBg = if (isLight) Color(0xFFFBF8F3) else BookPlayerTheme.colors.bgSurface
+        val searchBorder = BorderStroke(
+            width = 1.25.dp,
+            brush = Brush.verticalGradient(
+                listOf(
+                    if (isLight) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.22f),
+                    if (isLight) Color.Black.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.40f)
                 )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = null,
-                    tint = BookPlayerTheme.colors.textMuted,
-                    modifier = Modifier.size(20.dp)
-                )
-            },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { searchQuery = "" }) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Clear search",
-                            tint = BookPlayerTheme.colors.textMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(18.dp),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = BookPlayerTheme.colors.bgCard,
-                unfocusedContainerColor = BookPlayerTheme.colors.bgCard,
-                disabledContainerColor = BookPlayerTheme.colors.bgCard,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                focusedTextColor = BookPlayerTheme.colors.textPrimary,
-                unfocusedTextColor = BookPlayerTheme.colors.textPrimary,
-                cursorColor = BookPlayerTheme.colors.accentPrimary
             )
         )
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = BookPlayerTheme.spacing.small)
+                .shadow(
+                    elevation = 3.dp,
+                    shape = RoundedCornerShape(18.dp),
+                    ambientColor = if (isLight) Color.Black.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.35f),
+                    spotColor = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.55f)
+                ),
+            shape = RoundedCornerShape(18.dp),
+            color = searchContainerBg,
+            border = searchBorder
+        ) {
+            TextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = {
+                    Text(
+                        "Search settings — try “sleep”, “backup”, “theme”…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = BookPlayerTheme.colors.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        tint = BookPlayerTheme.colors.textMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear search",
+                                tint = BookPlayerTheme.colors.textMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    focusedTextColor = BookPlayerTheme.colors.textPrimary,
+                    unfocusedTextColor = BookPlayerTheme.colors.textPrimary,
+                    cursorColor = BookPlayerTheme.colors.accentPrimary
+                )
+            )
+        }
 
         Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
 
@@ -1135,7 +1215,7 @@ private fun SettingsHub(
                         Icon(
                             imageVector = Icons.Default.AutoStories,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = BookPlayerTheme.colors.onAccentSecondary,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -1153,30 +1233,11 @@ private fun SettingsHub(
                             color = BookPlayerTheme.colors.textMuted
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (isPro)
-                            BookPlayerTheme.colors.statusSuccess.copy(alpha = 0.14f)
-                        else
-                            BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.16f),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isPro)
-                                BookPlayerTheme.colors.statusSuccess.copy(alpha = 0.4f)
-                            else
-                                BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.4f)
-                        )
-                    ) {
-                        Text(
-                            text = if (isPro) "PRO" else "FREE",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (isPro)
-                                BookPlayerTheme.colors.statusSuccess
-                            else
-                                BookPlayerTheme.colors.accentSecondary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
+                    TactileBadge(
+                        text = if (isPro) "PRO" else "FREE",
+                        isAccent = !isPro,
+                        isSuccess = isPro
+                    )
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
                         imageVector = Icons.Default.ChevronRight,
@@ -1218,6 +1279,13 @@ private fun SettingsHub(
                         subtitle = "Scan, repair, back up",
                         icon = Icons.Default.FolderOpen,
                         onClick = { onNavigate(SettingsDestination.Library) }
+                    )
+                    SettingsDivider()
+                    SettingsItem(
+                        title = "API Plugins",
+                        subtitle = pluginsSubtitle,
+                        icon = Icons.Default.Extension,
+                        onClick = { onNavigate(SettingsDestination.Plugins) }
                     )
                     SettingsDivider()
                     SettingsItem(
@@ -1303,10 +1371,27 @@ private fun SubScreen(
                 .padding(top = BookPlayerTheme.spacing.xlarge, bottom = BookPlayerTheme.spacing.medium),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val isLight = BookPlayerTheme.colors.isLightTheme
+            val backBg = if (isLight) Color(0xFFFBF8F3) else BookPlayerTheme.colors.bgSurface
+            val specularBorder = BorderStroke(
+                width = 1.25.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        if (isLight) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.22f),
+                        if (isLight) Color.Black.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.40f)
+                    )
+                )
+            )
             Surface(
                 shape = CircleShape,
-                color = BookPlayerTheme.colors.bgCard,
-                border = BorderStroke(1.dp, BookPlayerTheme.colors.borderColor)
+                color = backBg,
+                border = specularBorder,
+                modifier = Modifier.shadow(
+                    elevation = 3.dp,
+                    shape = CircleShape,
+                    ambientColor = if (isLight) Color.Black.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.35f),
+                    spotColor = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.55f)
+                )
             ) {
                 IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
                     Icon(
@@ -1354,18 +1439,55 @@ private fun ThemeCard(
 ) {
     val presetColors = getThemeColors(preset)
     val haptic = LocalHapticFeedback.current
+    val isLight = BookPlayerTheme.colors.isLightTheme
 
-    val cardBorderColor by animateColorAsState(
-        targetValue = if (isSelected) BookPlayerTheme.colors.accentSecondary else BookPlayerTheme.colors.borderColor,
-        label = "border"
-    )
-    val cardBgColor by animateColorAsState(
-        targetValue = if (isSelected) BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.12f) else BookPlayerTheme.colors.bgSurface,
-        label = "bg"
-    )
+    val cardBorderBrush = if (isSelected) {
+        if (preset == ThemePreset.TokyoCassette) {
+            Brush.horizontalGradient(
+                listOf(
+                    BookPlayerTheme.colors.accentSecondary,
+                    BookPlayerTheme.colors.accentPrimary
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    BookPlayerTheme.colors.accentSecondary,
+                    BookPlayerTheme.colors.accentPrimary
+                )
+            )
+        }
+    } else {
+        if (preset == ThemePreset.TokyoCassette) {
+            Brush.verticalGradient(
+                listOf(
+                    presetColors.accentSecondary.copy(alpha = 0.40f),
+                    presetColors.accentPrimary.copy(alpha = 0.20f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    if (isLight) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.20f),
+                    if (isLight) Color.Black.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.35f)
+                )
+            )
+        }
+    }
+    val cardBgColor = if (isSelected) {
+        BookPlayerTheme.colors.accentSecondary.copy(alpha = if (isLight) 0.12f else 0.18f)
+    } else {
+        if (isLight) Color(0xFFFBF8F3) else BookPlayerTheme.colors.bgSurface
+    }
 
     Surface(
         modifier = modifier
+            .shadow(
+                elevation = if (isSelected) 5.dp else 2.5.dp,
+                shape = RoundedCornerShape(16.dp),
+                ambientColor = if (isSelected) BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.12f),
+                spotColor = if (isSelected) BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.20f)
+            )
             .clip(RoundedCornerShape(16.dp))
             .clickable {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1373,7 +1495,7 @@ private fun ThemeCard(
             },
         color = cardBgColor,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(if (isSelected) 2.dp else 1.dp, cardBorderColor)
+        border = BorderStroke(if (isSelected) 2.dp else 1.25.dp, cardBorderBrush)
     ) {
         Column(
             modifier = Modifier.padding(10.dp)
@@ -1394,16 +1516,36 @@ private fun ThemeCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
+                    val isFunky = preset == ThemePreset.TokyoCassette
+                    val badgeMod = if (isFunky) {
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        presetColors.accentPrimary.copy(alpha = 0.30f),
+                                        presetColors.accentSecondary.copy(alpha = 0.30f)
+                                    )
+                                )
+                            )
+                            .border(
+                                0.75.dp,
+                                presetColors.accentSecondary.copy(alpha = 0.70f),
+                                RoundedCornerShape(50)
+                            )
+                    } else {
+                        Modifier
                             .clip(RoundedCornerShape(50))
                             .background(presetColors.accentPrimary.copy(alpha = 0.20f))
+                    }
+                    Box(
+                        modifier = badgeMod
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = preset.badge,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.5.sp, fontWeight = FontWeight.Bold),
-                            color = presetColors.accentPrimary,
+                            color = if (isFunky) presetColors.accentSecondary else presetColors.accentPrimary,
                             maxLines = 1
                         )
                     }
@@ -1441,22 +1583,56 @@ private fun ThemeCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        // Mini Title & Progress representation
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .width(42.dp)
-                                    .height(4.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(presetColors.textPrimary.copy(alpha = 0.85f))
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(26.dp)
-                                    .height(3.dp)
-                                    .clip(RoundedCornerShape(1.5.dp))
-                                    .background(presetColors.accentHero)
-                            )
+                        if (preset == ThemePreset.TokyoCassette) {
+                            // Funky Cassette Tape Spool Preview
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(presetColors.accentPrimary.copy(alpha = 0.35f))
+                                        .border(0.75.dp, presetColors.accentPrimary, CircleShape)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(26.dp)
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(1.5.dp))
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(presetColors.accentPrimary, presetColors.accentSecondary)
+                                            )
+                                        )
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(presetColors.accentSecondary.copy(alpha = 0.35f))
+                                        .border(0.75.dp, presetColors.accentSecondary, CircleShape)
+                                )
+                            }
+                        } else {
+                            // Mini Title & Progress representation
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(42.dp)
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(presetColors.textPrimary.copy(alpha = 0.85f))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(26.dp)
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(1.5.dp))
+                                        .background(presetColors.accentHero)
+                                )
+                            }
                         }
 
                         // Mini Play / Accent Button
@@ -1522,6 +1698,7 @@ private fun ProHeroCard(
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(20.dp)
+    val contentColor = BookPlayerTheme.colors.onAccentSecondary
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1535,7 +1712,7 @@ private fun ProHeroCard(
                 ),
                 shape
             )
-            .border(1.dp, Color.White.copy(alpha = 0.25f), shape)
+            .border(1.dp, contentColor.copy(alpha = 0.25f), shape)
             .clickable(onClick = onClick)
             .padding(18.dp)
     ) {
@@ -1543,13 +1720,13 @@ private fun ProHeroCard(
             Box(
                 modifier = Modifier
                     .size(46.dp)
-                    .background(Color.White.copy(alpha = 0.22f), CircleShape),
+                    .background(contentColor.copy(alpha = 0.18f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.WorkspacePremium,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = contentColor,
                     modifier = Modifier.size(24.dp)
                 )
             }
@@ -1563,17 +1740,17 @@ private fun ProHeroCard(
                         text = "BookPlayer Pro",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = contentColor
                     )
                     if (isPro) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = Color.White.copy(alpha = 0.25f)
+                            color = contentColor.copy(alpha = 0.2f)
                         ) {
                             Text(
                                 text = "ACTIVE",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White,
+                                color = contentColor,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
@@ -1584,7 +1761,7 @@ private fun ProHeroCard(
                     text = if (isPro) "Pro is active — every premium feature is unlocked"
                     else "Buy once, own forever — unlock everything",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.92f),
+                    color = contentColor.copy(alpha = 0.88f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1592,7 +1769,7 @@ private fun ProHeroCard(
             Icon(
                 imageVector = Icons.Default.ChevronRight,
                 contentDescription = null,
-                tint = Color.White,
+                tint = contentColor,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -1618,14 +1795,14 @@ private fun ProLockBadge() {
                 Icon(
                     imageVector = Icons.Default.Lock,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = BookPlayerTheme.colors.onAccentSecondary,
                     modifier = Modifier.size(12.dp)
                 )
                 Text(
                     text = "PRO",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = BookPlayerTheme.colors.onAccentSecondary
                 )
             }
         }
@@ -1708,18 +1885,10 @@ private fun SettingsItem(
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 if (value != null) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = BookPlayerTheme.colors.accentPrimary.copy(alpha = 0.12f)
-                    ) {
-                        Text(
-                            text = value,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = BookPlayerTheme.colors.accentPrimary,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                        )
-                    }
+                    TactileBadge(
+                        text = value,
+                        isAccent = true
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
                 }
                 Icon(

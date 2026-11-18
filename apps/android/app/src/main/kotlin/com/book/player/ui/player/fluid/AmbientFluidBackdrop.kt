@@ -4,11 +4,13 @@ import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import com.book.player.ui.components.VoicePoweredOrb
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -88,9 +90,10 @@ fun AmbientFluidBackdrop(
     val bass = engine.bassF()
 
     val bg = Color(palette.bgR, palette.bgG, palette.bgB, 1f)
-    val ac1 = Color(palette.ac1R, palette.ac1G, palette.ac1B, 1f)   // primary cyan
-    val ac2 = Color(palette.ac2R, palette.ac2G, palette.ac2B, 1f)   // secondary gold
+    val ac1 = Color(palette.ac1R, palette.ac1G, palette.ac1B, 1f)   // primary accent
+    val ac2 = Color(palette.ac2R, palette.ac2G, palette.ac2B, 1f)   // secondary accent
     val mid = Color(palette.midR, palette.midG, palette.midB, 1f)
+    val isLight = (0.2126f * palette.bgR + 0.7152f * palette.bgG + 0.0722f * palette.bgB) > 0.45f
     val density = LocalDensity.current.density
 
     Box(modifier = modifier.fillMaxSize().background(bg)) {
@@ -102,63 +105,38 @@ fun AmbientFluidBackdrop(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            ac1.copy(alpha = 0.52f + energy * 0.10f),
-                            mid.copy(alpha = 0.30f),
+                            ac1.copy(alpha = if (isLight) 0.16f + energy * 0.05f else 0.52f + energy * 0.10f),
+                            mid.copy(alpha = if (isLight) 0.10f else 0.30f),
                             Color.Transparent
                         )
                     )
                 )
         )
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .offset(x = (driftX * 0.6f).dp, y = (82f + driftY).dp)
-                .size((580f * breath).dp, (480f * breath).dp)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(ac1.copy(alpha = 0.64f + bass * 0.12f), Color.Transparent),
-                        radius = 580f
+        // Voice-Powered Orb directly behind the book cover artwork
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val orbSize = (maxHeight * 0.46f * breath).coerceIn(300.dp, 440.dp)
+            val orbCenterX = maxWidth * coverCenterX
+            val orbCenterY = maxHeight * coverCenterY
+
+            Box(
+                modifier = Modifier
+                    .size(orbSize)
+                    .offset(
+                        x = orbCenterX - orbSize / 2 + (driftX * 0.35f).dp,
+                        y = orbCenterY - orbSize / 2 + (driftY * 0.35f).dp
                     )
-                )
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .offset(x = (-driftX * 0.7f).dp, y = (-20f - driftY * 0.5f).dp)
-                .size((460f * breath).dp, (380f * breath).dp)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(mid.copy(alpha = 0.56f), Color.Transparent),
-                        radius = 460f
-                    )
-                )
-        )
-        // Rotational line structure — alternating primary (cyan) & secondary (gold)
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val cx = coverCenterX * size.width
-            val cy = coverCenterY * size.height
-            val baseR = coverRadiusW * size.width * 0.62f
-            val count = 28
-            val step = 360f / count
-            for (i in 0 until count) {
-                val baseAngle = i * step + rot
-                val wobble = sin(Math.toRadians((baseAngle + breath * 40f).toDouble())).toFloat() * 6f * (0.7f + bass * 0.6f)
-                val angle = Math.toRadians((baseAngle + wobble).toDouble())
-                val len = 110f * breath + 28f * sin(Math.toRadians((i * 18f + engine.time * 38f).toDouble())).toFloat() + bass * 24f
-                val r0 = baseR + 8f
-                val r1 = r0 + len
-                val x0 = cx + cos(angle).toFloat() * r0
-                val y0 = cy + sin(angle).toFloat() * r0
-                val x1 = cx + cos(angle).toFloat() * r1
-                val y1 = cy + sin(angle).toFloat() * r1
-                val alpha = 0.38f + 0.14f * sin(Math.toRadians((i * 25f).toDouble())).toFloat().let { (it + 1f) * 0.5f } + energy * 0.12f
-                val col = if (i % 2 == 0) ac1.copy(alpha = alpha.coerceIn(0f, 0.62f)) else ac2.copy(alpha = alpha.coerceIn(0f, 0.54f))
-                drawLine(
-                    color = col,
-                    start = Offset(x0, y0),
-                    end = Offset(x1, y1),
-                    strokeWidth = (2.2f + if (i % 4 == 0) 1.0f else 0f) * density,
-                    cap = StrokeCap.Round
+            ) {
+                VoicePoweredOrb(
+                    modifier = Modifier.fillMaxSize(),
+                    primaryColor = ac1,
+                    secondaryColor = ac2,
+                    coreColor = mid.copy(alpha = 0.85f),
+                    hue = 0f,
+                    enableVoiceControl = true,
+                    audioLevel = energy,
+                    voiceSensitivity = 1.6f,
+                    maxRotationSpeed = 1.4f,
+                    maxHoverIntensity = 0.85f
                 )
             }
         }

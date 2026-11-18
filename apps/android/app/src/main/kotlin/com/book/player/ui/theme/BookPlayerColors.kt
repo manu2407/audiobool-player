@@ -14,6 +14,7 @@ data class BookPlayerColorScheme(
     val bgGlass: Color,
     val accentPrimary: Color,
     val accentPrimaryLight: Color,
+    val onAccentPrimary: Color = Color.White,
     val accentSecondary: Color,
     val onAccentSecondary: Color = Color.White,
     val accentHero: Color,
@@ -38,6 +39,7 @@ val MoonlitKingdomColorScheme = BookPlayerColorScheme(
     bgGlass = BookPlayerColors.MoonlitGlass,
     accentPrimary = BookPlayerColors.MoonlitAccentPrimary,
     accentPrimaryLight = BookPlayerColors.MoonlitAccentPrimaryLight,
+    onAccentPrimary = BookPlayerColors.MoonlitOnAccentPrimary,
     accentSecondary = BookPlayerColors.MoonlitAccentSecondary,
     onAccentSecondary = BookPlayerColors.MoonlitOnAccentSecondary,
     accentHero = BookPlayerColors.MoonlitAccentHero,
@@ -58,6 +60,7 @@ val ParchmentSagaColorScheme = BookPlayerColorScheme(
     bgGlass = BookPlayerColors.ParchmentGlass,
     accentPrimary = BookPlayerColors.ParchmentAccentPrimary,
     accentPrimaryLight = BookPlayerColors.ParchmentAccentPrimaryLight,
+    onAccentPrimary = BookPlayerColors.ParchmentOnAccentPrimary,
     accentSecondary = BookPlayerColors.ParchmentAccentSecondary,
     onAccentSecondary = BookPlayerColors.ParchmentOnAccentSecondary,
     accentHero = BookPlayerColors.ParchmentAccentHero,
@@ -70,24 +73,25 @@ val ParchmentSagaColorScheme = BookPlayerColorScheme(
     isLightTheme = true
 )
 
-val AuroraRealmsColorScheme = BookPlayerColorScheme(
-    bgBase = BookPlayerColors.AuroraBase,
-    bgSurface = BookPlayerColors.AuroraSurface,
-    bgCard = BookPlayerColors.AuroraCard,
-    bgCardHover = BookPlayerColors.AuroraCardHover,
-    bgElevated = BookPlayerColors.AuroraElevated,
-    bgGlass = BookPlayerColors.AuroraGlass,
-    accentPrimary = BookPlayerColors.AuroraAccentPrimary,
-    accentPrimaryLight = BookPlayerColors.AuroraAccentPrimaryLight,
-    accentSecondary = BookPlayerColors.AuroraAccentSecondary,
-    onAccentSecondary = BookPlayerColors.AuroraOnAccentSecondary,
-    accentHero = BookPlayerColors.AuroraAccentHero,
-    accentTertiary = BookPlayerColors.AuroraAccentTertiary,
-    textPrimary = BookPlayerColors.AuroraTextPrimary,
-    textSecondary = BookPlayerColors.AuroraTextSecondary,
-    textMuted = BookPlayerColors.AuroraTextMuted,
-    borderColor = BookPlayerColors.AuroraBorder,
-    shadowColor = BookPlayerColors.AuroraShadow
+val BotanicalSageColorScheme = BookPlayerColorScheme(
+    bgBase = BookPlayerColors.BotanicalBase,
+    bgSurface = BookPlayerColors.BotanicalSurface,
+    bgCard = BookPlayerColors.BotanicalCard,
+    bgCardHover = BookPlayerColors.BotanicalCardHover,
+    bgElevated = BookPlayerColors.BotanicalElevated,
+    bgGlass = BookPlayerColors.BotanicalGlass,
+    accentPrimary = BookPlayerColors.BotanicalAccentPrimary,
+    accentPrimaryLight = BookPlayerColors.BotanicalAccentPrimaryLight,
+    onAccentPrimary = BookPlayerColors.BotanicalOnAccentPrimary,
+    accentSecondary = BookPlayerColors.BotanicalAccentSecondary,
+    onAccentSecondary = BookPlayerColors.BotanicalOnAccentSecondary,
+    accentHero = BookPlayerColors.BotanicalAccentHero,
+    accentTertiary = BookPlayerColors.BotanicalAccentTertiary,
+    textPrimary = BookPlayerColors.BotanicalTextPrimary,
+    textSecondary = BookPlayerColors.BotanicalTextSecondary,
+    textMuted = BookPlayerColors.BotanicalTextMuted,
+    borderColor = BookPlayerColors.BotanicalBorder,
+    shadowColor = BookPlayerColors.BotanicalShadow
 )
 
 val ObsidianColorScheme = BookPlayerColorScheme(
@@ -99,6 +103,7 @@ val ObsidianColorScheme = BookPlayerColorScheme(
     bgGlass = BookPlayerColors.ObsidianGlass,
     accentPrimary = BookPlayerColors.ObsidianAccentPrimary,
     accentPrimaryLight = BookPlayerColors.ObsidianAccentPrimaryLight,
+    onAccentPrimary = BookPlayerColors.ObsidianOnAccentPrimary,
     accentSecondary = BookPlayerColors.ObsidianAccentSecondary,
     onAccentSecondary = BookPlayerColors.ObsidianOnAccentSecondary,
     accentHero = BookPlayerColors.ObsidianAccentHero,
@@ -110,24 +115,25 @@ val ObsidianColorScheme = BookPlayerColorScheme(
     shadowColor = BookPlayerColors.ObsidianShadow
 )
 
-val MidnightCyberColorScheme = BookPlayerColorScheme(
-    bgBase = BookPlayerColors.MidnightBase,
-    bgSurface = BookPlayerColors.MidnightSurface,
-    bgCard = BookPlayerColors.MidnightCard,
-    bgCardHover = BookPlayerColors.MidnightCardHover,
-    bgElevated = BookPlayerColors.MidnightElevated,
-    bgGlass = BookPlayerColors.MidnightGlass,
-    accentPrimary = BookPlayerColors.MidnightAccentPrimary,
-    accentPrimaryLight = BookPlayerColors.MidnightAccentPrimaryLight,
-    accentSecondary = BookPlayerColors.MidnightAccentSecondary,
-    onAccentSecondary = BookPlayerColors.MidnightOnAccentSecondary,
-    accentHero = BookPlayerColors.MidnightAccentHero,
-    accentTertiary = BookPlayerColors.MidnightAccentTertiary,
-    textPrimary = BookPlayerColors.MidnightTextPrimary,
-    textSecondary = BookPlayerColors.MidnightTextSecondary,
-    textMuted = BookPlayerColors.MidnightTextMuted,
-    borderColor = BookPlayerColors.MidnightBorder,
-    shadowColor = BookPlayerColors.MidnightShadow
+val OxfordLeatherColorScheme = BookPlayerColorScheme(
+    bgBase = BookPlayerColors.OxfordBase,
+    bgSurface = BookPlayerColors.OxfordSurface,
+    bgCard = BookPlayerColors.OxfordCard,
+    bgCardHover = BookPlayerColors.OxfordCardHover,
+    bgElevated = BookPlayerColors.OxfordElevated,
+    bgGlass = BookPlayerColors.OxfordGlass,
+    accentPrimary = BookPlayerColors.OxfordAccentPrimary,
+    accentPrimaryLight = BookPlayerColors.OxfordAccentPrimaryLight,
+    onAccentPrimary = BookPlayerColors.OxfordOnAccentPrimary,
+    accentSecondary = BookPlayerColors.OxfordAccentSecondary,
+    onAccentSecondary = BookPlayerColors.OxfordOnAccentSecondary,
+    accentHero = BookPlayerColors.OxfordAccentHero,
+    accentTertiary = BookPlayerColors.OxfordAccentTertiary,
+    textPrimary = BookPlayerColors.OxfordTextPrimary,
+    textSecondary = BookPlayerColors.OxfordTextSecondary,
+    textMuted = BookPlayerColors.OxfordTextMuted,
+    borderColor = BookPlayerColors.OxfordBorder,
+    shadowColor = BookPlayerColors.OxfordShadow
 )
 
 val NordicSlateColorScheme = BookPlayerColorScheme(
@@ -139,6 +145,7 @@ val NordicSlateColorScheme = BookPlayerColorScheme(
     bgGlass = BookPlayerColors.NordicGlass,
     accentPrimary = BookPlayerColors.NordicAccentPrimary,
     accentPrimaryLight = BookPlayerColors.NordicAccentPrimaryLight,
+    onAccentPrimary = BookPlayerColors.NordicOnAccentPrimary,
     accentSecondary = BookPlayerColors.NordicAccentSecondary,
     onAccentSecondary = BookPlayerColors.NordicOnAccentSecondary,
     accentHero = BookPlayerColors.NordicAccentHero,
@@ -159,6 +166,7 @@ val SunsetEmberColorScheme = BookPlayerColorScheme(
     bgGlass = BookPlayerColors.SunsetGlass,
     accentPrimary = BookPlayerColors.SunsetAccentPrimary,
     accentPrimaryLight = BookPlayerColors.SunsetAccentPrimaryLight,
+    onAccentPrimary = BookPlayerColors.SunsetOnAccentPrimary,
     accentSecondary = BookPlayerColors.SunsetAccentSecondary,
     onAccentSecondary = BookPlayerColors.SunsetOnAccentSecondary,
     accentHero = BookPlayerColors.SunsetAccentHero,
@@ -170,6 +178,27 @@ val SunsetEmberColorScheme = BookPlayerColorScheme(
     shadowColor = BookPlayerColors.SunsetShadow
 )
 
+val TokyoCassetteColorScheme = BookPlayerColorScheme(
+    bgBase = BookPlayerColors.TokyoBase,
+    bgSurface = BookPlayerColors.TokyoSurface,
+    bgCard = BookPlayerColors.TokyoCard,
+    bgCardHover = BookPlayerColors.TokyoCardHover,
+    bgElevated = BookPlayerColors.TokyoElevated,
+    bgGlass = BookPlayerColors.TokyoGlass,
+    accentPrimary = BookPlayerColors.TokyoAccentPrimary,
+    accentPrimaryLight = BookPlayerColors.TokyoAccentPrimaryLight,
+    onAccentPrimary = BookPlayerColors.TokyoOnAccentPrimary,
+    accentSecondary = BookPlayerColors.TokyoAccentSecondary,
+    onAccentSecondary = BookPlayerColors.TokyoOnAccentSecondary,
+    accentHero = BookPlayerColors.TokyoAccentHero,
+    accentTertiary = BookPlayerColors.TokyoAccentTertiary,
+    textPrimary = BookPlayerColors.TokyoTextPrimary,
+    textSecondary = BookPlayerColors.TokyoTextSecondary,
+    textMuted = BookPlayerColors.TokyoTextMuted,
+    borderColor = BookPlayerColors.TokyoBorder,
+    shadowColor = BookPlayerColors.TokyoShadow
+)
+
 val OledBlackColorScheme = BookPlayerColorScheme(
     bgBase = BookPlayerColors.OledBase,
     bgSurface = BookPlayerColors.OledSurface,
@@ -179,6 +208,7 @@ val OledBlackColorScheme = BookPlayerColorScheme(
     bgGlass = BookPlayerColors.OledGlass,
     accentPrimary = BookPlayerColors.OledAccentPrimary,
     accentPrimaryLight = BookPlayerColors.OledAccentPrimaryLight,
+    onAccentPrimary = BookPlayerColors.OledOnAccentPrimary,
     accentSecondary = BookPlayerColors.OledAccentSecondary,
     onAccentSecondary = BookPlayerColors.OledOnAccentSecondary,
     accentHero = BookPlayerColors.OledAccentHero,
@@ -195,11 +225,12 @@ val LocalBookPlayerColors = staticCompositionLocalOf { MoonlitKingdomColorScheme
 fun getThemeColors(preset: ThemePreset): BookPlayerColorScheme = when (preset) {
     ThemePreset.MoonlitKingdom -> MoonlitKingdomColorScheme
     ThemePreset.ParchmentSaga -> ParchmentSagaColorScheme
-    ThemePreset.AuroraRealms -> AuroraRealmsColorScheme
+    ThemePreset.BotanicalSage -> BotanicalSageColorScheme
     ThemePreset.Obsidian -> ObsidianColorScheme
-    ThemePreset.MidnightCyber -> MidnightCyberColorScheme
+    ThemePreset.OxfordLeather -> OxfordLeatherColorScheme
     ThemePreset.NordicSlate -> NordicSlateColorScheme
     ThemePreset.SunsetEmber -> SunsetEmberColorScheme
+    ThemePreset.TokyoCassette -> TokyoCassetteColorScheme
     ThemePreset.OledBlack -> OledBlackColorScheme
 }
 
@@ -207,11 +238,12 @@ val ThemePreset.displayName: String
     get() = when (this) {
         ThemePreset.MoonlitKingdom -> "Moonlit Kingdom"
         ThemePreset.ParchmentSaga -> "Parchment Saga"
-        ThemePreset.AuroraRealms -> "Aurora Realms"
+        ThemePreset.BotanicalSage -> "Botanical Sage"
         ThemePreset.Obsidian -> "Obsidian"
-        ThemePreset.MidnightCyber -> "Midnight Cyber"
+        ThemePreset.OxfordLeather -> "Oxford Leather"
         ThemePreset.NordicSlate -> "Nordic Slate"
         ThemePreset.SunsetEmber -> "Sunset Ember"
+        ThemePreset.TokyoCassette -> "Tokyo Cassette"
         ThemePreset.OledBlack -> "OLED Black"
     }
 
@@ -219,37 +251,44 @@ val ThemePreset.harmonyType: String
     get() = when (this) {
         ThemePreset.MoonlitKingdom -> "Split-Complementary"
         ThemePreset.ParchmentSaga -> "Complementary Triad"
-        ThemePreset.AuroraRealms -> "Triadic Spectrogram"
+        ThemePreset.BotanicalSage -> "Natural Forest Triad"
         ThemePreset.Obsidian -> "Achromatic Monolith"
-        ThemePreset.MidnightCyber -> "High-Contrast Neo"
+        ThemePreset.OxfordLeather -> "Warm Saddle Harmony"
         ThemePreset.NordicSlate -> "Cool Analogous"
         ThemePreset.SunsetEmber -> "Warm Analogous"
+        ThemePreset.TokyoCassette -> "Acid Cassis Triad"
         ThemePreset.OledBlack -> "Pitch Void Contrast"
     }
 
 val ThemePreset.description: String
     get() = when (this) {
-        ThemePreset.MoonlitKingdom -> "Navy indigo with gilded gold complement"
-        ThemePreset.ParchmentSaga -> "Warm vellum with scribe's cobalt ink"
-        ThemePreset.AuroraRealms -> "Cosmic violet, borealis cyan & orchid"
-        ThemePreset.Obsidian -> "Basalt charcoal with coral ember spark"
-        ThemePreset.MidnightCyber -> "Cyber void with neon cyan & volt lime"
-        ThemePreset.NordicSlate -> "Arctic slate, glacial sky & seafoam mint"
-        ThemePreset.SunsetEmber -> "Smoked mahogany with flame & saffron glow"
-        ThemePreset.OledBlack -> "Pure pitch black with laser indigo & coral"
+        ThemePreset.MoonlitKingdom -> "Deep astral basalt with lapis azure & imperial gold"
+        ThemePreset.ParchmentSaga -> "Warm linen vellum with archival prussian ink & gilded leaf"
+        ThemePreset.BotanicalSage -> "Highland pine canopy with crushed silvery sage & wild honeycomb"
+        ThemePreset.Obsidian -> "Basalt studio charcoal with argent steel & analog ember"
+        ThemePreset.OxfordLeather -> "Dark roasted mahogany study with burnished amber & wax seal crimson"
+        ThemePreset.NordicSlate -> "Fjord spruce with glacial quartz aqua & deep cobalt"
+        ThemePreset.SunsetEmber -> "Smoked terracotta hearth with campfire saffron flame"
+        ThemePreset.TokyoCassette -> "Nocturnal velvet cassis with electric wasabi pop & radiant orchid"
+        ThemePreset.OledBlack -> "Pure pitch void with reference signal blue & record ember"
     }
 
 val ThemePreset.badge: String
     get() = when (this) {
         ThemePreset.MoonlitKingdom -> "SPLIT COMPLEMENT"
         ThemePreset.ParchmentSaga -> "WARM HARMONY"
-        ThemePreset.AuroraRealms -> "TRIADIC"
+        ThemePreset.BotanicalSage -> "FOREST SANCTUARY"
         ThemePreset.Obsidian -> "MONOLITH"
-        ThemePreset.MidnightCyber -> "NEO-COMPLEMENT"
+        ThemePreset.OxfordLeather -> "ANTIQUE STUDY"
         ThemePreset.NordicSlate -> "COOL ANALOGOUS"
         ThemePreset.SunsetEmber -> "WARM ANALOGOUS"
+        ThemePreset.TokyoCassette -> "CASSETTE FUNK"
         ThemePreset.OledBlack -> "TRUE CONTRAST"
     }
 
 val ThemePreset.isLight: Boolean
     get() = this == ThemePreset.ParchmentSaga
+
+val ThemePreset.isFunky: Boolean
+    get() = this == ThemePreset.TokyoCassette
+

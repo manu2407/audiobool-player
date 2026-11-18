@@ -3,6 +3,7 @@ package com.book.player.ui.audio
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -25,12 +26,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.book.player.playback.AudioEngine
 import com.book.player.ui.components.BookPlayerBackground
 import com.book.player.ui.components.GlassCard
+import com.book.player.ui.components.TactileSwitch
 import com.book.player.ui.theme.BookPlayerTheme
 
 @Composable
@@ -51,20 +56,44 @@ fun AudioEnhancementsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(horizontal = BookPlayerTheme.spacing.large, vertical = BookPlayerTheme.spacing.large),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBackClick) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowBack,
-                        contentDescription = "Back",
-                        tint = BookPlayerTheme.colors.textPrimary
+                val isLight = BookPlayerTheme.colors.isLightTheme
+                val backBg = if (isLight) Color(0xFFFBF8F3) else BookPlayerTheme.colors.bgSurface
+                val specularBorder = BorderStroke(
+                    width = 1.25.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            if (isLight) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.22f),
+                            if (isLight) Color.Black.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.40f)
+                        )
                     )
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = backBg,
+                    border = specularBorder,
+                    modifier = Modifier.shadow(
+                        elevation = 3.dp,
+                        shape = CircleShape,
+                        ambientColor = if (isLight) Color.Black.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.35f),
+                        spotColor = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.55f)
+                    )
+                ) {
+                    IconButton(onClick = onBackClick, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.ArrowBack,
+                            contentDescription = "Back",
+                            tint = BookPlayerTheme.colors.textPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(12.dp))
                 Text(
                     text = "Audio Enhancements",
-                    style = MaterialTheme.typography.titleLarge,
+                    style = BookPlayerTheme.typography.serifHeader.copy(fontSize = 28.sp, lineHeight = 34.sp),
                     color = BookPlayerTheme.colors.textPrimary
                 )
             }
@@ -95,16 +124,12 @@ fun AudioEnhancementsScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = BookPlayerTheme.colors.textPrimary
                             )
-                            Switch(
+                            TactileSwitch(
                                 checked = state.loudnessEnabled,
                                 onCheckedChange = {
                                     if (isPro) AudioEngine.setLoudnessEnabled(it) else onProClick()
                                 },
-                                enabled = isPro,
-                                colors = SwitchDefaults.colors(
-                                    checkedTrackColor = BookPlayerTheme.colors.accentSecondary,
-                                    checkedThumbColor = Color.White
-                                )
+                                enabled = isPro
                             )
                         }
                         Text(
@@ -170,16 +195,12 @@ fun AudioEnhancementsScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = BookPlayerTheme.colors.textPrimary
                             )
-                            Switch(
+                            TactileSwitch(
                                 checked = state.bassBoostEnabled,
                                 onCheckedChange = {
                                     if (isPro) AudioEngine.setBassBoostEnabled(it) else onProClick()
                                 },
-                                enabled = isPro,
-                                colors = SwitchDefaults.colors(
-                                    checkedTrackColor = BookPlayerTheme.colors.accentSecondary,
-                                    checkedThumbColor = Color.White
-                                )
+                                enabled = isPro
                             )
                         }
                         Text(
@@ -253,14 +274,14 @@ private fun EnhancementsProBanner(onProClick: () -> Unit) {
                         Icon(
                             imageVector = Icons.Default.Lock,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = BookPlayerTheme.colors.onAccentSecondary,
                             modifier = Modifier.size(12.dp)
                         )
                         Text(
                             text = "PRO",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = BookPlayerTheme.colors.onAccentSecondary
                         )
                     }
                 }
@@ -270,7 +291,7 @@ private fun EnhancementsProBanner(onProClick: () -> Unit) {
                 shape = RoundedCornerShape(BookPlayerTheme.shapes.button),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = BookPlayerTheme.colors.accentSecondary,
-                    contentColor = Color.White
+                    contentColor = BookPlayerTheme.colors.onAccentSecondary
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
