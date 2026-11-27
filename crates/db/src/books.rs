@@ -1,5 +1,5 @@
-use rusqlite::{params, OptionalExtension, Row};
 use rusqlite::types::Value;
+use rusqlite::{params, OptionalExtension, Row};
 
 use crate::models::{BookRecord, BookSort, ChapterRecord, DatabaseError};
 use crate::Database;
@@ -138,7 +138,10 @@ ON CONFLICT(file_path) DO UPDATE SET
         modified_at: i64,
     ) -> Result<(), DatabaseError> {
         let transaction = self.connection.transaction()?;
-        transaction.execute("DELETE FROM book_files WHERE file_path = ?1", params![new_path])?;
+        transaction.execute(
+            "DELETE FROM book_files WHERE file_path = ?1",
+            params![new_path],
+        )?;
         transaction.execute(
             r#"
 UPDATE book_files
@@ -210,9 +213,9 @@ WHERE file_path = ?4
 
     /// Fetches full details (including `description`, `publisher`, `genre`, `year`) for one book.
     pub fn book_details(&self, book_id: &str) -> Result<Option<BookRecord>, DatabaseError> {
-        let mut statement = self.connection.prepare(&format!(
-            "{BOOK_DETAIL_SELECT}WHERE b.book_id = ?1 LIMIT 1"
-        ))?;
+        let mut statement = self
+            .connection
+            .prepare(&format!("{BOOK_DETAIL_SELECT}WHERE b.book_id = ?1 LIMIT 1"))?;
         statement
             .query_row(params![book_id], book_from_row)
             .optional()

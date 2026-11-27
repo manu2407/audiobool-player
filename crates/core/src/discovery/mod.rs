@@ -42,6 +42,7 @@ pub fn generate_discover_feed(
 /// fixture. There is no built-in fallback catalog — when no catalog is supplied
 /// the resulting feed is empty and the UI is responsible for showing an honest
 /// empty/offline state.
+#[allow(clippy::too_many_arguments)]
 pub fn generate_dynamic_discover_feed(
     library_authors: &[String],
     library_narrators: &[String],
@@ -73,7 +74,8 @@ pub fn generate_dynamic_discover_feed(
             let b_in = library_narrators
                 .iter()
                 .any(|n| n.eq_ignore_ascii_case(&b.name));
-            b_in.cmp(&a_in).then_with(|| b.book_count.cmp(&a.book_count))
+            b_in.cmp(&a_in)
+                .then_with(|| b.book_count.cmp(&a.book_count))
         });
 
         let mut authors = catalog::extract_creators(&catalog, CreatorRole::Author);
@@ -85,7 +87,8 @@ pub fn generate_dynamic_discover_feed(
             let b_in = library_authors
                 .iter()
                 .any(|n| n.eq_ignore_ascii_case(&b.name));
-            b_in.cmp(&a_in).then_with(|| b.book_count.cmp(&a.book_count))
+            b_in.cmp(&a_in)
+                .then_with(|| b.book_count.cmp(&a.book_count))
         });
 
         (narrators, authors)

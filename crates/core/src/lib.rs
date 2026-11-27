@@ -5,9 +5,9 @@ mod models;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use serde::{Deserialize, Serialize};
 use shrovia_db::{BookRecord, Database, DatabaseError, PlaybackRecord, ScanState};
 use shrovia_metadata::parse_file;
-use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub use models::{
@@ -184,7 +184,13 @@ impl LibraryStore {
             .database
             .lock()
             .map_err(|_| CoreError::DatabaseLockPoisoned)?;
-        database.save_book_download(&book_id, &local_dir, &tracks_json, total_bytes, downloaded_at)?;
+        database.save_book_download(
+            &book_id,
+            &local_dir,
+            &tracks_json,
+            total_bytes,
+            downloaded_at,
+        )?;
         Ok(())
     }
 
@@ -491,8 +497,7 @@ impl LibraryStore {
         if file_path.starts_with("http://") || file_path.starts_with("https://") {
             return Ok(None);
         }
-        let format = match shrovia_metadata::format::from_path(std::path::Path::new(&file_path))
-        {
+        let format = match shrovia_metadata::format::from_path(std::path::Path::new(&file_path)) {
             Some(format) => format,
             None => return Ok(None),
         };
@@ -505,9 +510,9 @@ impl LibraryStore {
                 BARS,
             );
             if let Some(peaks) = &peaks {
-            if let Ok(mut database) = database.lock() {
-                let _ = database.save_waveform(&book_id, peaks);
-            }
+                if let Ok(mut database) = database.lock() {
+                    let _ = database.save_waveform(&book_id, peaks);
+                }
             }
             let _ = sender.send(peaks);
         });
@@ -1059,7 +1064,7 @@ mod tests {
                 .setting(METADATA_MAPPING_VERSION_KEY.to_string())
                 .unwrap()
                 .as_deref(),
-Some(expected_version.as_str())
+            Some(expected_version.as_str())
         );
 
         // Poison the title the way an old mapping would have left it, pin an
@@ -1089,7 +1094,7 @@ Some(expected_version.as_str())
                 .setting(METADATA_MAPPING_VERSION_KEY.to_string())
                 .unwrap()
                 .as_deref(),
-Some(expected_version.as_str())
+            Some(expected_version.as_str())
         );
 
         // A further scan with nothing changed parses nothing again.
@@ -1098,7 +1103,8 @@ Some(expected_version.as_str())
     }
 
     #[test]
-    fn store_lists_chapters_for_book() {        let store = LibraryStore::open_in_memory().unwrap();
+    fn store_lists_chapters_for_book() {
+        let store = LibraryStore::open_in_memory().unwrap();
         let book = sample_book();
         store.upsert_book(book.clone()).unwrap();
 

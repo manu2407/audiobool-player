@@ -2,7 +2,9 @@ use shrovia_metadata::{format, waveform};
 use std::time::Instant;
 
 fn run(label: &str, path: &std::path::Path) {
-    let Some(fmt) = format::from_path(path) else { return println!("{label}: unsupported") };
+    let Some(fmt) = format::from_path(path) else {
+        return println!("{label}: unsupported");
+    };
     let started = Instant::now();
     let peaks = waveform::waveform_peaks(path, fmt, 4000);
     let elapsed = started.elapsed();

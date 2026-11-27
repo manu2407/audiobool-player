@@ -221,7 +221,7 @@ pub fn scan_folder(
         .collect();
 
     result.removed = removed;
-    if let Some(progress) = on_progress.as_deref_mut() {
+    if let Some(progress) = on_progress {
         progress(tick(&result, total, None));
     }
     sort_for_determinism(&mut result);
@@ -309,7 +309,8 @@ fn run_parallel(dirty: &[Candidate], cache_dir: &Path, out: &mut [Option<Process
 
 /// Builds one progress tick from the running scan result.
 fn tick(result: &ScanResult, total: usize, current: Option<String>) -> ScanProgress {
-    let processed = result.added.len() + result.duplicates.len() + result.failures.len() + result.unchanged;
+    let processed =
+        result.added.len() + result.duplicates.len() + result.failures.len() + result.unchanged;
     ScanProgress {
         total,
         processed,
@@ -335,9 +336,7 @@ fn collect_candidates(folder: &Path) -> Result<(Vec<Candidate>, Vec<ScanFailure>
     let walker = WalkDir::new(folder)
         .follow_links(false)
         .into_iter()
-        .filter_entry(|entry| {
-            !(entry.file_type().is_dir() && is_hidden_dir(entry.file_name()))
-        });
+        .filter_entry(|entry| !(entry.file_type().is_dir() && is_hidden_dir(entry.file_name())));
     for entry in walker {
         let entry = match entry {
             Ok(entry) => entry,
@@ -725,8 +724,12 @@ mod tests {
             1,
             "identical content collapses to one book"
         );
-assert_eq!(result.duplicates.len(), 99);
-        assert_eq!(ticks.len(), 101, "one progress tick per candidate plus completion");
+        assert_eq!(result.duplicates.len(), 99);
+        assert_eq!(
+            ticks.len(),
+            101,
+            "one progress tick per candidate plus completion"
+        );
         let last = ticks.last().unwrap();
         assert_eq!(last.total, 100);
         assert_eq!(last.processed, 100);

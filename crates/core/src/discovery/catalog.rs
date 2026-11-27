@@ -22,9 +22,11 @@ pub fn extract_creators(catalog: &[CatalogBook], role: CreatorRole) -> Vec<Creat
         if let Some(name) = name_opt {
             let name = name.trim();
             if !name.is_empty() && name != "Unknown Author" {
-                let entry = counts
-                    .entry(name.to_string())
-                    .or_insert((0, book.cover_url.clone(), Some(book.title.clone())));
+                let entry = counts.entry(name.to_string()).or_insert((
+                    0,
+                    book.cover_url.clone(),
+                    Some(book.title.clone()),
+                ));
                 entry.0 += 1;
                 if entry.1.is_none() && book.cover_url.is_some() {
                     entry.1 = book.cover_url.clone();
@@ -44,7 +46,11 @@ pub fn extract_creators(catalog: &[CatalogBook], role: CreatorRole) -> Vec<Creat
         })
         .collect();
 
-    profiles.sort_by(|a, b| b.book_count.cmp(&a.book_count).then_with(|| a.name.cmp(&b.name)));
+    profiles.sort_by(|a, b| {
+        b.book_count
+            .cmp(&a.book_count)
+            .then_with(|| a.name.cmp(&b.name))
+    });
     profiles.truncate(10);
     profiles
 }

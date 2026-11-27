@@ -91,18 +91,44 @@ fn peak_rss_kib() -> Option<u64> {
 // --- Synthetic Data Generators ---
 
 fn make_book_record(id: usize) -> BookRecord {
-    let author_names = ["Brandon Sanderson", "Robert Jordan", "Frank Herbert", "J.R.R. Tolkien", "George R.R. Martin"];
-    let narrators = ["Michael Kramer", "Kate Reading", "Tim Gerard Reynolds", "Simon Vance", "Roy Dotrice"];
-    let series_names = ["The Stormlight Archive", "The Wheel of Time", "Dune Chronicles", "The Lord of the Rings", "A Song of Ice and Fire"];
+    let author_names = [
+        "Brandon Sanderson",
+        "Robert Jordan",
+        "Frank Herbert",
+        "J.R.R. Tolkien",
+        "George R.R. Martin",
+    ];
+    let narrators = [
+        "Michael Kramer",
+        "Kate Reading",
+        "Tim Gerard Reynolds",
+        "Simon Vance",
+        "Roy Dotrice",
+    ];
+    let series_names = [
+        "The Stormlight Archive",
+        "The Wheel of Time",
+        "Dune Chronicles",
+        "The Lord of the Rings",
+        "A Song of Ice and Fire",
+    ];
 
     let a_idx = id % author_names.len();
     let s_idx = id % series_names.len();
 
     BookRecord {
         book_id: format!("book-{id:06}"),
-        file_path: format!("/audiobooks/{}/{}/book-{id:06}.m4b", author_names[a_idx], series_names[s_idx]),
+        file_path: format!(
+            "/audiobooks/{}/{}/book-{id:06}.m4b",
+            author_names[a_idx], series_names[s_idx]
+        ),
         fingerprint: format!("fp-{id:06}-{:08x}", id * 31337),
-        title: format!("{} Vol. {} - Part {}", series_names[s_idx], (id / 10) + 1, id % 10),
+        title: format!(
+            "{} Vol. {} - Part {}",
+            series_names[s_idx],
+            (id / 10) + 1,
+            id % 10
+        ),
         author: Some(author_names[a_idx].to_string()),
         album: Some(format!("{} Audiobook Series", series_names[s_idx])),
         narrator: Some(narrators[a_idx].to_string()),
@@ -111,7 +137,10 @@ fn make_book_record(id: usize) -> BookRecord {
         publisher: Some("Tor Audio".to_string()),
         genre: Some("Fantasy / Sci-Fi".to_string()),
         year: Some(format!("{}", 2010 + (id % 15))),
-        description: Some(format!("Epic fantasy saga chapter {} featuring thrilling battles and magic systems.", id)),
+        description: Some(format!(
+            "Epic fantasy saga chapter {} featuring thrilling battles and magic systems.",
+            id
+        )),
         duration_ms: (3_600_000 + (id % 72_000_000)) as i64,
         format: "m4b".to_string(),
         bitrate_kbps: Some(128),
@@ -120,9 +149,17 @@ fn make_book_record(id: usize) -> BookRecord {
         file_size: (50_000_000 + (id * 1_000_000)) as i64,
         modified_at: 1_700_000_000 + (id as i64 * 3600),
         added_at: 1_700_000_000 + (id as i64 * 7200),
-        last_played_at: if id % 3 == 0 { Some(1_700_000_000 + (id as i64 * 10000)) } else { None },
-        resume_position_ms: if id % 3 == 0 { Some((id % 3_600_000) as i64) } else { None },
-        is_favorite: id % 7 == 0,
+        last_played_at: if id.is_multiple_of(3) {
+            Some(1_700_000_000 + (id as i64 * 10000))
+        } else {
+            None
+        },
+        resume_position_ms: if id.is_multiple_of(3) {
+            Some((id % 3_600_000) as i64)
+        } else {
+            None
+        },
+        is_favorite: id.is_multiple_of(7),
     }
 }
 
@@ -165,7 +202,11 @@ fn bench_database() {
         for i in 0..size {
             db.upsert_book(&make_book_record(i)).unwrap();
             if i % 2 == 0 {
-                db.save_chapters(&format!("book-{i:06}"), &make_chapters(&format!("book-{i:06}"), 15)).unwrap();
+                db.save_chapters(
+                    &format!("book-{i:06}"),
+                    &make_chapters(&format!("book-{i:06}"), 15),
+                )
+                .unwrap();
             }
             if i % 4 == 0 {
                 db.save_playback_state(&PlaybackRecord {
@@ -173,10 +214,15 @@ fn bench_database() {
                     position_ms: 1_250_000,
                     duration_ms: 10_000_000,
                     updated_at: 1_700_500_000,
-                }).unwrap();
+                })
+                .unwrap();
             }
         }
-        println!("  Populated {} books in {:.2} ms", size, t_pop.elapsed().as_secs_f64() * 1000.0);
+        println!(
+            "  Populated {} books in {:.2} ms",
+            size,
+            t_pop.elapsed().as_secs_f64() * 1000.0
+        );
 
         // 2. Query benchmarks
         let list_stat = measure(50, || {
@@ -187,40 +233,73 @@ fn bench_database() {
 
         // search_books queries
         let search_empty_stat = measure(50, || {
-            let res = db.search_books(None, BookSort::AddedAt, true, Some(20), 0).unwrap();
+            let res = db
+                .search_books(None, BookSort::AddedAt, true, Some(20), 0)
+                .unwrap();
             assert_eq!(res.len(), 20.min(size));
         });
-        print_stat("search_books (no query, LIMIT 20 OFFSET 0)", &search_empty_stat);
+        print_stat(
+            "search_books (no query, LIMIT 20 OFFSET 0)",
+            &search_empty_stat,
+        );
 
         let search_prefix_stat = measure(50, || {
-            let res = db.search_books(Some("The Stormlight"), BookSort::AddedAt, true, Some(20), 0).unwrap();
+            let res = db
+                .search_books(Some("The Stormlight"), BookSort::AddedAt, true, Some(20), 0)
+                .unwrap();
             assert!(!res.is_empty());
         });
-        print_stat("search_books (prefix: 'The Stormlight', paged)", &search_prefix_stat);
+        print_stat(
+            "search_books (prefix: 'The Stormlight', paged)",
+            &search_prefix_stat,
+        );
 
         let search_substring_stat = measure(50, || {
-            let res = db.search_books(Some("Storm"), BookSort::Title, false, Some(20), 0).unwrap();
+            let res = db
+                .search_books(Some("Storm"), BookSort::Title, false, Some(20), 0)
+                .unwrap();
             assert!(!res.is_empty());
         });
-        print_stat("search_books (substring: 'Storm', sort title)", &search_substring_stat);
+        print_stat(
+            "search_books (substring: 'Storm', sort title)",
+            &search_substring_stat,
+        );
 
         let search_chapter_stat = measure(30, || {
-            let res = db.search_books(Some("Gathering"), BookSort::AddedAt, true, Some(20), 0).unwrap();
+            let res = db
+                .search_books(Some("Gathering"), BookSort::AddedAt, true, Some(20), 0)
+                .unwrap();
             let _ = res;
         });
-        print_stat("search_books (chapter title EXISTS: 'Gathering')", &search_chapter_stat);
+        print_stat(
+            "search_books (chapter title EXISTS: 'Gathering')",
+            &search_chapter_stat,
+        );
 
         let search_miss_stat = measure(50, || {
-            let res = db.search_books(Some("NonExistentString12345"), BookSort::AddedAt, true, Some(20), 0).unwrap();
+            let res = db
+                .search_books(
+                    Some("NonExistentString12345"),
+                    BookSort::AddedAt,
+                    true,
+                    Some(20),
+                    0,
+                )
+                .unwrap();
             assert!(res.is_empty());
         });
-        print_stat("search_books (worst-case no match: scans table)", &search_miss_stat);
+        print_stat(
+            "search_books (worst-case no match: scans table)",
+            &search_miss_stat,
+        );
 
         // Deep pagination test
         if size >= 1000 {
             let deep_offset = (size / 2) as u32;
             let offset_stat = measure(50, || {
-                let res = db.search_books(None, BookSort::AddedAt, true, Some(20), deep_offset).unwrap();
+                let res = db
+                    .search_books(None, BookSort::AddedAt, true, Some(20), deep_offset)
+                    .unwrap();
                 assert_eq!(res.len(), 20);
             });
             let label = format!("search_books (deep pagination OFFSET {})", deep_offset);
@@ -239,14 +318,20 @@ fn bench_database() {
             let ids = db.chapterless_book_ids().unwrap();
             assert_eq!(ids.len(), size / 2);
         });
-        print_stat("chapterless_book_ids (single NOT EXISTS query)", &chapterless_stat);
+        print_stat(
+            "chapterless_book_ids (single NOT EXISTS query)",
+            &chapterless_stat,
+        );
 
         // Chapter and Bookmark operations
         let chs = make_chapters(&probe_id, 50);
         let save_ch_stat = measure(50, || {
             db.save_chapters(&probe_id, &chs).unwrap();
         });
-        print_stat("save_chapters (50 chapters, cached statement)", &save_ch_stat);
+        print_stat(
+            "save_chapters (50 chapters, cached statement)",
+            &save_ch_stat,
+        );
 
         let list_ch_stat = measure(100, || {
             let c = db.list_chapters(&probe_id).unwrap();
@@ -307,7 +392,10 @@ fn bench_query_plans() {
 
     for (name, sql) in queries {
         println!("\n-- Query: {} --", name);
-        let mut stmt = db.connection().prepare(&format!("EXPLAIN QUERY PLAN {}", sql)).unwrap();
+        let mut stmt = db
+            .connection()
+            .prepare(&format!("EXPLAIN QUERY PLAN {}", sql))
+            .unwrap();
         let mut rows = stmt.query([]).unwrap();
         while let Ok(Some(row)) = rows.next() {
             let id: i64 = row.get(0).unwrap_or(0);
@@ -381,7 +469,8 @@ fn bench_metadata_parsing() {
         file.write_all(&ftyp_box).unwrap();
         // sparse mdat
         let mdat_size: u64 = 256 * 1024 * 1024;
-        file.write_all(&((mdat_size + 8) as u32).to_be_bytes()).unwrap();
+        file.write_all(&((mdat_size + 8) as u32).to_be_bytes())
+            .unwrap();
         file.write_all(b"mdat").unwrap();
         file.seek(SeekFrom::Current(mdat_size as i64)).unwrap();
         // moov with chpl
@@ -405,7 +494,10 @@ fn bench_metadata_parsing() {
         let chaps = embedded_chapters(&path).unwrap();
         assert_eq!(chaps.len(), 3);
     });
-    print_stat("embedded_chapters (streaming seek 256 MiB MP4)", &streaming_stat);
+    print_stat(
+        "embedded_chapters (streaming seek 256 MiB MP4)",
+        &streaming_stat,
+    );
 
     fs::remove_file(path).ok();
 
@@ -443,7 +535,12 @@ FILE "Oathbringer.mp3" MP3
     // 3. Audio fixtures real metadata parsing
     let fixtures_dir = Path::new("crates/fixtures");
     if fixtures_dir.exists() {
-        for entry in ["tagged_book.m4b", "tagged_book.mp3", "tagged_book.m4a", "tagged_book.opus"] {
+        for entry in [
+            "tagged_book.m4b",
+            "tagged_book.mp3",
+            "tagged_book.m4a",
+            "tagged_book.opus",
+        ] {
             let fixture = fixtures_dir.join(entry);
             if fixture.exists() {
                 let cache_dir = std::env::temp_dir().join("shrovia-bench-cache");
@@ -463,8 +560,10 @@ fn bench_scanner_and_watcher() {
     println!(" [5] SCANNER & WATCHER PIPELINE");
     println!("================================================================================");
 
-    let test_folder = std::env::temp_dir().join(format!("shrovia-bench-scanner-{}", std::process::id()));
-    let cache_dir = std::env::temp_dir().join(format!("shrovia-bench-cache-{}", std::process::id()));
+    let test_folder =
+        std::env::temp_dir().join(format!("shrovia-bench-scanner-{}", std::process::id()));
+    let cache_dir =
+        std::env::temp_dir().join(format!("shrovia-bench-cache-{}", std::process::id()));
     fs::create_dir_all(&test_folder).unwrap();
     fs::create_dir_all(&cache_dir).unwrap();
 
@@ -481,7 +580,11 @@ fn bench_scanner_and_watcher() {
         let mut book_bytes = content.clone();
         // ensure distinct fingerprints and sizes
         book_bytes.extend_from_slice(&(i as u32).to_le_bytes());
-        fs::write(test_folder.join(format!("audiobook_{i:03}.mp3")), &book_bytes).unwrap();
+        fs::write(
+            test_folder.join(format!("audiobook_{i:03}.mp3")),
+            &book_bytes,
+        )
+        .unwrap();
     }
 
     // 1. Cold Scan (nothing in prior)
@@ -515,7 +618,10 @@ fn bench_scanner_and_watcher() {
         assert_eq!(res.unchanged, BOOK_COUNT);
         assert_eq!(res.added.len(), 0);
     });
-    print_stat("Incremental Scan (50 files unchanged: fast path)", &inc_stat);
+    print_stat(
+        "Incremental Scan (50 files unchanged: fast path)",
+        &inc_stat,
+    );
 
     // 3. Incremental Rescan with 1 modified file
     let target_file = test_folder.join("audiobook_000.mp3");
@@ -534,7 +640,8 @@ fn bench_scanner_and_watcher() {
     let (tx, rx) = mpsc::channel();
     let watcher = watch_folder(&test_folder, Duration::from_millis(50), move |update, _| {
         let _ = tx.send(update);
-    }).unwrap();
+    })
+    .unwrap();
 
     // Drain initial startup event
     let _ = rx.recv_timeout(Duration::from_millis(500));
@@ -606,7 +713,15 @@ fn bench_concurrency_and_contention() {
 
     // Baseline: un-contended read latency
     let baseline_read_stat = measure(50, || {
-        let books = store.search_books(Some("Sanderson".to_string()), "added_at".to_string(), true, Some(20), 0).unwrap();
+        let books = store
+            .search_books(
+                Some("Sanderson".to_string()),
+                "added_at".to_string(),
+                true,
+                Some(20),
+                0,
+            )
+            .unwrap();
         assert!(!books.is_empty());
     });
     print_stat("Baseline search_books (no contention)", &baseline_read_stat);
@@ -626,16 +741,30 @@ fn bench_concurrency_and_contention() {
     });
 
     let contended_read_stat = measure(50, || {
-        let books = store.search_books(Some("Sanderson".to_string()), "added_at".to_string(), true, Some(20), 0).unwrap();
+        let books = store
+            .search_books(
+                Some("Sanderson".to_string()),
+                "added_at".to_string(),
+                true,
+                Some(20),
+                0,
+            )
+            .unwrap();
         assert!(!books.is_empty());
     });
-    print_stat("Contended search_books (during active writes)", &contended_read_stat);
+    print_stat(
+        "Contended search_books (during active writes)",
+        &contended_read_stat,
+    );
 
     stop_flag.store(true, Ordering::Relaxed);
     writer_thread.join().unwrap();
 
     let slowdown = contended_read_stat.mean_us / baseline_read_stat.mean_us;
-    println!("  -> Contention slowdown factor: {:.2}x higher latency under write load", slowdown);
+    println!(
+        "  -> Contention slowdown factor: {:.2}x higher latency under write load",
+        slowdown
+    );
 }
 
 fn bench_jni_marshalling() {
@@ -650,7 +779,11 @@ fn bench_jni_marshalling() {
             let json = serde_json::to_string(&summaries).unwrap();
             json_len = json.len();
         });
-        let label = format!("serde_json::to_string ({} books, {} KiB JSON)", count, json_len / 1024);
+        let label = format!(
+            "serde_json::to_string ({} books, {} KiB JSON)",
+            count,
+            json_len / 1024
+        );
         print_stat(&label, &stat);
     }
 }
@@ -681,7 +814,7 @@ fn make_book_summary(id: usize) -> BookSummary {
         added_at: 1_700_000_000 + id as i64,
         last_played_at: Some(1_700_100_000),
         resume_position_ms: Some(120_000),
-        is_favorite: id % 5 == 0,
+        is_favorite: id.is_multiple_of(5),
     }
 }
 
@@ -705,8 +838,19 @@ fn main() {
     println!("================================================================================");
     println!(" AUDIOBOOL RUST-CORE BACKEND BENCHMARK SUITE");
     println!("================================================================================");
-    println!("  Timestamp: {:?}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs());
-    println!("  CPUs:      {}", std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1));
+    println!(
+        "  Timestamp: {:?}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    );
+    println!(
+        "  CPUs:      {}",
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+    );
     println!("  Initial RSS: {} KiB", peak_rss_kib().unwrap_or(0));
 
     bench_database();

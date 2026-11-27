@@ -570,10 +570,7 @@ fn edit_list_media_time<R: Read + Seek>(reader: &mut R, trak: BoxPayload) -> io:
 }
 
 /// Reads per-sample byte sizes from a track's `stbl`/`stsz` box.
-fn sample_sizes<R: Read + Seek>(
-    reader: &mut R,
-    stbl: BoxPayload,
-) -> io::Result<(usize, Vec<u32>)> {
+fn sample_sizes<R: Read + Seek>(reader: &mut R, stbl: BoxPayload) -> io::Result<(usize, Vec<u32>)> {
     let Some(stsz) = find_box_in(reader, stbl.start, stbl.end, b"stsz")? else {
         return Ok((0, Vec::new()));
     };
@@ -695,7 +692,10 @@ fn chunk_first_sample<R: Read + Seek>(
         if position.saturating_add(12) > stsc.end {
             break;
         }
-        runs.push((read_u32_at(reader, position)?, read_u32_at(reader, position + 4)?));
+        runs.push((
+            read_u32_at(reader, position)?,
+            read_u32_at(reader, position + 4)?,
+        ));
         position += 12;
     }
     if runs.is_empty() || runs[0].0 != 1 {
@@ -719,11 +719,7 @@ fn chunk_first_sample<R: Read + Seek>(
 
 /// Reads one chapter-track sample: a length-prefixed title (QuickTime text
 /// samples are `u16 BE length` + text; some muxers wrap it in a `name` box).
-fn read_sample_title<R: Read + Seek>(
-    reader: &mut R,
-    offset: u64,
-    size: u64,
-) -> io::Result<String> {
+fn read_sample_title<R: Read + Seek>(reader: &mut R, offset: u64, size: u64) -> io::Result<String> {
     if size == 0 || size > 4096 {
         return Ok(String::new());
     }
@@ -1463,7 +1459,11 @@ mod tests {
     /// (id 1) carrying `tref`/`chap` -> a text trak (id 2) whose samples are
     /// the chapter titles. The mdat box holds the text samples.
     fn chapter_track_file(media_times: &[u32]) -> Vec<u8> {
-        let titles = ["Opening Credits", "Chapter 1: Threshold", "Chapter 2: Obscure"];
+        let titles = [
+            "Opening Credits",
+            "Chapter 1: Threshold",
+            "Chapter 2: Obscure",
+        ];
         let samples: Vec<Vec<u8>> = titles.iter().map(|t| text_sample(t)).collect();
         let sizes: Vec<u32> = samples.iter().map(|s| s.len() as u32).collect();
 
@@ -1534,7 +1534,11 @@ mod tests {
         let titles: Vec<&str> = chapters.iter().map(|c| c.title.as_str()).collect();
         assert_eq!(
             titles,
-            ["Opening Credits", "Chapter 1: Threshold", "Chapter 2: Obscure"]
+            [
+                "Opening Credits",
+                "Chapter 1: Threshold",
+                "Chapter 2: Obscure"
+            ]
         );
         assert_eq!(chapters[0].start_ms, 0);
         assert_eq!(chapters[1].start_ms, 1000);

@@ -142,10 +142,22 @@ fn feed_deduplication_guarantee_with_fixture() {
         .collect();
 
     assert!(!hero_ids.is_empty(), "Hero spotlight must not be empty");
-    assert!(!connected_ids.is_empty(), "Connected reads must not be empty");
-    assert!(hero_ids.is_disjoint(&connected_ids), "Hero and Connected overlap!");
-    assert!(hero_ids.is_disjoint(&series_ids), "Hero and Series overlap!");
-    assert!(connected_ids.is_disjoint(&series_ids), "Connected and Series overlap!");
+    assert!(
+        !connected_ids.is_empty(),
+        "Connected reads must not be empty"
+    );
+    assert!(
+        hero_ids.is_disjoint(&connected_ids),
+        "Hero and Connected overlap!"
+    );
+    assert!(
+        hero_ids.is_disjoint(&series_ids),
+        "Hero and Series overlap!"
+    );
+    assert!(
+        connected_ids.is_disjoint(&series_ids),
+        "Connected and Series overlap!"
+    );
 
     let all_feed_ids: HashSet<_> = feed
         .hero_spotlight
@@ -190,7 +202,11 @@ fn dismissed_and_listened_books_are_suppressed_and_series_advances() {
         .iter()
         .map(|b| b.id.clone())
         .chain(feed.connected_reads.iter().map(|b| b.id.clone()))
-        .chain(feed.series_continuations.iter().map(|c| c.next_book.id.clone()))
+        .chain(
+            feed.series_continuations
+                .iter()
+                .map(|c| c.next_book.id.clone()),
+        )
         .collect();
 
     assert!(!all_feed_ids.contains("fixture-2"));
@@ -214,7 +230,12 @@ fn dismissed_and_listened_books_are_suppressed_and_series_advances() {
         .iter()
         .map(|b| b.id.clone())
         .chain(dismissed.connected_reads.iter().map(|b| b.id.clone()))
-        .chain(dismissed.series_continuations.iter().map(|c| c.next_book.id.clone()))
+        .chain(
+            dismissed
+                .series_continuations
+                .iter()
+                .map(|c| c.next_book.id.clone()),
+        )
         .collect();
     assert!(!dismissed_ids.contains("fixture-side"));
 }
@@ -287,7 +308,8 @@ fn fuzzy_release_cleaner_and_scorer() {
     assert!(release.usability_score > 80.0);
     assert_eq!(release.seeders, Some(48));
 
-    let raw_m4b = "[2020] Frank Herbert - The Dune Chronicles 02 - Dune Messiah (Scott Brick) [M4B]";
+    let raw_m4b =
+        "[2020] Frank Herbert - The Dune Chronicles 02 - Dune Messiah (Scott Brick) [M4B]";
     let m4b_release = score_candidate_release(
         "Dune Messiah",
         "Frank Herbert",
@@ -373,7 +395,10 @@ fn volume_marker_rejects_the_wrong_book_in_a_series() {
 
 #[test]
 fn volume_markers_and_unmarked_releases_are_handled_for_sequels() {
-    let exact = score_hwfwm(8, "He Who Fights with Monsters 8 - Shirtaloon, Travis Deverell");
+    let exact = score_hwfwm(
+        8,
+        "He Who Fights with Monsters 8 - Shirtaloon, Travis Deverell",
+    );
     assert_eq!(exact.release_volume, Some(8));
     assert!(!exact.volume_mismatch);
     assert!(exact.verified_release);
@@ -398,10 +423,7 @@ fn omnibus_covering_the_requested_volume_is_a_top_result() {
         1,
         "He Who Fights with Monsters - A LitRPG Adventure, Book 1 - Shirtaloon",
     );
-    let omnibus = score_hwfwm(
-        1,
-        "He Who Fights with Monsters, Books 1-12 - Shirtaloon",
-    );
+    let omnibus = score_hwfwm(1, "He Who Fights with Monsters, Books 1-12 - Shirtaloon");
 
     assert!(omnibus.collection_release);
     assert!(omnibus.collection_covers);
@@ -413,18 +435,13 @@ fn omnibus_covering_the_requested_volume_is_a_top_result() {
     assert!(omnibus.usability_score > book_one.usability_score);
 
     // Book 8 is inside Books 1-12, so the same omnibus is valid there too.
-    let omnibus_for_eight = score_hwfwm(
-        8,
-        "He Who Fights with Monsters, Books 1-12 - Shirtaloon",
-    );
+    let omnibus_for_eight = score_hwfwm(8, "He Who Fights with Monsters, Books 1-12 - Shirtaloon");
     assert!(omnibus_for_eight.collection_covers);
     assert!(omnibus_for_eight.verified_release);
 
     // Book 13 is not in the range: a different book, and not a match.
-    let omnibus_for_thirteen = score_hwfwm(
-        13,
-        "He Who Fights with Monsters, Books 1-12 - Shirtaloon",
-    );
+    let omnibus_for_thirteen =
+        score_hwfwm(13, "He Who Fights with Monsters, Books 1-12 - Shirtaloon");
     assert!(omnibus_for_thirteen.volume_mismatch);
     assert!(!omnibus_for_thirteen.collection_covers);
     assert!(!omnibus_for_thirteen.verified_release);
@@ -445,10 +462,8 @@ fn live_hwfwm_query_set_keeps_only_the_requested_volume() {
         "He Who Fights With Monsters, Books 1-12 - Shirtaloon",
     ];
 
-    let mut releases: Vec<ResolvedRelease> = live_titles
-        .iter()
-        .map(|raw| score_hwfwm(1, raw))
-        .collect();
+    let mut releases: Vec<ResolvedRelease> =
+        live_titles.iter().map(|raw| score_hwfwm(1, raw)).collect();
     releases.sort_by(|a, b| {
         b.usability_score
             .partial_cmp(&a.usability_score)
@@ -462,7 +477,11 @@ fn live_hwfwm_query_set_keeps_only_the_requested_volume() {
 
     for release in releases.iter().filter(|r| !r.collection_release) {
         if release.release_volume.is_some_and(|volume| volume > 1) {
-            assert!(release.volume_mismatch, "unexpected match: {}", release.raw_title);
+            assert!(
+                release.volume_mismatch,
+                "unexpected match: {}",
+                release.raw_title
+            );
             assert!(!release.verified_release);
         }
     }

@@ -165,9 +165,9 @@ pub fn book_title(
     file_stem_fallback: String,
 ) -> String {
     match format {
-        AudioFormat::M4b | AudioFormat::M4a | AudioFormat::Mp4 => album
-            .or(track_title)
-            .unwrap_or(file_stem_fallback),
+        AudioFormat::M4b | AudioFormat::M4a | AudioFormat::Mp4 => {
+            album.or(track_title).unwrap_or(file_stem_fallback)
+        }
         _ => track_title.unwrap_or(file_stem_fallback),
     }
 }

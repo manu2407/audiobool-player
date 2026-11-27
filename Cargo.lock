@@ -590,7 +590,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "shrovia-db"
-version = "0.1.1"
+version = "0.5.0"
 dependencies = [
  "rusqlite",
  "thiserror 2.0.19",
@@ -598,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "shrovia-fingerprinting"
-version = "0.1.1"
+version = "0.5.0"
 dependencies = [
  "blake3",
  "thiserror 2.0.19",
@@ -607,7 +607,7 @@ dependencies = [
 
 [[package]]
 name = "shrovia-library"
-version = "0.1.1"
+version = "0.5.0"
 dependencies = [
  "lofty",
  "notify",
@@ -620,7 +620,7 @@ dependencies = [
 
 [[package]]
 name = "shrovia-metadata"
-version = "0.1.1"
+version = "0.5.0"
 dependencies = [
  "lofty",
  "serde",
@@ -631,7 +631,7 @@ dependencies = [
 
 [[package]]
 name = "shrovia_core"
-version = "0.1.1"
+version = "0.5.0"
 dependencies = [
  "rusqlite",
  "serde",

@@ -265,17 +265,14 @@ mod tests {
 
     #[test]
     fn rejects_missing_and_non_directory_roots() {
-        let missing = std::env::temp_dir().join(format!(
-            "shrovia-missing-watch-root-{}",
-            std::process::id()
-        ));
+        let missing =
+            std::env::temp_dir().join(format!("shrovia-missing-watch-root-{}", std::process::id()));
         assert!(matches!(
             watch_folder(&missing, Duration::ZERO, |_, _| {}),
             Err(WatchError::FolderNotFound(_))
         ));
 
-        let file =
-            std::env::temp_dir().join(format!("shrovia-watch-file-{}", std::process::id()));
+        let file = std::env::temp_dir().join(format!("shrovia-watch-file-{}", std::process::id()));
         std::fs::write(&file, b"not a directory").unwrap();
         assert!(matches!(
             watch_folder(&file, Duration::ZERO, |_, _| {}),

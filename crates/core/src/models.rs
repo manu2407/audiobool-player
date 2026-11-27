@@ -1,5 +1,5 @@
-use shrovia_db::{BookRecord, BookmarkRecord, PlaybackRecord, ScanState};
 use serde::{Deserialize, Serialize};
+use shrovia_db::{BookRecord, BookmarkRecord, PlaybackRecord, ScanState};
 
 /// The stable book DTO shared with Flutter and future scanner modules.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -52,7 +52,8 @@ pub struct PlaybackState {
 
 /// A saved position prepared for resuming with smart rewind applied.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PlaybackResume {    pub book_id: String,
+pub struct PlaybackResume {
+    pub book_id: String,
     pub saved_position_ms: i64,
     pub resume_position_ms: i64,
     pub duration_ms: i64,

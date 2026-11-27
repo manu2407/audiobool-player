@@ -1,9 +1,9 @@
-use shrovia_core::{LibraryFolder, LibraryStore, PlaybackState};
-use jni::objects::{JClass, JString, JObject, GlobalRef};
-use jni::sys::{jstring, jint, jboolean, JNI_VERSION_1_6};
+use jni::objects::{GlobalRef, JClass, JObject, JString};
+use jni::sys::{jboolean, jint, jstring, JNI_VERSION_1_6};
 use jni::{JNIEnv, JavaVM};
 use serde::Serialize;
-use std::sync::{OnceLock, Mutex};
+use shrovia_core::{LibraryFolder, LibraryStore, PlaybackState};
+use std::sync::{Mutex, OnceLock};
 
 static STORE: OnceLock<LibraryStore> = OnceLock::new();
 static VM: OnceLock<JavaVM> = OnceLock::new();
@@ -51,7 +51,10 @@ fn to_json_jstring<T: Serialize>(env: &mut JNIEnv, result: Result<T, String>) ->
         Err(err) => JsonResponse::error(err),
     };
     match serde_json::to_string(&response) {
-        Ok(json) => env.new_string(json).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut()),
+        Ok(json) => env
+            .new_string(json)
+            .map(|s| s.into_raw())
+            .unwrap_or(std::ptr::null_mut()),
         Err(_) => std::ptr::null_mut(),
     }
 }
@@ -70,11 +73,15 @@ fn get_string(env: &mut JNIEnv, s: &JString) -> Result<String, String> {
 /// Poisoned mutexes still contain valid data for this use case; recover
 /// instead of panicking on the JNI thread.
 fn callback_lock() -> std::sync::MutexGuard<'static, Option<GlobalRef>> {
-    CALLBACK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    CALLBACK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn get_store() -> Result<&'static LibraryStore, String> {
-    STORE.get().ok_or_else(|| "LibraryStore not initialized. Call openLibraryStore first.".to_string())
+    STORE
+        .get()
+        .ok_or_else(|| "LibraryStore not initialized. Call openLibraryStore first.".to_string())
 }
 
 #[no_mangle]
@@ -107,8 +114,7 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_listBooks(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
-    let result = get_store()
-        .and_then(|store| store.list_books().map_err(|e| e.to_string()));
+    let result = get_store().and_then(|store| store.list_books().map_err(|e| e.to_string()));
 
     to_json_jstring(&mut env, result)
 }
@@ -141,13 +147,16 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_searchBooks(
     } else {
         match get_string(&mut env, &query) {
             Ok(v) => Some(v),
-            Err(e) => return to_json_jstring::<Option<Vec<shrovia_core::BookSummary>>>(&mut env, Err(e)),
+            Err(e) => {
+                return to_json_jstring::<Option<Vec<shrovia_core::BookSummary>>>(&mut env, Err(e))
+            }
         }
     };
     let result = get_string(&mut env, &sort).and_then(|sort| {
         let limit = if limit < 0 { None } else { Some(limit as u32) };
         get_store().and_then(|store| {
-            store.search_books(query, sort, desc != 0, limit, offset as u32)
+            store
+                .search_books(query, sort, desc != 0, limit, offset as u32)
                 .map_err(|e| e.to_string())
         })
     });
@@ -162,8 +171,7 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_listChapters(
     book_id: JString,
 ) -> jstring {
     let result = get_string(&mut env, &book_id).and_then(|book_id| {
-        get_store()
-            .and_then(|store| store.list_chapters(book_id).map_err(|e| e.to_string()))
+        get_store().and_then(|store| store.list_chapters(book_id).map_err(|e| e.to_string()))
     });
 
     to_json_jstring(&mut env, result)
@@ -178,7 +186,9 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_resumePlaybac
 ) -> jstring {
     let result = get_string(&mut env, &book_id).and_then(|book_id| {
         get_store().and_then(|store| {
-            store.resume_playback(book_id, smart_rewind_ms).map_err(|e| e.to_string())
+            store
+                .resume_playback(book_id, smart_rewind_ms)
+                .map_err(|e| e.to_string())
         })
     });
 
@@ -196,7 +206,8 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_preparePlayba
     let result = get_string(&mut env, &book_id).and_then(|book_id| {
         get_string(&mut env, &rewind_key).and_then(|rewind_key| {
             get_store().and_then(|store| {
-                store.prepare_resume(book_id, rewind_key, fallback_rewind_ms)
+                store
+                    .prepare_resume(book_id, rewind_key, fallback_rewind_ms)
                     .map_err(|e| e.to_string())
             })
         })
@@ -238,7 +249,11 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_savePlaybackS
 ) -> jstring {
     let result = get_string(&mut env, &book_id).and_then(|book_id| {
         get_store()
-            .and_then(|store| store.save_playback_speed(book_id, speed).map_err(|e| e.to_string()))
+            .and_then(|store| {
+                store
+                    .save_playback_speed(book_id, speed)
+                    .map_err(|e| e.to_string())
+            })
             .map(|_| "ok".to_string())
     });
 
@@ -254,7 +269,11 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_setFavorite(
 ) -> jstring {
     let result = get_string(&mut env, &book_id).and_then(|book_id| {
         get_store()
-            .and_then(|store| store.set_favorite(book_id, favorite != 0).map_err(|e| e.to_string()))
+            .and_then(|store| {
+                store
+                    .set_favorite(book_id, favorite != 0)
+                    .map_err(|e| e.to_string())
+            })
             .map(|_| "ok".to_string())
     });
 
@@ -268,8 +287,7 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_playbackSpeed
     book_id: JString,
 ) -> jstring {
     let result = get_string(&mut env, &book_id).and_then(|book_id| {
-        get_store()
-            .and_then(|store| store.playback_speed(book_id).map_err(|e| e.to_string()))
+        get_store().and_then(|store| store.playback_speed(book_id).map_err(|e| e.to_string()))
     });
 
     to_json_jstring(&mut env, result)
@@ -292,8 +310,11 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_addBookmark(
                 Err(e) => return Err(e),
             }
         };
-        get_store()
-            .and_then(|store| store.add_bookmark(book_id, position_ms, note).map_err(|e| e.to_string()))
+        get_store().and_then(|store| {
+            store
+                .add_bookmark(book_id, position_ms, note)
+                .map_err(|e| e.to_string())
+        })
     });
 
     to_json_jstring(&mut env, result)
@@ -306,8 +327,7 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_listBookmarks
     book_id: JString,
 ) -> jstring {
     let result = get_string(&mut env, &book_id).and_then(|book_id| {
-        get_store()
-            .and_then(|store| store.list_bookmarks(book_id).map_err(|e| e.to_string()))
+        get_store().and_then(|store| store.list_bookmarks(book_id).map_err(|e| e.to_string()))
     });
 
     to_json_jstring(&mut env, result)
@@ -362,8 +382,7 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_allSettings(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
-    let result = get_store()
-        .and_then(|store| store.all_settings().map_err(|e| e.to_string()));
+    let result = get_store().and_then(|store| store.all_settings().map_err(|e| e.to_string()));
 
     to_json_jstring(&mut env, result)
 }
@@ -373,8 +392,7 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_libraryFolder
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
-    let result = get_store()
-        .and_then(|store| store.library_folder().map_err(|e| e.to_string()));
+    let result = get_store().and_then(|store| store.library_folder().map_err(|e| e.to_string()));
 
     to_json_jstring(&mut env, result)
 }
@@ -403,8 +421,7 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_waveformForBo
     book_id: JString,
 ) -> jstring {
     let result = get_string(&mut env, &book_id).and_then(|book_id| {
-        get_store()
-            .and_then(|store| store.waveform_for_book(book_id).map_err(|e| e.to_string()))
+        get_store().and_then(|store| store.waveform_for_book(book_id).map_err(|e| e.to_string()))
     });
 
     to_json_jstring(&mut env, result)
@@ -428,25 +445,27 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_startWatchLib
 
             get_store()
                 .and_then(|store| {
-                    store.start_library_watch_generic(folder_path, cache_dir, move |event| {
-                        if let Some(vm) = VM.get() {
-                            if let Ok(mut env) = vm.attach_current_thread() {
-                                let lock = callback_lock();
-                                if let Some(callback) = lock.as_ref() {
-                                    let json = serde_json::to_string(&event).unwrap_or_default();
-                                    if let Ok(j_json) = env.new_string(json) {
-                                        let _ = env.call_method(
-                                            callback,
-                                            "onEvent",
-                                            "(Ljava/lang/String;)V",
-                                            &[jni::objects::JValue::from(&j_json)],
-                                        );
+                    store
+                        .start_library_watch_generic(folder_path, cache_dir, move |event| {
+                            if let Some(vm) = VM.get() {
+                                if let Ok(mut env) = vm.attach_current_thread() {
+                                    let lock = callback_lock();
+                                    if let Some(callback) = lock.as_ref() {
+                                        let json =
+                                            serde_json::to_string(&event).unwrap_or_default();
+                                        if let Ok(j_json) = env.new_string(json) {
+                                            let _ = env.call_method(
+                                                callback,
+                                                "onEvent",
+                                                "(Ljava/lang/String;)V",
+                                                &[jni::objects::JValue::from(&j_json)],
+                                            );
+                                        }
                                     }
                                 }
                             }
-                        }
-                    })
-                    .map_err(|e| e.to_string())
+                        })
+                        .map_err(|e| e.to_string())
                 })
                 .map(|_| "ok".to_string())
         })
@@ -478,8 +497,7 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_generateWavef
 ) -> jstring {
     let result = get_string(&mut env, &book_id).and_then(|book_id| {
         let store = get_store()?;
-        pollster::block_on(store.generate_waveform(book_id))
-            .map_err(|e| e.to_string())
+        pollster::block_on(store.generate_waveform(book_id)).map_err(|e| e.to_string())
     });
 
     to_json_jstring(&mut env, result)
@@ -532,7 +550,9 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_saveChapters(
         let chapters: Vec<shrovia_core::Chapter> = serde_json::from_str(&json_str)
             .map_err(|e| format!("Failed to parse chapters: {e}"))?;
         let store = get_store()?;
-        store.save_chapters(id, chapters).map_err(|e| e.to_string())?;
+        store
+            .save_chapters(id, chapters)
+            .map_err(|e| e.to_string())?;
         Ok("ok".to_string())
     })();
 
@@ -596,12 +616,14 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_getBookDownlo
         let id = get_string(&mut env, &book_id)?;
         let store = get_store()?;
         let rec = store.get_book_download(id).map_err(|e| e.to_string())?;
-        Ok(rec.map(|(local_dir, tracks_json, total_bytes, downloaded_at)| DownloadDto {
-            local_dir,
-            tracks_json,
-            total_bytes,
-            downloaded_at,
-        }))
+        Ok(rec.map(
+            |(local_dir, tracks_json, total_bytes, downloaded_at)| DownloadDto {
+                local_dir,
+                tracks_json,
+                total_bytes,
+                downloaded_at,
+            },
+        ))
     })();
 
     to_json_jstring(&mut env, result)
@@ -650,4 +672,3 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_listBookDownl
 
     to_json_jstring(&mut env, result)
 }
-

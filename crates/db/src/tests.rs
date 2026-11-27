@@ -105,13 +105,22 @@ fn upserts_lists_and_removes_a_book_file() {
     let book = sample_book();
 
     database.upsert_book(&book).unwrap();
-    assert_eq!(database.list_books().unwrap(), vec![as_list_projection(book.clone())]);
-    assert_eq!(database.book_details(&book.book_id).unwrap(), Some(book.clone()));
+    assert_eq!(
+        database.list_books().unwrap(),
+        vec![as_list_projection(book.clone())]
+    );
+    assert_eq!(
+        database.book_details(&book.book_id).unwrap(),
+        Some(book.clone())
+    );
 
     let mut updated = book.clone();
     updated.title = "An Updated Book".to_string();
     database.upsert_book(&updated).unwrap();
-    assert_eq!(database.list_books().unwrap(), vec![as_list_projection(updated.clone())]);
+    assert_eq!(
+        database.list_books().unwrap(),
+        vec![as_list_projection(updated.clone())]
+    );
     assert_eq!(database.book_details(&book.book_id).unwrap(), Some(updated));
 
     database.remove_file("/library/book.m4b").unwrap();

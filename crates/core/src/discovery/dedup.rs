@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 /// Composes a rich Discover feed where no book is repeated across any shelf
 /// and books already owned in the user's library are strictly excluded from recommendations.
+#[allow(clippy::too_many_arguments)]
 pub fn compose_deduplicated_feed(
     catalog: &[CatalogBook],
     top_narrators: Vec<CreatorProfile>,
@@ -64,11 +65,17 @@ pub fn compose_deduplicated_feed(
         .filter(|b| !seen_ids.contains(&b.id))
         .map(|b| {
             let mut score = 0i32;
-            if library_authors.iter().any(|a| a.eq_ignore_ascii_case(&b.author)) {
+            if library_authors
+                .iter()
+                .any(|a| a.eq_ignore_ascii_case(&b.author))
+            {
                 score += 50;
             }
             if let Some(narrator) = &b.narrator {
-                if library_narrators.iter().any(|n| n.eq_ignore_ascii_case(narrator)) {
+                if library_narrators
+                    .iter()
+                    .any(|n| n.eq_ignore_ascii_case(narrator))
+                {
                     score += 35;
                 }
             }
@@ -83,17 +90,24 @@ pub fn compose_deduplicated_feed(
         .collect();
 
     // Sort descending by calculated affinity score
-    candidate_heroes.sort_by(|a, b| b.1.cmp(&a.1));
+    candidate_heroes.sort_by_key(|b| std::cmp::Reverse(b.1));
 
     let mut hero_spotlight = Vec::new();
     for (book, _) in candidate_heroes {
         seen_ids.insert(book.id.clone());
         let mut hero_book = book.clone();
         if hero_book.recommendation_reason.is_none() {
-            if library_authors.iter().any(|a| a.eq_ignore_ascii_case(&hero_book.author)) {
-                hero_book.recommendation_reason = Some(format!("Author in your library ({})", hero_book.author));
+            if library_authors
+                .iter()
+                .any(|a| a.eq_ignore_ascii_case(&hero_book.author))
+            {
+                hero_book.recommendation_reason =
+                    Some(format!("Author in your library ({})", hero_book.author));
             } else if let Some(narrator) = &hero_book.narrator {
-                if library_narrators.iter().any(|n| n.eq_ignore_ascii_case(narrator)) {
+                if library_narrators
+                    .iter()
+                    .any(|n| n.eq_ignore_ascii_case(narrator))
+                {
                     hero_book.recommendation_reason = Some(format!("Voiced by {}", narrator));
                 }
             }
@@ -120,20 +134,34 @@ pub fn compose_deduplicated_feed(
                 if anchor.connected_book_ids.contains(&book.id) {
                     reason = Some(format!("Because you liked {}", anchor.title));
                 } else if anchor.series.is_some()
-                    && book.series.as_ref().map(|s| &s.name) == anchor.series.as_ref().map(|s| &s.name)
+                    && book.series.as_ref().map(|s| &s.name)
+                        == anchor.series.as_ref().map(|s| &s.name)
                 {
-                    reason = Some(format!("From the {} universe", anchor.series.as_ref().unwrap().name));
+                    reason = Some(format!(
+                        "From the {} universe",
+                        anchor.series.as_ref().unwrap().name
+                    ));
                 } else if book.author.eq_ignore_ascii_case(&anchor.author) {
                     reason = Some(format!("More from {}", book.author));
                 } else if anchor.narrator.is_some() && book.narrator == anchor.narrator {
-                    reason = Some(format!("Voiced by {}", book.narrator.as_deref().unwrap_or("same narrator")));
+                    reason = Some(format!(
+                        "Voiced by {}",
+                        book.narrator.as_deref().unwrap_or("same narrator")
+                    ));
                 }
             }
 
             if reason.is_none() {
-                if let Some(author) = library_authors.iter().find(|a| a.eq_ignore_ascii_case(&book.author)) {
+                if let Some(author) = library_authors
+                    .iter()
+                    .find(|a| a.eq_ignore_ascii_case(&book.author))
+                {
                     reason = Some(format!("Author in your library ({})", author));
-                } else if let Some(narrator) = book.narrator.as_ref().and_then(|n| library_narrators.iter().find(|ln| ln.eq_ignore_ascii_case(n))) {
+                } else if let Some(narrator) = book.narrator.as_ref().and_then(|n| {
+                    library_narrators
+                        .iter()
+                        .find(|ln| ln.eq_ignore_ascii_case(n))
+                }) {
                     reason = Some(format!("Voiced by {}", narrator));
                 }
             }
@@ -156,7 +184,9 @@ pub fn compose_deduplicated_feed(
             if !seen_ids.contains(&book.id) {
                 seen_ids.insert(book.id.clone());
                 let mut matched_book = book.clone();
-                let reason = matched_book.genre.as_ref()
+                let reason = matched_book
+                    .genre
+                    .as_ref()
                     .map(|g| format!("Top pick in {}", g))
                     .unwrap_or_else(|| "Acclaimed listen".to_string());
                 matched_book.recommendation_reason = Some(reason);

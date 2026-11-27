@@ -3,40 +3,87 @@ use std::collections::HashSet;
 
 /// Words that carry no identifying weight in a title comparison.
 const STOP_WORDS: &[&str] = &[
-    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "he", "her", "his",
-    "in", "is", "it", "its", "me", "my", "of", "on", "or", "our", "she", "that", "the",
-    "their", "them", "they", "this", "those", "to", "was", "we", "were", "who", "whom",
-    "whose", "with", "you", "your",
+    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "he", "her", "his", "in", "is",
+    "it", "its", "me", "my", "of", "on", "or", "our", "she", "that", "the", "their", "them",
+    "they", "this", "those", "to", "was", "we", "were", "who", "whom", "whose", "with", "you",
+    "your",
 ];
 
 /// Marketing/subtitle words. They appear across every volume of a series, so a
 /// release matching only these is not evidence that it is the right book.
 const GENERIC_TITLE_WORDS: &[&str] = &[
-    "abridged", "adventure", "anniversary", "audio", "audiobook", "book", "books", "box",
-    "collection", "complete", "edition", "epic", "fantasy", "fiction", "litrpg", "novel",
-    "omnibus", "part", "romance", "saga", "science", "series", "set", "thriller", "unabridged",
-    "vol", "volume", "volumes",
+    "abridged",
+    "adventure",
+    "anniversary",
+    "audio",
+    "audiobook",
+    "book",
+    "books",
+    "box",
+    "collection",
+    "complete",
+    "edition",
+    "epic",
+    "fantasy",
+    "fiction",
+    "litrpg",
+    "novel",
+    "omnibus",
+    "part",
+    "romance",
+    "saga",
+    "science",
+    "series",
+    "set",
+    "thriller",
+    "unabridged",
+    "vol",
+    "volume",
+    "volumes",
 ];
 
 /// Strips tracker noise tokens, brackets, and technical encoding tags from release titles.
 pub fn clean_release_title(raw: &str) -> String {
     let lower = raw.to_lowercase();
     // Replace separators with spaces
-    let with_spaces = lower
-        .replace('.', " ")
-        .replace('_', " ")
-        .replace('-', " ")
-        .replace('[', " ")
-        .replace(']', " ")
-        .replace('(', " ")
-        .replace(')', " ");
+    let with_spaces = lower.replace(['.', '_', '-', '[', ']', '(', ')'], " ");
 
     let noise_words: HashSet<&'static str> = [
-        "unabridged", "abridged", "audiobook", "audiobooks", "audio", "book", "books",
-        "mp3", "m4b", "aac", "flac", "ogg", "opus", "zip",
-        "64kbps", "128kbps", "32kbps", "192kbps", "256kbps", "320kbps",
-        "vbr", "cbr", "retail", "web-dl", "web", "rip", "cd", "repack",
-        "audiobookbay", "abb", "archive", "torrent", "full", "cast", "edition",
+        "unabridged",
+        "abridged",
+        "audiobook",
+        "audiobooks",
+        "audio",
+        "book",
+        "books",
+        "mp3",
+        "m4b",
+        "aac",
+        "flac",
+        "ogg",
+        "opus",
+        "zip",
+        "64kbps",
+        "128kbps",
+        "32kbps",
+        "192kbps",
+        "256kbps",
+        "320kbps",
+        "vbr",
+        "cbr",
+        "retail",
+        "web-dl",
+        "web",
+        "rip",
+        "cd",
+        "repack",
+        "audiobookbay",
+        "abb",
+        "archive",
+        "torrent",
+        "full",
+        "cast",
+        "edition",
     ]
     .into_iter()
     .collect();
@@ -85,10 +132,10 @@ pub fn levenshtein_distance(s1: &str, s2: &str) -> usize {
     let mut prev_row: Vec<usize> = (0..=l2).collect();
     let mut curr_row: Vec<usize> = vec![0; l2 + 1];
 
-    for i in 0..l1 {
+    for (i, ch1) in v1.iter().enumerate() {
         curr_row[0] = i + 1;
-        for j in 0..l2 {
-            let cost = if v1[i] == v2[j] { 0 } else { 1 };
+        for (j, ch2) in v2.iter().enumerate() {
+            let cost = if ch1 == ch2 { 0 } else { 1 };
             curr_row[j + 1] = (curr_row[j] + 1)
                 .min(prev_row[j + 1] + 1)
                 .min(prev_row[j] + cost);
@@ -168,7 +215,7 @@ fn coverage(expected: &HashSet<String>, actual: &HashSet<String>) -> f32 {
 /// matters because catalog sources often return "Shirtaloon, Travis Deverell"
 /// while a release contains only one of the pen names.
 fn name_matches(release_words: &HashSet<String>, raw_lower: &str, name: &str) -> bool {
-    for alias in name.split(|c: char| c == ',' || c == '&' || c == '/') {
+    for alias in name.split([',', '&', '/']) {
         for part in alias.split(" and ") {
             let part = part.trim();
             if part.len() < 2 {
@@ -485,7 +532,10 @@ pub fn score_candidate_release(
     // below, not by title-token coverage. Otherwise a correct omnibus such as
     // "Books 1-12" would lose coverage for containing "1 12" instead of "8".
     let parsed_canonical = parse_volume(canonical_title, canonical_series);
-    let expected_volume = match (canonical_volume.filter(|volume| *volume > 0), parsed_canonical.number) {
+    let expected_volume = match (
+        canonical_volume.filter(|volume| *volume > 0),
+        parsed_canonical.number,
+    ) {
         (Some(1), Some(parsed)) if parsed > 1 => Some(parsed),
         (Some(volume), _) => Some(volume),
         (None, parsed) => parsed,
@@ -504,8 +554,8 @@ pub fn score_candidate_release(
             core_tokens.remove(&volume_token);
         }
     }
-    let title_token_match = coverage(&full_tokens, &release_tokens)
-        .max(coverage(&core_tokens, &release_tokens));
+    let title_token_match =
+        coverage(&full_tokens, &release_tokens).max(coverage(&core_tokens, &release_tokens));
 
     let full_clean = match_text(canonical_title);
     let core_clean = match_text(core);
@@ -546,9 +596,16 @@ pub fn score_candidate_release(
     if abridged {
         confidence -= 0.20;
     }
-    let derivative_edition = ["summary", "study guide", "analysis", "cliffsnotes", "sparknotes", "book review"]
-        .iter()
-        .any(|marker| lower_raw.contains(marker));
+    let derivative_edition = [
+        "summary",
+        "study guide",
+        "analysis",
+        "cliffsnotes",
+        "sparknotes",
+        "book review",
+    ]
+    .iter()
+    .any(|marker| lower_raw.contains(marker));
     if derivative_edition {
         confidence *= 0.35;
     }
@@ -563,7 +620,7 @@ pub fn score_candidate_release(
         && match expected_volume {
             Some(expected) => release_volume
                 .range
-                .map_or(true, |(start, end)| start <= expected && expected <= end),
+                .is_none_or(|(start, end)| start <= expected && expected <= end),
             None => true,
         };
     let volume_mismatch = if collection_release {
@@ -581,11 +638,10 @@ pub fn score_candidate_release(
     }
 
     let distinct_words = distinctive_title_words(canonical_title, canonical_series);
-    let unmarked_sequel = expected_volume.unwrap_or(0) > 1
-        && release_volume.number.is_none()
-        && !collection_covers;
-    let ambiguous_sequel = unmarked_sequel
-        && (distinct_words == 0 || title_token_match < 0.80 || confidence < 0.82);
+    let unmarked_sequel =
+        expected_volume.unwrap_or(0) > 1 && release_volume.number.is_none() && !collection_covers;
+    let ambiguous_sequel =
+        unmarked_sequel && (distinct_words == 0 || title_token_match < 0.80 || confidence < 0.82);
 
     let verified = confidence >= 0.78
         && title_token_match >= 0.66

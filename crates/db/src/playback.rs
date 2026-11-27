@@ -154,10 +154,7 @@ WHERE book_id = ?1
 
     /// Saves the decoded waveform peaks for one book, replacing any previous peaks.
     pub fn save_waveform(&mut self, book_id: &str, peaks: &[f32]) -> Result<(), DatabaseError> {
-        let bytes: Vec<u8> = peaks
-            .iter()
-            .flat_map(|peak| peak.to_le_bytes())
-            .collect();
+        let bytes: Vec<u8> = peaks.iter().flat_map(|peak| peak.to_le_bytes()).collect();
         self.connection.execute(
             r#"
 INSERT INTO waveforms (book_id, bar_count, peaks, generated_at)

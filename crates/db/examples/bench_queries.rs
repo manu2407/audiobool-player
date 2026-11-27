@@ -95,7 +95,12 @@ fn bench<F: FnMut()>(label: &str, iterations: usize, mut f: F) {
 /// Total user+system CPU seconds consumed by this process.
 fn cpu_seconds() -> f64 {
     let stat = std::fs::read_to_string("/proc/self/stat").expect("read /proc/self/stat");
-    let fields: Vec<&str> = stat.rsplit(')').next().unwrap_or_default().split_whitespace().collect();
+    let fields: Vec<&str> = stat
+        .rsplit(')')
+        .next()
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect();
     // After the comm field: field 14 (utime) and 15 (stime) are indices 11 and 12 here.
     let utime: f64 = fields[11].parse().unwrap_or(0.0);
     let stime: f64 = fields[12].parse().unwrap_or(0.0);
@@ -115,16 +120,26 @@ fn main() {
             if id % 2 == 0 {
                 // Half the library has chapters (10 per book).
                 database
-                    .save_chapters(&format!("book-{id:06}"), &chapters(&format!("book-{id:06}"), 10))
+                    .save_chapters(
+                        &format!("book-{id:06}"),
+                        &chapters(&format!("book-{id:06}"), 10),
+                    )
                     .unwrap();
             }
         }
 
-        println!("\n== library size: {books} books ({}/2 with chapters)", books);
-        bench("chapterless OLD (N+1 list_chapters per book)", iterations, || {
-            let found = chapterless_old(&database);
-            assert_eq!(found.len(), books / 2);
-        });
+        println!(
+            "\n== library size: {books} books ({}/2 with chapters)",
+            books
+        );
+        bench(
+            "chapterless OLD (N+1 list_chapters per book)",
+            iterations,
+            || {
+                let found = chapterless_old(&database);
+                assert_eq!(found.len(), books / 2);
+            },
+        );
         bench(
             "chapterless NEW (single NOT EXISTS query)",
             iterations,
@@ -135,23 +150,33 @@ fn main() {
         );
 
         let probe_id = format!("book-{:06}", books / 2);
-        bench("file-path lookup OLD (full list_books scan)", iterations, || {
-            assert!(
-                database
+        bench(
+            "file-path lookup OLD (full list_books scan)",
+            iterations,
+            || {
+                assert!(database
                     .list_books()
                     .unwrap()
                     .into_iter()
                     .find(|b| b.book_id == probe_id)
-                    .is_some()
-            );
-        });
-        bench("file-path lookup NEW (indexed book_file_path)", iterations, || {
-            assert!(database.book_file_path(&probe_id).unwrap().is_some());
-        });
+                    .is_some());
+            },
+        );
+        bench(
+            "file-path lookup NEW (indexed book_file_path)",
+            iterations,
+            || {
+                assert!(database.book_file_path(&probe_id).unwrap().is_some());
+            },
+        );
 
         let ch = chapters(&probe_id, 100);
-        bench("save_chapters 100 chapters (prepared cache)", iterations, || {
-            database.save_chapters(&probe_id, &ch).unwrap();
-        });
+        bench(
+            "save_chapters 100 chapters (prepared cache)",
+            iterations,
+            || {
+                database.save_chapters(&probe_id, &ch).unwrap();
+            },
+        );
     }
 }

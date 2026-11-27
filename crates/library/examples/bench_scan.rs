@@ -7,16 +7,13 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 fn main() {
-    let folder = std::env::args()
-        .nth(1)
-        .expect("usage: bench_scan <folder>");
+    let folder = std::env::args().nth(1).expect("usage: bench_scan <folder>");
     let cache = std::env::temp_dir().join("shrovia-bench-cache");
     let _ = std::fs::create_dir_all(&cache);
     let folder = Path::new(&folder);
 
     let start = Instant::now();
-    let first =
-        shrovia_library::scan_folder(folder, &cache, &[], None).expect("first scan failed");
+    let first = shrovia_library::scan_folder(folder, &cache, &[], None).expect("first scan failed");
     println!(
         "first scan: {:>10.3}s  added={} duplicates={} failures={} unchanged={}",
         start.elapsed().as_secs_f64(),
@@ -38,8 +35,7 @@ fn main() {
         .collect();
 
     let start = Instant::now();
-    let second =
-        shrovia_library::scan_folder(folder, &cache, &prior, None).expect("rescan failed");
+    let second = shrovia_library::scan_folder(folder, &cache, &prior, None).expect("rescan failed");
     println!(
         "rescan:       {:>10.3}s  unchanged={} added={} removed={}",
         start.elapsed().as_secs_f64(),

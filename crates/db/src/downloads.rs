@@ -51,11 +51,15 @@ ORDER BY saved_at DESC
                 saved_at: row.get(5)?,
             })
         })?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(DatabaseError::from)
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(DatabaseError::from)
     }
 
     /// Adds or updates one saved book in the Discovery wishlist.
-    pub fn save_discovery_book(&mut self, book: &SavedDiscoveryRecord) -> Result<(), DatabaseError> {
+    pub fn save_discovery_book(
+        &mut self,
+        book: &SavedDiscoveryRecord,
+    ) -> Result<(), DatabaseError> {
         self.connection.execute(
             r#"
 INSERT INTO discovery_saved_books (remote_id, title, author, cover_url, format, saved_at)
@@ -89,10 +93,7 @@ ON CONFLICT(remote_id) DO UPDATE SET
     }
 
     /// Reads a cached live-catalog payload (JSON) by category key.
-    pub fn get_discovery_cache(
-        &self,
-        category_key: &str,
-    ) -> Result<Option<String>, DatabaseError> {
+    pub fn get_discovery_cache(&self, category_key: &str) -> Result<Option<String>, DatabaseError> {
         self.connection
             .query_row(
                 "SELECT json_data FROM discovery_cache WHERE category_key = ?1",
@@ -188,7 +189,9 @@ ON CONFLICT(book_id) DO UPDATE SET
             .connection
             .prepare("SELECT book_id, local_dir, total_bytes, downloaded_at FROM book_downloads ORDER BY downloaded_at DESC")?;
         let rows = stmt
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }

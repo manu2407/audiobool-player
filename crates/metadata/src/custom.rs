@@ -78,10 +78,7 @@ fn matches_publisher_key(key: &str) -> bool {
 }
 
 fn matches_description_key(key: &str) -> bool {
-    matches!(
-        key,
-        "description" | "descriptions" | "synopsis" | "summary"
-    )
+    matches!(key, "description" | "descriptions" | "synopsis" | "summary")
 }
 
 #[cfg(test)]

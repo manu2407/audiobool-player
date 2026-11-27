@@ -21,10 +21,10 @@ import org.junit.Test
 class AboutSecretsTest {
 
     @Test
-    fun `release identity is v0-1 Sravana`() {
-        assertEquals("0.1.0", ShroviaRelease.VERSION_NAME)
+    fun `release identity is v0-5 Sravana`() {
+        assertEquals("0.5.0", ShroviaRelease.VERSION_NAME)
         assertEquals("Sravana", ShroviaRelease.VERSION_CODENAME)
-        assertTrue(ShroviaRelease.VERSION_LABEL.contains("0.1"))
+        assertTrue(ShroviaRelease.VERSION_LABEL.contains("0.5"))
         assertTrue(ShroviaRelease.VERSION_LABEL.contains("Sravana"))
     }
 

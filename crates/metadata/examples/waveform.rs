@@ -16,8 +16,8 @@ fn main() {
         .get(2)
         .and_then(|value| value.parse().ok())
         .unwrap_or(120);
-    let format = from_path(&path)
-        .unwrap_or_else(|| panic!("unsupported format for {}", path.display()));
+    let format =
+        from_path(&path).unwrap_or_else(|| panic!("unsupported format for {}", path.display()));
 
     let started = Instant::now();
     match waveform_peaks(&path, format, bars) {
