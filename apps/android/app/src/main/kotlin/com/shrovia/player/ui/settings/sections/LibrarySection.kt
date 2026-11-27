@@ -124,7 +124,7 @@ internal fun LibraryStorageSection(
             Column(modifier = Modifier.padding(horizontal = ShroviaTheme.spacing.large)) {
                 SettingsItem("Backup", "Export backup (.json)", Icons.Default.Save, onClick = onBackupClick)
                 SettingsDivider()
-                SettingsItem("Restore", "Import backup (.json)", Icons.Default.Restore, onClick = onRestoreClick)
+                SettingsItem("Restore & Legacy Import", "Backup .json, bookplayer.sqlite, archive.jsonl", Icons.Default.Restore, onClick = onRestoreClick)
                 SettingsDivider()
                 SettingsItem("Clean Up Library", "Remove missing entries", Icons.Default.Delete, onClick = onOpenCleanup)
             }

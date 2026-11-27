@@ -109,7 +109,7 @@ internal fun SettingsHub(
         SearchEntry(SettingsDestination.Library, "Library & Storage", "Clean Up Library", "Remove missing entries", Icons.Default.Delete),
         SearchEntry(SettingsDestination.Library, "Library & Storage", "Statistics", "Hours & finished books", Icons.Default.BarChart),
         SearchEntry(SettingsDestination.Library, "Library & Storage", "Backup", "Export backup (.json)", Icons.Default.Save),
-        SearchEntry(SettingsDestination.Library, "Library & Storage", "Restore", "Import backup (.json)", Icons.Default.Restore),
+        SearchEntry(SettingsDestination.Library, "Library & Storage", "Restore & Legacy Import", "Backup .json, bookplayer.sqlite, archive.jsonl", Icons.Default.Restore),
         SearchEntry(SettingsDestination.Library, "Library & Storage", "Offline Storage", "Manage downloaded books & sizes", Icons.Default.CloudDone),
         SearchEntry(SettingsDestination.Audio, "Audio", "Equalizer", "Audio presets", Icons.Default.Equalizer),
         SearchEntry(SettingsDestination.Audio, "Audio", "Audio Enhancements", "Loudness & clarity", Icons.Default.Tune),

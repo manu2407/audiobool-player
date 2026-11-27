@@ -1,49 +1,34 @@
 package com.shrovia.player.ui.settings
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import com.shrovia.player.model.Bookmark
 import com.shrovia.player.playback.PlaybackPrepCache
 import com.shrovia.player.playback.PlayerController
 import com.shrovia.player.repository.ShroviaRepository
+import com.shrovia.player.ui.theme.ThemePreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.File
 
 /**
- * Single-file library backup/restore (features.md Data ownership P1).
+ * Single-file library backup & legacy restorer (features.md Data ownership P1).
  *
- * What is backed up: saved positions (from the existing books listing),
- * bookmarks (per book via existing repository calls), global settings, EQ
- * state — global EQ keys plus per-book `eq_preset_<bookId>` / `eq_bands_<bookId>`
- * overrides — per-book playback speeds (`book_speed_<bookId>`, non-default only;
- * speeds live in native storage, not the KV store) and per-book skip-silence
- * choices (`skip_silence_<bookId>`). Empty-string values are preserved as-is so
- * a restore reproduces cleared per-book overrides (revert-to-global) exactly.
- *
- * Deliberately EXCLUDED:
- * - `library_tree_uri`: a device-specific SAF grant that is meaningless (and
- *   potentially misleading) on another device or after reinstall.
- * - `entitlement_*` keys: trial clock and purchase state must never be
- *   resettable or transferable via a backup file.
- * - Cover art / audio files: this backs up *data*, not media.
- *
- * Approximations:
- * - Bookmark row ids are NOT preserved (native `addBookmark` mints new ids);
- *   identity for dedupe is (book_id, position_ms). Restoring twice therefore
- *   adds nothing the second time instead of duplicating.
- * - Positions restore only for books currently in the library; entries for
- *   unknown book ids are still written (native ignores unknown books) so a
- *   restore-before-rescan ordering does not lose data.
- * - Restore accepts only keys in [isRestorableSettingKey], so a crafted file
- *   cannot overwrite entitlement or other privileged settings.
+ * Supports restoring from:
+ * - Current Shrovia backup JSON (`LibraryBackup` v1)
+ * - Legacy BookPlayer / Audiobool / Shrovia v0.1 backup JSON (strips removed discovery/bridge keys)
+ * - Legacy SQLite databases (`bookplayer.sqlite` / `*.db` / `*.sqlite`) directly on device
+ * - Finished-book archive logs (`BookPlayer/DataStatics/archive.jsonl`)
  */
 const val LIBRARY_BACKUP_VERSION = 1
 
 private val backupJson = Json { ignoreUnknownKeys = true; prettyPrint = true }
+private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
 
-/** Global settings keys included in the backup (see KDoc above for exclusions). */
+/** Global settings keys included in the backup (see exclusions above). */
 val BACKED_UP_SETTING_KEYS: List<String> = listOf(
     "playback_speed",
     "skip_silence",
@@ -79,6 +64,12 @@ data class LibraryBackup(
     val settings: Map<String, String> = emptyMap()
 )
 
+@Serializable
+internal data class LegacyArchiveEntry(
+    val book_id: String = "",
+    val duration_ms: Long = 0L
+)
+
 data class RestoreSummary(
     val positions: Int,
     val bookmarksAdded: Int,
@@ -93,6 +84,170 @@ fun isRestorableSettingKey(key: String): Boolean =
         key.startsWith(PlayerController.EQ_BANDS_PREFIX) ||
         key.startsWith(PlayerController.SKIP_SILENCE_BOOK_PREFIX) ||
         key.startsWith(PlayerController.BOOK_SPEED_PREFIX)
+
+/** Filters and normalizes settings from both current and legacy backups. */
+internal fun sanitizeRestorableSettings(raw: Map<String, String>): Map<String, String> {
+    val validThemes = ThemePreset.entries.mapTo(mutableSetOf()) { it.name }
+    val out = linkedMapOf<String, String>()
+    for ((key, value) in raw) {
+        if (!isRestorableSettingKey(key)) continue
+        out[key] = if (key == "theme_preset" && value !in validThemes) {
+            ThemePreset.MoonlitKingdom.name
+        } else {
+            value
+        }
+    }
+    return out
+}
+
+internal fun isSqliteHeader(bytes: ByteArray): Boolean {
+    if (bytes.size < SQLITE_MAGIC.size) return false
+    for (i in SQLITE_MAGIC.indices) {
+        if (bytes[i] != SQLITE_MAGIC[i]) return false
+    }
+    return true
+}
+
+/** Parses either a JSON `LibraryBackup` or a newline-delimited `archive.jsonl` text payload. */
+internal fun parseBackupText(text: String): LibraryBackup {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) {
+        throw IllegalArgumentException("Empty backup file")
+    }
+    // Check single JSON object (`LibraryBackup`) first if it doesn't contain multiple archive lines
+    if (trimmed.startsWith("{")) {
+        val singleBackup = try {
+            val parsed = backupJson.decodeFromString(LibraryBackup.serializer(), trimmed)
+            // Distinguish `LibraryBackup` from a single-line `archive.jsonl` row (which has `book_id` at root).
+            if (parsed.positions.isNotEmpty() || parsed.bookmarks.isNotEmpty() || parsed.settings.isNotEmpty() || trimmed.contains("\"version\"")) {
+                parsed
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+        if (singleBackup != null) {
+            if (singleBackup.version > LIBRARY_BACKUP_VERSION) {
+                throw IllegalArgumentException("Unsupported backup version ${singleBackup.version}")
+            }
+            return singleBackup.copy(settings = sanitizeRestorableSettings(singleBackup.settings))
+        }
+    }
+
+    // Fallback: BookPlayer/DataStatics/archive.jsonl (one JSON object per completed book line)
+    val archivePositions = mutableListOf<PositionEntry>()
+    for (line in trimmed.lineSequence()) {
+        val clean = line.trim()
+        if (clean.isEmpty()) continue
+        val entry = try {
+            backupJson.decodeFromString(LegacyArchiveEntry.serializer(), clean)
+        } catch (e: Exception) {
+            throw IllegalArgumentException("Not a valid Shrovia backup or archive file", e)
+        }
+        if (entry.book_id.isNotBlank() && entry.duration_ms > 0L) {
+            archivePositions += PositionEntry(
+                book_id = entry.book_id,
+                position_ms = entry.duration_ms,
+                duration_ms = entry.duration_ms
+            )
+        }
+    }
+    if (archivePositions.isEmpty()) {
+        throw IllegalArgumentException("No restorable entries found in file")
+    }
+    return LibraryBackup(
+        version = LIBRARY_BACKUP_VERSION,
+        exported_at = System.currentTimeMillis(),
+        positions = archivePositions
+    )
+}
+
+/** Reads positions, bookmarks, settings, and per-book playback speeds from a legacy SQLite DB. */
+private fun readBackupFromSqlite(dbFile: File): LibraryBackup {
+    val db = SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+    return db.use { conn ->
+        val tables = mutableSetOf<String>()
+        conn.rawQuery("SELECT name FROM sqlite_master WHERE type='table'", null).use { c ->
+            while (c.moveToNext()) tables += c.getString(0)
+        }
+        if ("playback_state" !in tables && "bookmarks" !in tables && "settings" !in tables) {
+            throw IllegalArgumentException("SQLite file is not a BookPlayer/Shrovia database")
+        }
+
+        val positions = mutableListOf<PositionEntry>()
+        val rawSettings = linkedMapOf<String, String>()
+
+        if ("playback_state" in tables) {
+            val cols = mutableSetOf<String>()
+            conn.rawQuery("PRAGMA table_info(playback_state)", null).use { c ->
+                while (c.moveToNext()) cols += c.getString(1)
+            }
+            val speedSelect = if ("playback_speed" in cols) "ps.playback_speed" else "1.0"
+            val query = if ("books" in tables) {
+                "SELECT ps.book_id, ps.position_ms, MAX(ps.duration_ms, COALESCE(b.duration_ms, 0)), $speedSelect " +
+                    "FROM playback_state ps LEFT JOIN books b ON b.book_id = ps.book_id"
+            } else {
+                "SELECT ps.book_id, ps.position_ms, ps.duration_ms, $speedSelect FROM playback_state ps"
+            }
+            conn.rawQuery(query, null).use { c ->
+                while (c.moveToNext()) {
+                    val bookId = c.getString(0) ?: continue
+                    val posMs = c.getLong(1)
+                    val durMs = c.getLong(2).coerceAtLeast(0L)
+                    val speed = c.getDouble(3)
+                    if (posMs > 0L) {
+                        positions += PositionEntry(book_id = bookId, position_ms = posMs, duration_ms = durMs)
+                    }
+                    if (speed > 0.0 && (speed < 0.999 || speed > 1.001)) {
+                        rawSettings[PlayerController.BOOK_SPEED_PREFIX + bookId] = speed.toString()
+                    }
+                }
+            }
+        }
+
+        val bookmarks = mutableListOf<Bookmark>()
+        if ("bookmarks" in tables) {
+            conn.rawQuery(
+                "SELECT id, book_id, position_ms, note, created_at, updated_at FROM bookmarks ORDER BY created_at",
+                null
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val bookId = c.getString(1) ?: continue
+                    val posMs = c.getLong(2)
+                    if (posMs >= 0L) {
+                        bookmarks += Bookmark(
+                            id = c.getLong(0),
+                            book_id = bookId,
+                            position_ms = posMs,
+                            note = c.getString(3),
+                            created_at = c.getLong(4),
+                            updated_at = c.getLong(5)
+                        )
+                    }
+                }
+            }
+        }
+
+        if ("settings" in tables) {
+            conn.rawQuery("SELECT key, value FROM settings", null).use { c ->
+                while (c.moveToNext()) {
+                    val key = c.getString(0) ?: continue
+                    val value = c.getString(1) ?: ""
+                    rawSettings[key] = value
+                }
+            }
+        }
+
+        LibraryBackup(
+            version = LIBRARY_BACKUP_VERSION,
+            exported_at = System.currentTimeMillis(),
+            positions = positions,
+            bookmarks = bookmarks,
+            settings = sanitizeRestorableSettings(rawSettings)
+        )
+    }
+}
 
 /** Builds the backup from existing tables/calls only — no migrations. */
 suspend fun buildBackup(repository: ShroviaRepository): LibraryBackup = withContext(Dispatchers.IO) {
@@ -115,7 +270,6 @@ suspend fun buildBackup(repository: ShroviaRepository): LibraryBackup = withCont
     val settings = mutableMapOf<String, String>()
     for (key in BACKED_UP_SETTING_KEYS) {
         try {
-            // Non-null (even "") is meaningful; null means never set.
             repository.getSetting(key)?.let { settings[key] = it }
         } catch (_: Exception) { }
     }
@@ -129,8 +283,6 @@ suspend fun buildBackup(repository: ShroviaRepository): LibraryBackup = withCont
                 repository.getSetting(prefix + book.book_id)?.let { settings[prefix + book.book_id] = it }
             } catch (_: Exception) { }
         }
-        // Per-book speeds live in native storage (not the KV store above), so they
-        // are exported explicitly. Defaults are skipped: the fallback is 1.0x anyway.
         try {
             val speed = repository.getPlaybackSpeed(book.book_id)
             if (speed > 0.0 && (speed < 0.999 || speed > 1.001)) {
@@ -166,28 +318,29 @@ suspend fun exportBackup(
 }
 
 /**
- * Reads a backup file from a SAF OpenDocument [uri] and applies it via existing
- * repository methods. Forward-incompatible (`version` newer than
- * [LIBRARY_BACKUP_VERSION]) files are rejected rather than partially applied.
- *
- * @return counts for user-facing feedback; throws on unreadable/foreign files.
+ * Reads a Shrovia backup JSON, legacy BookPlayer JSON/JSONL archive, or legacy
+ * SQLite database (`bookplayer.sqlite` / `.db`) from [uri] and applies it safely.
  */
 suspend fun importBackup(
     repository: ShroviaRepository,
     context: Context,
     uri: Uri
 ): RestoreSummary = withContext(Dispatchers.IO) {
-    val text = context.contentResolver.openInputStream(uri)?.use { stream ->
-        stream.readBytes().toString(Charsets.UTF_8)
-    } ?: throw IllegalStateException("Cannot open backup file")
-    val backup = try {
-        backupJson.decodeFromString(LibraryBackup.serializer(), text)
-    } catch (e: Exception) {
-        throw IllegalArgumentException("Not a Shrovia backup file", e)
+    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        ?: throw IllegalStateException("Cannot open backup file")
+
+    val backup = if (isSqliteHeader(bytes)) {
+        val tempDb = File.createTempFile("shrovia_legacy_import_", ".sqlite", context.cacheDir)
+        try {
+            tempDb.writeBytes(bytes)
+            readBackupFromSqlite(tempDb)
+        } finally {
+            tempDb.delete()
+        }
+    } else {
+        parseBackupText(bytes.toString(Charsets.UTF_8))
     }
-    if (backup.version > LIBRARY_BACKUP_VERSION) {
-        throw IllegalArgumentException("Unsupported backup version ${backup.version}")
-    }
+
     var positions = 0
     var bookmarksAdded = 0
     var bookmarksSkipped = 0
@@ -196,7 +349,6 @@ suspend fun importBackup(
         try {
             if (entry.position_ms <= 0L) continue
             repository.savePlaybackState(entry.book_id, entry.position_ms, entry.duration_ms)
-            // Restored resume must take effect immediately, not after cache expiry.
             PlaybackPrepCache.invalidate(entry.book_id)
             positions++
         } catch (_: Exception) { }
@@ -220,15 +372,11 @@ suspend fun importBackup(
     for ((key, value) in backup.settings) {
         if (!isRestorableSettingKey(key)) continue
         try {
-            // Per-book speeds live in native storage — route them back through
-            // savePlaybackSpeed. A plain setSetting here would leave a dead KV
-            // entry the player never reads.
             if (key.startsWith(PlayerController.BOOK_SPEED_PREFIX)) {
                 val bookId = key.removePrefix(PlayerController.BOOK_SPEED_PREFIX)
                 val speed = value.toDoubleOrNull()
                 if (bookId.isNotEmpty() && speed != null && speed > 0.0) {
                     repository.savePlaybackSpeed(bookId, speed)
-                    // Restored speed must take effect immediately, like positions.
                     PlaybackPrepCache.invalidate(bookId)
                     settings++
                 }

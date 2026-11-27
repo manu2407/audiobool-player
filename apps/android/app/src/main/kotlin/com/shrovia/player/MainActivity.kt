@@ -112,7 +112,7 @@ class MainActivity : ComponentActivity() {
                                         "${summary.bookmarksAdded} bookmarks, ${summary.settings} settings."
                                 )
                             } catch (_: Exception) {
-                                snackbarHostState.showSnackbar("Couldn't read that backup file. Pick a Shrovia backup JSON.")
+                                snackbarHostState.showSnackbar("Couldn't read file. Pick a backup (.json), archive.jsonl, or bookplayer.sqlite.")
                             }
                         }
                     }
@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
                     lifecycleOwner = this@MainActivity,
                     onPickFolder = pickFolder,
                     onBackupClick = { backupLauncher.launch("shrovia-backup.json") },
-                    onRestoreClick = { restoreLauncher.launch(arrayOf("application/json")) }
+                    onRestoreClick = { restoreLauncher.launch(arrayOf("*/*")) }
                 )
 
                 settingsState.updateDialogInfo?.let { update ->
