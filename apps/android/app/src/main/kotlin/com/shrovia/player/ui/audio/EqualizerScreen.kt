@@ -1,5 +1,6 @@
 package com.shrovia.player.ui.audio
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +32,6 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -62,15 +62,15 @@ fun EqualizerScreen(
     isPro: Boolean = true,
     onProClick: () -> Unit = {}
 ) {
-    val state by AudioEngine.state.collectAsState()
+    val state by AudioEngine.state.collectAsStateWithLifecycle()
     val viewModelStoreOwner = androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner.current
     val controller: PlayerController? = remember(viewModelStoreOwner) {
         try {
             androidx.lifecycle.ViewModelProvider(viewModelStoreOwner!!)[PlayerController::class.java]
         } catch (_: Exception) { null }
     }
-    val currentBook by controller?.currentBook?.collectAsState() ?: remember { androidx.compose.runtime.mutableStateOf(null) }
-    val perBookEnabled by controller?.perBookEqEnabled?.collectAsState() ?: remember { androidx.compose.runtime.mutableStateOf(false) }
+    val currentBook by controller?.currentBook?.collectAsStateWithLifecycle() ?: remember { androidx.compose.runtime.mutableStateOf(null) }
+    val perBookEnabled by controller?.perBookEqEnabled?.collectAsStateWithLifecycle() ?: remember { androidx.compose.runtime.mutableStateOf(false) }
 
     // Keep controller's Pro gate in sync so per-book saves are Pro-gated (else global only).
     LaunchedEffect(isPro) {

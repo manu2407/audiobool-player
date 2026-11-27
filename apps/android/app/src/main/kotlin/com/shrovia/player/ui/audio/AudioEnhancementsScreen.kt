@@ -1,5 +1,6 @@
 package com.shrovia.player.ui.audio
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,7 +22,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +44,7 @@ fun AudioEnhancementsScreen(
     isPro: Boolean = true,
     onProClick: () -> Unit = {}
 ) {
-    val state by AudioEngine.state.collectAsState()
+    val state by AudioEngine.state.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
 
     ShroviaBackground {

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- Exclude the local SQLite store (carries server URLs and API tokens). -->
+        <exclude domain="file" path="shrovia.sqlite" />
+        <exclude domain="file" path="shrovia.sqlite-wal" />
+        <exclude domain="file" path="shrovia.sqlite-shm" />
+        <exclude domain="file" path="bookplayer.sqlite" />
+        <exclude domain="file" path="bookplayer.sqlite-wal" />
+        <exclude domain="file" path="bookplayer.sqlite-shm" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="shrovia.sqlite" />
+        <exclude domain="file" path="shrovia.sqlite-wal" />
+        <exclude domain="file" path="shrovia.sqlite-shm" />
+        <exclude domain="file" path="bookplayer.sqlite" />
+        <exclude domain="file" path="bookplayer.sqlite-wal" />
+        <exclude domain="file" path="bookplayer.sqlite-shm" />
+    </device-transfer>
+</data-extraction-rules>

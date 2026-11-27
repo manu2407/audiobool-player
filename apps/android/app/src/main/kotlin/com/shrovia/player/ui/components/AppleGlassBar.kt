@@ -1,5 +1,6 @@
 package com.shrovia.player.ui.components
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -29,7 +30,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material.ripple.rememberRipple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -72,9 +72,9 @@ fun AppleGlassBar(
     hazeState: HazeState? = null,
     pagerPosition: Float? = null
 ) {
-    val book by playerController.currentBook.collectAsState()
-    val state by playerController.playbackState.collectAsState()
-    val currentChapter by playerController.currentChapter.collectAsState()
+    val book by playerController.currentBook.collectAsStateWithLifecycle()
+    val state by playerController.playbackState.collectAsStateWithLifecycle()
+    val currentChapter by playerController.currentChapter.collectAsStateWithLifecycle()
 
     val isLight = ShroviaTheme.colors.isLightTheme
     val showMiniPlayer = book != null && currentScreen != Screen.Player

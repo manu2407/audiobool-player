@@ -1,5 +1,6 @@
 package com.shrovia.player
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -27,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -209,7 +209,7 @@ fun ShroviaAppShell(
                 ) { page ->
                     when (visibleScreens[page]) {
                         Screen.Home -> {
-                            val homeBooks by appGraph.repository.books.collectAsState()
+                            val homeBooks by appGraph.repository.books.collectAsStateWithLifecycle()
                             HomeScreen(
                                 books = homeBooks,
                                 averageSpeed = settingsState.defaultSpeed,
@@ -259,7 +259,7 @@ fun ShroviaAppShell(
                             )
                         }
                         Screen.Settings -> {
-                            val cleanupBooks by appGraph.repository.books.collectAsState()
+                            val cleanupBooks by appGraph.repository.books.collectAsStateWithLifecycle()
                             SettingsScreen(
                                 viewModel = settingsViewModel,
                                 onFolderClick = onPickFolder,

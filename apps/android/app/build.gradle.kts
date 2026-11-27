@@ -10,7 +10,7 @@ plugins {
 
 android {
     namespace = "com.shrovia.player"
-    compileSdk = 34
+    compileSdk = 36
 
     // Signing: release uses keystore.properties + release.jks (generated 2026-09-02, RSA 4096, valid until 2054).
     // Keep keystore.properties + release.jks out of git — back up to Drive + password manager.
@@ -33,7 +33,7 @@ android {
     defaultConfig {
         applicationId = "com.SHROVIA.player"
         minSdk = 24
-        targetSdk = 34
+        targetSdk = 36
         versionCode = 11
         versionName = "0.1.0"
 
@@ -70,19 +70,20 @@ android {
         }
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_1_8
-        targetCompatibility = JavaVersion.VERSION_1_8
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions {
-        jvmTarget = "1.8"
+        jvmTarget = "17"
     }
     buildFeatures {
         compose = true
         buildConfig = true
     }
     lint {
-        checkReleaseBuilds = false
-        abortOnError = false
+        checkReleaseBuilds = true
+        abortOnError = true
+        baseline = file("lint-baseline.xml")
     }
     packaging {
         resources {
@@ -94,6 +95,7 @@ android {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)

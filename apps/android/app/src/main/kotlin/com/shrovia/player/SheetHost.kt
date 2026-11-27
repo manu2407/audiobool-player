@@ -1,8 +1,8 @@
 package com.shrovia.player
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.shrovia.player.repository.ShroviaRepository
 import com.shrovia.player.ui.audio.AudioEnhancementsScreen
@@ -71,7 +71,7 @@ fun SheetHost(
             true
         }
         activeOverlay == ModalOverlay.Stats -> {
-            val statsBooks by repository.books.collectAsState()
+            val statsBooks by repository.books.collectAsStateWithLifecycle()
             StatsScreen(books = statsBooks, onBackClick = onDismissOverlay)
             true
         }

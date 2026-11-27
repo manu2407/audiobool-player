@@ -1,5 +1,6 @@
 package com.shrovia.player.ui.player
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -74,14 +75,14 @@ fun PlayerScreen(
     isPro: Boolean = true,
     onProClick: () -> Unit = {}
 ) {
-    val book by controller.currentBook.collectAsState()
-    val chapters by controller.chapters.collectAsState()
-    val currentChapter by controller.currentChapter.collectAsState()
-    val bookmarks by controller.bookmarks.collectAsState()
-    val completedBook by controller.completedBook.collectAsState()
-    val sleepTimerMode by controller.sleepTimerMode.collectAsState()
-    val sleepTimerRemaining by controller.sleepTimerRemaining.collectAsState()
-    val shakeToSnoozeEnabled by controller.shakeToSnoozeEnabled.collectAsState()
+    val book by controller.currentBook.collectAsStateWithLifecycle()
+    val chapters by controller.chapters.collectAsStateWithLifecycle()
+    val currentChapter by controller.currentChapter.collectAsStateWithLifecycle()
+    val bookmarks by controller.bookmarks.collectAsStateWithLifecycle()
+    val completedBook by controller.completedBook.collectAsStateWithLifecycle()
+    val sleepTimerMode by controller.sleepTimerMode.collectAsStateWithLifecycle()
+    val sleepTimerRemaining by controller.sleepTimerRemaining.collectAsStateWithLifecycle()
+    val shakeToSnoozeEnabled by controller.shakeToSnoozeEnabled.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -142,7 +143,7 @@ fun PlayerScreen(
     var showMoreMenu by remember { mutableStateOf(false) }
 
     // Settings deep-links: open Sleep / Bookmarks sheets on arrival.
-    val sheetRequest by controller.sheetRequest.collectAsState()
+    val sheetRequest by controller.sheetRequest.collectAsStateWithLifecycle()
     LaunchedEffect(sheetRequest) {
         when (sheetRequest) {
             PlayerController.PlayerSheetRequest.Sleep -> {
@@ -541,7 +542,7 @@ fun PlayerScreen(
         if (showSpeedSheet) {
             // Only collected while the sheet is open.
             val sheetSpeed by controller.playbackState.map { it.speed }
-                .distinctUntilChanged().collectAsState(initial = 1f)
+                .distinctUntilChanged().collectAsStateWithLifecycle(initialValue = 1f)
             SpeedSheet(
                 currentSpeed = sheetSpeed,
                 onSpeedSelected = { controller.setSpeedForBook(it) },
@@ -1028,8 +1029,8 @@ private fun FluidBinding(controller: PlayerController, engine: AmbientEngine) {
 /** Countdown chip in the top bar; recomposes only while a timer runs. */
 @Composable
 private fun SleepChip(controller: PlayerController, onChipClick: () -> Unit) {
-    val mode by controller.sleepTimerMode.collectAsState()
-    val remaining by controller.sleepTimerRemaining.collectAsState()
+    val mode by controller.sleepTimerMode.collectAsStateWithLifecycle()
+    val remaining by controller.sleepTimerRemaining.collectAsStateWithLifecycle()
     if (mode == SleepTimerMode.Off || remaining <= 0) return
     Surface(
         onClick = onChipClick,
@@ -1062,7 +1063,7 @@ private fun SleepChip(controller: PlayerController, onChipClick: () -> Unit) {
 @Composable
 private fun SkipSilenceMenuItem(controller: PlayerController) {
     val skipSilence by controller.playbackState.map { it.skipSilence }
-        .distinctUntilChanged().collectAsState(initial = false)
+        .distinctUntilChanged().collectAsStateWithLifecycle(initialValue = false)
     DropdownMenuItem(
         text = { Text("Skip Silence") },
         trailingIcon = {
@@ -1077,7 +1078,7 @@ private fun SkipSilenceMenuItem(controller: PlayerController) {
 
 @Composable
 private fun ChapterMarksMenuItem(controller: PlayerController) {
-    val showMarks by controller.showChapterMarks.collectAsState()
+    val showMarks by controller.showChapterMarks.collectAsStateWithLifecycle()
     DropdownMenuItem(
         text = { Text("Chapter Marks on Bar") },
         trailingIcon = {
@@ -1092,7 +1093,7 @@ private fun ChapterMarksMenuItem(controller: PlayerController) {
 
 @Composable
 private fun ErrorBanner(controller: PlayerController) {
-    val state by controller.playbackState.collectAsState()
+    val state by controller.playbackState.collectAsStateWithLifecycle()
     state.error?.let { error ->
         Surface(
             modifier = Modifier
@@ -1145,9 +1146,9 @@ private fun ErrorBanner(controller: PlayerController) {
 /** Seek bar + elapsed/remaining labels; the only per-tick UI on this screen. */
 @Composable
 private fun SeekSection(controller: PlayerController) {
-    val state by controller.playbackState.collectAsState()
-    val chapters by controller.chapters.collectAsState()
-    val showChapterMarks by controller.showChapterMarks.collectAsState()
+    val state by controller.playbackState.collectAsStateWithLifecycle()
+    val chapters by controller.chapters.collectAsStateWithLifecycle()
+    val showChapterMarks by controller.showChapterMarks.collectAsStateWithLifecycle()
     val progress = if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else 0f
     SlimSeekBar(
         progress = progress,
@@ -1176,7 +1177,7 @@ private fun SpeedPanelAction(
     modifier: Modifier = Modifier
 ) {
     val speed by controller.playbackState.map { it.speed }
-        .distinctUntilChanged().collectAsState(initial = 1f)
+        .distinctUntilChanged().collectAsStateWithLifecycle(initialValue = 1f)
     PanelAction(
         icon = Icons.Default.Speed,
         iconVisible = false,
@@ -1192,8 +1193,8 @@ private fun SleepPanelAction(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val mode by controller.sleepTimerMode.collectAsState()
-    val remaining by controller.sleepTimerRemaining.collectAsState()
+    val mode by controller.sleepTimerMode.collectAsStateWithLifecycle()
+    val remaining by controller.sleepTimerRemaining.collectAsStateWithLifecycle()
     val active = mode != SleepTimerMode.Off && remaining > 0
     PanelAction(
         icon = Icons.Default.Bedtime,
@@ -1210,7 +1211,7 @@ private fun StatsPanel(
     totalMs: Long,
     currentChapter: com.shrovia.player.model.Chapter?
 ) {
-    val state by controller.playbackState.collectAsState()
+    val state by controller.playbackState.collectAsStateWithLifecycle()
     val effectiveTotalMs = if (state.durationMs > 0L) state.durationMs else totalMs
     val completed = if (effectiveTotalMs > 0L) ((state.positionMs * 100) / effectiveTotalMs).toInt().coerceIn(0, 100) else 0
     GlassCard(modifier = Modifier.fillMaxWidth()) {

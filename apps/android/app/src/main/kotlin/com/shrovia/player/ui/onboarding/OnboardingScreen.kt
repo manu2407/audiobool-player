@@ -1,5 +1,6 @@
 package com.shrovia.player.ui.onboarding
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -50,7 +51,7 @@ fun OnboardingScreen(
     onPickFolder: () -> Unit,
     onFinish: () -> Unit
 ) {
-    val uiState by settingsViewModel.uiState.collectAsState()
+    val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val pagerState = rememberPagerState(initialPage = 0) { 4 }
     val scope = rememberCoroutineScope()
     var mode by remember { mutableStateOf(OnboardingMode.Kestrel) }

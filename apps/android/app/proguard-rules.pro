@@ -1,6 +1,12 @@
 # JNI: native code resolves these symbols by name at runtime.
 -keep class com.shrovia.player.bridge.NativeBridge { *; }
 -keep class com.shrovia.player.bridge.NativeBridge$LibraryWatchCallback { *; }
+-keep class dev.m4btool.M4bTool { *; }
+
+# WorkManager instantiates workers reflectively.
+-keep class com.shrovia.player.download.BookDownloadWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
 
 # kotlinx.serialization
 -keepattributes *Annotation*, InnerClasses
@@ -13,11 +19,6 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# Domain models & state classes: prevent field renaming or stripping by R8
--keep class com.shrovia.player.model.** { *; }
--keep class com.shrovia.player.discovery.** { *; }
--keep class com.shrovia.player.repository.** { *; }
--keep class com.shrovia.player.playback.** { *; }
--keep class com.shrovia.player.download.** { *; }
--keep class com.shrovia.player.metadata.** { *; }
-
+# R8 diagnostics
+-printusage build/outputs/mapping/release/usage.txt
+-printseeds build/outputs/mapping/release/seeds.txt

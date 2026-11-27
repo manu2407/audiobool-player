@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="file" path="shrovia.sqlite" />
+    <exclude domain="file" path="shrovia.sqlite-wal" />
+    <exclude domain="file" path="shrovia.sqlite-shm" />
+    <exclude domain="file" path="bookplayer.sqlite" />
+    <exclude domain="file" path="bookplayer.sqlite-wal" />
+    <exclude domain="file" path="bookplayer.sqlite-shm" />
+</full-backup-content>

@@ -1,0 +1,15 @@
+HSPLcom/shrovia/player/ShroviaApp;->onCreate()V
+HSPLcom/shrovia/player/ShroviaApp;->newImageLoader()Lcoil/ImageLoader;
+HSPLcom/shrovia/player/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/shrovia/player/AppShellKt;->ShroviaAppShell(**)V
+HSPLcom/shrovia/player/bridge/NativeBridge;-><clinit>()V
+HSPLcom/shrovia/player/repository/ShroviaRepository;-><init>(**)V
+HSPLcom/shrovia/player/repository/ShroviaRepository;->fetchBooks(**)Ljava/lang/Object;
+HSPLcom/shrovia/player/repository/ShroviaRepository;->searchBooks(**)Ljava/lang/Object;
+HSPLcom/shrovia/player/repository/ShroviaRepository;->getAllSettings(**)Ljava/lang/Object;
+HSPLcom/shrovia/player/ui/library/LibraryViewModel;-><init>(**)V
+HSPLcom/shrovia/player/ui/library/LibraryScreenKt;->LibraryScreen(**)V
+HSPLcom/shrovia/player/ui/home/HomeScreenKt;->HomeScreen(**)V
+HSPLcom/shrovia/player/ui/settings/SettingsViewModel;-><init>(**)V
+HSPLcom/shrovia/player/playback/PlayerController;-><init>(**)V
+HSPLcom/shrovia/player/playback/AudioEngine;->init(**)V

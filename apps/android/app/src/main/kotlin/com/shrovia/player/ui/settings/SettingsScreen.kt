@@ -1,9 +1,9 @@
 package com.shrovia.player.ui.settings
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,8 +55,8 @@ fun SettingsScreen(
     onOpenBookmarks: () -> Unit = {},
     onReplayOnboarding: () -> Unit = {}
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    val audioState by AudioEngine.state.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val audioState by AudioEngine.state.collectAsStateWithLifecycle()
     var destination by remember { mutableStateOf<SettingsDestination>(SettingsDestination.Hub) }
     var showSmartRewindDialog by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }

@@ -1,5 +1,6 @@
 package com.shrovia.player.ui.history
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,7 +44,7 @@ fun HistoryScreen(
     viewModel: HistoryViewModel,
     onBookClick: (BookSummary) -> Unit
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var filter by remember { mutableStateOf(HistoryFilter.All) }
 
     ShroviaBackground {

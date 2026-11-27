@@ -1,5 +1,6 @@
 package com.shrovia.player.ui.components
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -16,7 +17,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,9 +40,9 @@ fun NowPlayingBar(
     modifier: Modifier = Modifier,
     hazeState: HazeState? = null
 ) {
-    val book by controller.currentBook.collectAsState()
-    val state by controller.playbackState.collectAsState()
-    val currentChapter by controller.currentChapter.collectAsState()
+    val book by controller.currentBook.collectAsStateWithLifecycle()
+    val state by controller.playbackState.collectAsStateWithLifecycle()
+    val currentChapter by controller.currentChapter.collectAsStateWithLifecycle()
 
     if (book == null) return
 

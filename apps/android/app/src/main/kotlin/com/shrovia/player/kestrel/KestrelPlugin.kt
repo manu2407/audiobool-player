@@ -371,8 +371,17 @@ object KestrelPlugin {
 
     private fun parseAddedAtMs(raw: String): Long {
         if (raw.isBlank()) return System.currentTimeMillis()
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            try {
+                return java.time.Instant.parse(raw).toEpochMilli()
+            } catch (_: Exception) {}
+        }
         return try {
-            java.time.Instant.parse(raw).toEpochMilli()
+            val cleaned = raw.substringBefore('.').removeSuffix("Z")
+            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }
+            fmt.parse(cleaned)?.time ?: System.currentTimeMillis()
         } catch (_: Exception) {
             System.currentTimeMillis()
         }

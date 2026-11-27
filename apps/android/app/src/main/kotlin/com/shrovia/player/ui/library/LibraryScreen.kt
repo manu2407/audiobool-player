@@ -1,5 +1,6 @@
 package com.shrovia.player.ui.library
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
@@ -25,7 +26,6 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,10 +88,10 @@ fun LibraryScreen(
     onProfileClick: () -> Unit = {},
     downloadManager: com.shrovia.player.download.BookDownloadManager? = null
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    val totalBytes by viewModel.totalLibrarySizeBytes.collectAsState()
-    val downloadedBookIds by viewModel.downloadedBookIds.collectAsState()
-    val downloadStates by downloadManager?.downloadStates?.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val totalBytes by viewModel.totalLibrarySizeBytes.collectAsStateWithLifecycle()
+    val downloadedBookIds by viewModel.downloadedBookIds.collectAsStateWithLifecycle()
+    val downloadStates by downloadManager?.downloadStates?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(emptyMap()) }
     // UI-only gating: single folder free, multi-folder is Pro. We infer existing
     // folder via viewModel state (books present). No repo change; this stays in UI.
@@ -108,7 +108,7 @@ fun LibraryScreen(
     var detailsBook by remember { mutableStateOf<BookSummary?>(null) }
 
     // Completion detection snackbar: observe PlayerController.completedBook (one-shot per book)
-    val completedBook by playerController?.completedBook?.collectAsState() ?: remember { mutableStateOf<BookSummary?>(null) }
+    val completedBook by playerController?.completedBook?.collectAsStateWithLifecycle() ?: remember { mutableStateOf<BookSummary?>(null) }
     LaunchedEffect(completedBook) {
         val book = completedBook ?: return@LaunchedEffect
         val sizeMb = book.file_size / (1024 * 1024)
