@@ -42,13 +42,13 @@ fun WhyProNudgeDialog(
                 verticalArrangement = Arrangement.spacedBy(BookPlayerTheme.spacing.medium)
             ) {
                 Text(
-                    text = "Enjoying BookPlayer?",
+                    text = "Enjoying Shrovia?",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = BookPlayerTheme.colors.textPrimary
                 )
                 Text(
-                    text = "Pro keeps BookPlayer ad-free and independent. Your support funds new features and keeps your library truly yours.",
+                    text = "Pro keeps Shrovia ad-free and independent. Your support funds new features and keeps your library truly yours.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = BookPlayerTheme.colors.textSecondary
                 )

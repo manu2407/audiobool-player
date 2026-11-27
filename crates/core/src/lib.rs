@@ -3,6 +3,7 @@
 mod frb_generated; /* AUTO INJECTED BY flutter_rust_bridge. This line may not be accurate, and you can change it according to your needs. */
 
 pub mod api;
+pub mod discovery;
 mod models;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -177,6 +178,58 @@ impl LibraryStore {
         Ok(())
     }
 
+    pub fn save_book_download(
+        &self,
+        book_id: String,
+        local_dir: String,
+        tracks_json: String,
+        total_bytes: i64,
+        downloaded_at: i64,
+    ) -> Result<(), CoreError> {
+        let mut database = self
+            .database
+            .lock()
+            .map_err(|_| CoreError::DatabaseLockPoisoned)?;
+        database.save_book_download(&book_id, &local_dir, &tracks_json, total_bytes, downloaded_at)?;
+        Ok(())
+    }
+
+    pub fn remove_book_download(&self, book_id: String) -> Result<(), CoreError> {
+        let mut database = self
+            .database
+            .lock()
+            .map_err(|_| CoreError::DatabaseLockPoisoned)?;
+        database.remove_book_download(&book_id)?;
+        Ok(())
+    }
+
+    pub fn get_book_download(
+        &self,
+        book_id: String,
+    ) -> Result<Option<(String, String, i64, i64)>, CoreError> {
+        let database = self
+            .database
+            .lock()
+            .map_err(|_| CoreError::DatabaseLockPoisoned)?;
+        Ok(database.get_book_download(&book_id)?)
+    }
+
+    pub fn list_downloaded_book_ids(&self) -> Result<Vec<String>, CoreError> {
+        let database = self
+            .database
+            .lock()
+            .map_err(|_| CoreError::DatabaseLockPoisoned)?;
+        Ok(database.list_downloaded_book_ids()?)
+    }
+
+    pub fn list_book_downloads(&self) -> Result<Vec<(String, String, i64, i64)>, CoreError> {
+        let database = self
+            .database
+            .lock()
+            .map_err(|_| CoreError::DatabaseLockPoisoned)?;
+        Ok(database.list_book_downloads()?)
+    }
+
     /// Saves the user-selected library folder and scan timestamp.
     #[frb(sync)]
     pub fn set_library_folder(&self, folder: LibraryFolder) -> Result<(), CoreError> {
@@ -258,9 +311,14 @@ impl LibraryStore {
             .unwrap_or(fallback_rewind_ms);
         Ok(match database.playback_resume_row(&book_id)? {
             Some((position_ms, duration_ms, updated_at, speed)) => {
+                let clamped_position = if duration_ms > 0 {
+                    position_ms.clamp(0, duration_ms)
+                } else {
+                    position_ms.max(0)
+                };
                 let record = PlaybackRecord {
                     book_id: book_id.clone(),
-                    position_ms,
+                    position_ms: clamped_position,
                     duration_ms,
                     updated_at,
                 };
@@ -372,6 +430,31 @@ impl LibraryStore {
         Ok(database.setting(&key)?)
     }
 
+    /// Reads a cached live-catalog payload (JSON) by category key.
+    #[frb(sync)]
+    pub fn discovery_cache(&self, category_key: String) -> Result<Option<String>, CoreError> {
+        let database = self
+            .database
+            .lock()
+            .map_err(|_| CoreError::DatabaseLockPoisoned)?;
+        Ok(database.get_discovery_cache(&category_key)?)
+    }
+
+    /// Stores a live-catalog payload (JSON) by category key.
+    #[frb(sync)]
+    pub fn set_discovery_cache(
+        &self,
+        category_key: String,
+        json_data: String,
+    ) -> Result<(), CoreError> {
+        let mut database = self
+            .database
+            .lock()
+            .map_err(|_| CoreError::DatabaseLockPoisoned)?;
+        database.set_discovery_cache(&category_key, &json_data)?;
+        Ok(())
+    }
+
     /// Marks or unmarks a book as favorite. Scan upserts preserve the flag.
     #[frb(sync)]
     pub fn set_favorite(&self, book_id: String, favorite: bool) -> Result<(), CoreError> {
@@ -420,6 +503,9 @@ impl LibraryStore {
         let Some(file_path) = file_path else {
             return Ok(None);
         };
+        if file_path.starts_with("http://") || file_path.starts_with("https://") {
+            return Ok(None);
+        }
         let format = match audiobool_metadata::format::from_path(std::path::Path::new(&file_path))
         {
             Some(format) => format,
@@ -594,11 +680,20 @@ fn scan_and_persist_inner(
         let force_reparse = stored_version < METADATA_MAPPING_VERSION;
         (prior_books, chapterless_books, force_reparse)
     };
+    let folder = std::path::Path::new(&folder_path);
+    let cache = std::path::Path::new(&cache_dir);
     let prior_files = if force_reparse {
         Vec::new()
     } else {
         prior_books
             .iter()
+            .filter(|book| {
+                if book.file_path.starts_with("http://") || book.file_path.starts_with("https://") {
+                    return false;
+                }
+                let p = std::path::Path::new(&book.file_path);
+                p.starts_with(folder)
+            })
             .map(|book| audiobool_library::PriorFile {
                 path: std::path::PathBuf::from(&book.file_path),
                 size: book.file_size as u64,
@@ -607,8 +702,6 @@ fn scan_and_persist_inner(
             })
             .collect::<Vec<_>>()
     };
-    let folder = std::path::Path::new(&folder_path);
-    let cache = std::path::Path::new(&cache_dir);
     let scan_result = audiobool_library::scan_folder(folder, cache, &prior_files, None)
         .map_err(|error| CoreError::Database(error.to_string()))?;
     if is_cancelled(cancelled) {
@@ -619,6 +712,9 @@ fn scan_and_persist_inner(
     // parsing cannot stall cached library reads while a watch scan runs.
     let repaired_chapters = chapterless_books
         .into_iter()
+        .filter(|book| {
+            !book.file_path.starts_with("http://") && !book.file_path.starts_with("https://")
+        })
         .filter_map(|book| {
             parse_file(
                 std::path::Path::new(&book.file_path),
@@ -696,6 +792,7 @@ fn scan_and_persist_inner(
             album: discovered.album,
             narrator: discovered.narrator,
             series: discovered.series,
+            series_position: None,
             publisher: discovered.publisher,
             genre: discovered.genre,
             year: discovered.year,
@@ -724,6 +821,13 @@ fn scan_and_persist_inner(
         database.save_chapters(&book_id, &chapters)?;
     }
     for removed_path in removed_paths {
+        if removed_path.starts_with("http://") || removed_path.starts_with("https://") {
+            continue;
+        }
+        let p = std::path::Path::new(&removed_path);
+        if !p.starts_with(folder) {
+            continue;
+        }
         if !moved_from.contains(&removed_path) {
             database.remove_file(&removed_path)?;
         }
@@ -789,6 +893,7 @@ mod tests {
             album: None,
             narrator: Some("A Narrator".to_string()),
             series: None,
+            series_position: None,
             publisher: None,
             genre: None,
             year: None,
@@ -1128,5 +1233,26 @@ Some(expected_version.as_str())
                 .position_ms,
             90_000
         );
+    }
+
+    #[test]
+    fn prepare_resume_clamps_position_exceeding_duration() {
+        let store = LibraryStore::open_in_memory().unwrap();
+        let book = sample_book();
+        store.upsert_book(book.clone()).unwrap();
+        store
+            .save_playback_state(PlaybackState {
+                book_id: book.book_id.clone(),
+                position_ms: book.duration_ms + 500_000,
+                duration_ms: book.duration_ms,
+                updated_at: 789,
+            })
+            .unwrap();
+
+        let prepared = store
+            .prepare_resume(book.book_id, "smart_rewind".to_string(), 15_000)
+            .unwrap();
+        assert_eq!(prepared.saved_position_ms, Some(book.duration_ms));
+        assert_eq!(prepared.resume_position_ms, Some(book.duration_ms - 15_000));
     }
 }

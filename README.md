@@ -1,100 +1,59 @@
-# Audiobool Player
+# Shrovia (`shrovia-audiobook`)
 
-A fast, local-first audiobook player for Android, iOS, macOS, Windows, and Linux.
+> Named from Sanskrit listening roots *śrota* (ear) & *śravaṇa* (hearing/listening).
 
-## About
+A **local-first and server-first** audiobook ecosystem: listen directly from on-device folders (`M4B`, `MP3`, `M4A`, `Opus`) or stream/sync from your self-hosted **Kestrel** server over Tailscale or LAN, all powered by one shared Rust engine (`crates/`).
 
-Audiobool is a personal audiobook app: point it at a folder of MP3, M4B, M4A,
-or Opus files and listen with an immersive player, embedded chapter
-navigation, reliable resume, bookmarks with notes, a sleep timer, and
-background playback with lock-screen controls.
+## Repository Layout
 
-Everything stays on your device — no accounts, no telemetry, no
-developer-hosted cloud. Your library, your progress, your privacy.
+```text
+shrovia-audiobook/
+├── Cargo.toml                  # Shared Rust workspace
+├── apps/
+│   ├── android/                # Shrovia Android client (Kotlin + Jetpack Compose + Media3, com.SHROVIA.player)
+│   └── desktop/                # Future Tauri desktop client (SvelteKit + Rust backend)
+├── crates/
+│   ├── core/                   # LibraryStore, resume math, discovery ranking
+│   ├── db/                     # SQLite WAL persistence (books, chapters, bookmarks, downloads)
+│   ├── fingerprinting/         # BLAKE3 file identity
+│   ├── jni/                    # Android JNI bridge -> libaudiobool_jni.so
+│   ├── library/                # Incremental folder scanner & file watcher
+│   └── metadata/               # Embedded tag, chapter, cover & duration parsers
+├── server/
+│   └── kestrel/                # Kestrel streaming server web portal (/app) & systemd/env deployment configs
+├── scripts/
+│   ├── build_android_jni.sh    # Cross-compile & strip Android Rust JNI .so libraries
+│   ├── release_android.sh      # Test, assemble arm64 APK, copy release-beta.apk, deploy to Kestrel
+│   └── clean_caches.sh         # Clean target/, Android Gradle/build, and desktop target caches
+└── docs/
+    ├── architecture/           # Architecture specs, coding standards, benchmarks
+    ├── decisions/              # Architecture Decision Records (ADRs)
+    ├── design/                 # Design tokens, specs, SVG logo
+    ├── plans/                  # Release & feature implementation plans
+    └── reports/                # Audits, performance reports, issue logs
+```
 
-## Screenshots
+## Core Capabilities
 
-### Mobile
+- **Dual-Mode Playback**: Local-first folder library with BLAKE3 deduplication + first-class Kestrel HTTP `206` byte-range streaming (`Tailscale` / LAN) and multi-track chapter sync.
+- **Resilient Streaming**: `30s–120s` Media3 buffer, `ConnectivityManager` loss/return recovery, `15s` silent-stall watchdog, `4s` reconnect rewind / `15s` pause smart rewind.
+- **Offline Downloads**: Foreground `WorkManager` downloader (`BookDownloadWorker`) resilient across process kill + Settings **Offline Storage** manager + 1-tap `FileProvider` in-app APK updater.
 
-| Library | Player | Player Controls | Player Expanded |
-|---------|--------|-----------------|-----------------|
-| ![Library](screenshots/screenshot-library.png) | ![Player](screenshots/screenshot-player.png) | ![Player Controls](screenshots/screenshot-history.png) | ![Player Expanded](screenshots/screenshot-player-expanded.png) |
-
-| Collections | History | Settings | Settings Expanded |
-|-------------|---------|----------|-------------------|
-| ![Collections](screenshots/screenshot-collections.png) | ![History](screenshots/screenshot-settings.png) | ![Settings](screenshots/screenshot-desktop.png) | ![Settings Expanded](screenshots/screenshot-player-controls.png) |
-
-
-
-## Features
-
-- Local library scan (MP3, M4B, M4A, Opus) with incremental re-scans and
-  BLAKE3 fingerprinting
-- Immersive glassmorphism player: ambient cover-art backdrop, chapter drawer,
-  stat tiles (time left, chapters left, completion, estimated finish)
-- Background playback with lock-screen and media-notification controls
-  (play/pause, ±30s seek, chapter skip)
-- Smart resume with configurable rewind; per-book playback speed
-- Timestamped bookmarks with notes
-- Sleep timer (15 min, 30 min, end of chapter)
-- Embedded chapter parsing (ID3 CHAP/CTOC, M4B chpl) with sidecar fallbacks
-- Collections, history, search, sort, cached cover art
-- Settings hub: audio presets, theme presets, custom hero accent, changelog
-
-## Download
-
-- **Android (arm64):** latest APK from the
-  [Releases](https://github.com/manu2407/audiobool-player/releases) page.
-- **iOS:** unsigned IPA from the same Releases page. No App Store listing
-  yet — sideload it with a free Apple ID (steps below).
-
-### iOS sideloading (free, no Apple Developer account)
-
-The iOS build is unsigned, so you install it on your own iPhone with your
-Apple ID — no paid developer account needed.
-
-1. Download `audiobool-unsigned.ipa` from the
-   [Releases](https://github.com/manu2407/audiobool-player/releases) page.
-2. On a Windows or macOS computer: install **iTunes** (provides the USB
-   drivers) and **Sideloadly** (https://sideloadly.com) or **AltStore**.
-3. Plug your iPhone in via USB and trust the computer when prompted.
-4. Open Sideloadly, drop the `.ipa` onto it, enter your Apple ID, and install.
-5. On the iPhone: **Settings → General → VPN & Device Management**, tap your
-   Apple ID, and tap **Trust**.
-6. Launch Audiobool.
-
-Notes:
-- The install **expires after 7 days**; re-install/re-sign with Sideloadly
-  (takes ~30 seconds), or use AltStore to auto-refresh it in the background.
-- You need at least iOS 13 for the folder-picker and background playback.
-- The app is local-first: no accounts, no servers, your audiobooks stay on
-  your device.
-
-## Tech stack
-
-- Flutter UI with a Rust core (`flutter_rust_bridge`) and SQLite storage
-- `just_audio` + `audio_service` on Android/iOS/macOS; `media_kit` on
-  Windows/Linux
-
-## Build
-
-Prerequisites: Flutter SDK, Rust toolchain, Java 17 JDK (Android builds).
+## Build & Release Commands
 
 ```sh
-cd apps/flutter
-flutter pub get
-flutter test
-
-# Rust checks
-cargo fmt --all -- --check
+# 1. Rust workspace tests
 cargo test --workspace
+
+# 2. Rebuild & strip Android JNI shared libraries (arm64-v8a + x86_64)
+./scripts/build_android_jni.sh
+
+# 3. Android unit tests & release APK (v0.1.0, com.SHROVIA.player)
+cd apps/android && ./gradlew testDebugUnitTest assembleRelease
+
+# 4. Deploy release APK to kestrel-server
+./scripts/release_android.sh
+
+# 5. Reclaim disk space from build intermediates
+./scripts/clean_caches.sh
 ```
-
-Android release APK (arm64):
-
-```sh
-cd apps/flutter
-flutter build apk --release --target-platform android-arm64
-```
-
-Output: `apps/flutter/build/app/outputs/flutter-apk/app-release.apk`

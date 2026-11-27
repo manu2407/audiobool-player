@@ -75,7 +75,6 @@ fun PlayerScreen(
     onProClick: () -> Unit = {}
 ) {
     val book by controller.currentBook.collectAsState()
-    val peaks by controller.waveformPeaks.collectAsState()
     val chapters by controller.chapters.collectAsState()
     val currentChapter by controller.currentChapter.collectAsState()
     val bookmarks by controller.bookmarks.collectAsState()
@@ -99,7 +98,7 @@ fun PlayerScreen(
     // Playback-driven values (isPlaying, energy target) are pushed from a flow
     // collector below — the screen body no longer recomposes on every tick.
     val fluidEngine = remember { AmbientEngine() }
-    FluidBinding(controller, fluidEngine, peaks)
+    FluidBinding(controller, fluidEngine)
     val themeBgInt = BookPlayerTheme.colors.bgBase.toArgb()
     val themeAcInt = BookPlayerTheme.colors.accentSecondary.toArgb()
     val fluidPalette by produceState<FluidPalette>(
@@ -177,8 +176,12 @@ fun PlayerScreen(
         ) {
             // Immersive backdrop: blurred cover at low opacity
             if (book?.cover_art_path != null && coverFileExists(book?.cover_art_path)) {
+                val coverModel = remember(book?.cover_art_path) {
+                    val p = book?.cover_art_path!!
+                    if (p.startsWith("http://") || p.startsWith("https://")) p else File(p)
+                }
                 AsyncImage(
-                    model = File(book?.cover_art_path!!),
+                    model = coverModel,
                     contentDescription = null,
                     modifier = Modifier
                         .fillMaxSize()
@@ -242,11 +245,29 @@ fun PlayerScreen(
                         PillIconButton(onClick = onBackClick) {
                             Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close", tint = BookPlayerTheme.colors.textPrimary)
                         }
-                        Text(
-                            text = "Now Playing",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = BookPlayerTheme.colors.textSecondary
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Now Playing",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BookPlayerTheme.colors.textSecondary
+                            )
+                            val isStream = book?.file_path?.let { it.startsWith("http://") || it.startsWith("https://") } == true
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = BookPlayerTheme.colors.bgCard,
+                                border = BorderStroke(1.dp, BookPlayerTheme.colors.borderColor)
+                            ) {
+                                Text(
+                                    text = if (isStream) "Stream" else "Local",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BookPlayerTheme.colors.accentPrimary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             SleepChip(controller, onChipClick = { showSleepSheet = true })
                             Box {
@@ -421,7 +442,7 @@ fun PlayerScreen(
                         PlayerIconButton(Icons.Default.SkipPrevious, "Previous Chapter", large = true) { controller.jumpToChapter(-1) }
 
                         Surface(
-                            onClick = { controller.togglePlayPause() },
+                            onClick = { controller.onPlayPauseTapped() },
                             modifier = Modifier
                                 .size(72.dp)
                                 .shadow(
@@ -483,8 +504,7 @@ fun PlayerScreen(
                     StatsPanel(
                         controller = controller,
                         totalMs = book?.duration_ms ?: 0L,
-                        chaptersTotal = chapters.size,
-                        currentChapterIndex = currentChapter?.chapter_index
+                        currentChapter = currentChapter
                     )
                 }
             }
@@ -825,6 +845,17 @@ private fun EmptyPlayerView(onBackClick: () -> Unit) {
                 color = BookPlayerTheme.colors.textSecondary,
                 textAlign = TextAlign.Center
             )
+            Spacer(modifier = Modifier.height(20.dp))
+            Button(
+                onClick = onBackClick,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BookPlayerTheme.colors.accentPrimary,
+                    contentColor = BookPlayerTheme.colors.onAccentPrimary
+                ),
+                shape = RoundedCornerShape(50)
+            ) {
+                Text("Browse Library", fontWeight = FontWeight.SemiBold)
+            }
 
             Spacer(modifier = Modifier.weight(1f))
             Spacer(modifier = Modifier.height(24.dp))
@@ -896,8 +927,11 @@ private fun PlayerArtwork(
             }
     ) {
         if (coverFileExists(coverArtPath)) {
+            val coverModel = remember(coverArtPath) {
+                if (coverArtPath!!.startsWith("http://") || coverArtPath.startsWith("https://")) coverArtPath else File(coverArtPath)
+            }
             AsyncImage(
-                model = coverArtPath?.let { File(it) },
+                model = coverModel,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
@@ -982,13 +1016,11 @@ private fun PlayerIconButton(
  * collector. Runs per tick without recomposing any UI.
  */
 @Composable
-private fun FluidBinding(controller: PlayerController, engine: AmbientEngine, peaks: List<Float>) {
-    LaunchedEffect(controller, peaks) {
+private fun FluidBinding(controller: PlayerController, engine: AmbientEngine) {
+    LaunchedEffect(controller) {
         controller.playbackState.collect { st ->
             engine.setPlaying(st.isPlaying)
-            val raw = if (peaks.isEmpty() || st.durationMs <= 0L) 0.35f
-            else peaks.getOrElse(((st.positionMs.toFloat() / st.durationMs) * (peaks.size - 1)).toInt().coerceIn(0, peaks.size - 1)) { 0.35f }
-            engine.setAudioTarget(raw)
+            engine.setAudioTarget(if (st.isPlaying) 0.55f else 0.25f)
         }
     }
 }
@@ -1086,6 +1118,17 @@ private fun ErrorBanner(controller: PlayerController) {
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.weight(1f)
                 )
+                TextButton(
+                    onClick = { controller.retryCurrentBook() },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "Retry",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = "Dismiss",
@@ -1165,11 +1208,11 @@ private fun SleepPanelAction(
 private fun StatsPanel(
     controller: PlayerController,
     totalMs: Long,
-    chaptersTotal: Int,
-    currentChapterIndex: Int?
+    currentChapter: com.book.player.model.Chapter?
 ) {
     val state by controller.playbackState.collectAsState()
-    val completed = if (state.durationMs > 0) ((state.positionMs * 100) / state.durationMs).toInt() else 0
+    val effectiveTotalMs = if (state.durationMs > 0L) state.durationMs else totalMs
+    val completed = if (effectiveTotalMs > 0L) ((state.positionMs * 100) / effectiveTotalMs).toInt().coerceIn(0, 100) else 0
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -1179,7 +1222,7 @@ private fun StatsPanel(
         ) {
             StatSegment(
                 icon = Icons.Default.Schedule,
-                value = formatTotal(totalMs),
+                value = formatTotal(effectiveTotalMs),
                 label = "Total Time",
                 modifier = Modifier.weight(1f)
             )
@@ -1192,9 +1235,18 @@ private fun StatsPanel(
                 modifier = Modifier.weight(1f)
             )
             PanelDivider()
+            if (currentChapter != null) {
+                StatSegment(
+                    icon = Icons.Default.BookmarkBorder,
+                    value = formatTotal(maxOf(0L, currentChapter.end_ms - state.positionMs)),
+                    label = "Left in Ch.",
+                    modifier = Modifier.weight(1f)
+                )
+                PanelDivider()
+            }
             StatSegment(
                 icon = Icons.Default.Headphones,
-                value = formatTotal(maxOf(0L, totalMs - state.positionMs)),
+                value = formatTotal(maxOf(0L, effectiveTotalMs - state.positionMs)),
                 label = "Left in Book",
                 modifier = Modifier.weight(1f)
             )
@@ -1209,7 +1261,9 @@ private fun formatSpeed(speed: Float): String {
 /** Cached existence check — avoids disk stat on every recomposition (position ticker recomposes 2x/s). */
 @Composable
 private fun coverFileExists(path: String?): Boolean =
-    path != null && androidx.compose.runtime.remember(path) { File(path).exists() }
+    path != null && androidx.compose.runtime.remember(path) {
+        if (path.startsWith("http://") || path.startsWith("https://")) true else File(path).exists()
+    }
 
 private fun formatSleepTime(ms: Long): String {
     val totalSec = ms / 1000

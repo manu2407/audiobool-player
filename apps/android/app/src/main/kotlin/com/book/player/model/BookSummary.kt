@@ -12,6 +12,7 @@ data class BookSummary(
     val album: String? = null,
     val narrator: String? = null,
     val series: String? = null,
+    val series_position: Double? = null,
     val publisher: String? = null,
     val genre: String? = null,
     val year: String? = null,

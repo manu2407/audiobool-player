@@ -13,7 +13,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "BookPlayer"
+rootProject.name = "Shrovia"
 include(":app")
 include(":benchmark")
 include(":baselineprofile")

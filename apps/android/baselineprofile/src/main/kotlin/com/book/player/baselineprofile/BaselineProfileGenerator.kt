@@ -26,7 +26,7 @@ class BaselineProfileGenerator {
 
     @Test
     fun generate() = rule.collect(
-        packageName = "com.book.player",
+        packageName = "com.SHROVIA.player",
         includeInStartupProfile = true
     ) {
         pressHome()

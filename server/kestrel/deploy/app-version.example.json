@@ -1,0 +1,11 @@
+{
+  "versionCode": 11,
+  "versionName": "0.1.0",
+  "apkUrl": "/BookPlayer.apk",
+  "publishedAt": "2026-11-27",
+  "changelog": [
+    "Shrovia v0.1.0 (Sravana): rebranded app identity (com.SHROVIA.player), clean shrovia-audiobook monorepo layout (apps/android, apps/desktop, crates, server/kestrel)",
+    "Fix infinite loading spinner on Tailscale/VPN streams with network-loss gating and bufferedPositionMs stall watchdog",
+    "7.0 MB stripped arm64 release APK with unified OkHttp connection pool and WorkManager foreground offline downloads"
+  ]
+}

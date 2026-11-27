@@ -1,15 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Cleartext is only needed for the self-hosted RaveBSD API on the LAN.
-     Everything else keeps the platform default (TLS only). -->
+<!-- Permits cleartext HTTP for self-hosted audio servers, LAN bridges, and local playback -->
 <network-security-config>
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">ravebsd.local</domain>
-        <domain includeSubdomains="true">ravebsd.test</domain>
-        <!-- Any mDNS name, so a renamed server keeps working. -->
-        <domain includeSubdomains="true">local</domain>
-        <!-- Loopback and the emulator's host alias, for local testing. -->
-        <domain includeSubdomains="true">localhost</domain>
-        <domain includeSubdomains="true">127.0.0.1</domain>
-        <domain includeSubdomains="true">10.0.2.2</domain>
-    </domain-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
 </network-security-config>

@@ -12,3 +12,12 @@
 -keepclasseswithmembers class com.book.player.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# Domain models & state classes: prevent field renaming or stripping by R8
+-keep class com.book.player.model.** { *; }
+-keep class com.book.player.discovery.** { *; }
+-keep class com.book.player.repository.** { *; }
+-keep class com.book.player.playback.** { *; }
+-keep class com.book.player.download.** { *; }
+-keep class com.book.player.metadata.** { *; }
+

@@ -9,9 +9,13 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -19,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.book.player.download.DownloadState
 import com.book.player.model.BookSummary
 import com.book.player.ui.library.formatDuration
 import com.book.player.ui.library.formatFileSize
@@ -36,7 +41,12 @@ import java.util.Locale
 @Composable
 fun BookDetailsSheet(
     book: BookSummary,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    downloadState: DownloadState = DownloadState.Idle,
+    isDownloaded: Boolean = false,
+    onDownloadClick: (() -> Unit)? = null,
+    onCancelDownloadClick: (() -> Unit)? = null,
+    onRemoveDownloadClick: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -81,6 +91,75 @@ fun BookDetailsSheet(
             DetailsRow(label = "File size", value = formatFileSize(book.file_size))
             DetailsRow(label = "Added", value = formatAddedDate(book.added_at))
             DetailsRow(label = "File", value = book.file_path.takeIf { it.isNotBlank() })
+
+            if (book.book_id.startsWith("kestrel-") && (onDownloadClick != null || onRemoveDownloadClick != null)) {
+                Spacer(modifier = Modifier.height(16.dp))
+                when (downloadState) {
+                    is DownloadState.InProgress -> {
+                        val pct = (downloadState.progress * 100).toInt()
+                        Text(
+                            text = "Downloading track ${downloadState.currentTrack} of ${downloadState.totalTracks} ($pct%)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BookPlayerTheme.colors.textSecondary
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LinearProgressIndicator(
+                            progress = downloadState.progress,
+                            modifier = Modifier.fillMaxWidth(),
+                            color = BookPlayerTheme.colors.accentPrimary
+                        )
+                        if (onCancelDownloadClick != null) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedButton(
+                                onClick = onCancelDownloadClick,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Cancel Download")
+                            }
+                        }
+                    }
+                    else -> {
+                        if (isDownloaded || downloadState is DownloadState.Completed) {
+                            Text(
+                                text = "Available offline",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BookPlayerTheme.colors.accentPrimary
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            if (onRemoveDownloadClick != null) {
+                                OutlinedButton(
+                                    onClick = onRemoveDownloadClick,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error
+                                    )
+                                ) {
+                                    Text("Remove Download")
+                                }
+                            }
+                        } else if (onDownloadClick != null) {
+                            if (downloadState is DownloadState.Failed) {
+                                Text(
+                                    text = downloadState.reason,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+                            Button(
+                                onClick = onDownloadClick,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BookPlayerTheme.colors.accentPrimary,
+                                    contentColor = BookPlayerTheme.colors.onAccentPrimary
+                                )
+                            ) {
+                                Text("Download for Offline")
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

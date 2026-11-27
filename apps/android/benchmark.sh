@@ -8,8 +8,8 @@
 
 set -euo pipefail
 
-PKG="com.book.player"
-ACT="com.book.player/.MainActivity"
+PKG="com.SHROVIA.player"
+ACT="com.SHROVIA.player/com.book.player.MainActivity"
 DEVICE="${ANDROID_SERIAL:-emulator-5554}"
 RUNS=5
 QUICK=0

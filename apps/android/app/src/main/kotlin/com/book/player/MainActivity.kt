@@ -6,13 +6,17 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
@@ -70,12 +75,16 @@ import com.book.player.util.StoragePathResolver
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.haze
 import java.io.File
+import java.io.FileOutputStream
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Request
 
 enum class Screen(val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
+    Home("Home", Icons.Default.Home, Icons.Default.Home),
     Library("Library", Icons.Default.AutoStories, Icons.Default.AutoStories),
     Player("Player", Icons.Default.Headphones, Icons.Default.PlayCircle),
-    Discover("Discover", Icons.Default.Explore, Icons.Default.Explore),
     History("History", Icons.Default.History, Icons.Default.History),
     Settings("Settings", Icons.Default.Tune, Icons.Default.Settings)
 }
@@ -118,13 +127,7 @@ class MainActivity : ComponentActivity() {
             val settingsState by settingsViewModel.uiState.collectAsState()
 
             BookPlayerTheme(preset = settingsState.themePreset) {
-                // Clean-V0 Discover gate: tab exists only while at least one
-                // API plugin is enabled in Settings → API Plugins.
-                val discoveryVisible = settingsState.discoveryEnabled
-                val visibleScreens = remember(discoveryVisible) {
-                    if (discoveryVisible) Screen.entries
-                    else Screen.entries.filter { it != Screen.Discover }
-                }
+                val visibleScreens = Screen.entries
                 val pagerState = rememberPagerState(initialPage = 0) { visibleScreens.size }
                 val currentScreen = visibleScreens.getOrElse(pagerState.currentPage) { Screen.Library }
                 val scope = rememberCoroutineScope()
@@ -144,31 +147,19 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // If the user disables the last source while on Discover,
-                // fall back to Library instead of stranding navigation.
-                LaunchedEffect(discoveryVisible) {
-                    if (!discoveryVisible && currentScreen == Screen.Discover) {
-                        navigateToScreen(Screen.Library)
-                    }
-                }
                 var showRepair by remember { mutableStateOf(false) }
                 var showEqualizer by remember { mutableStateOf(false) }
                 var showEnhancements by remember { mutableStateOf(false) }
-                var showPaywall by remember { mutableStateOf(false) }
                 var showMediaButtons by remember { mutableStateOf(false) }
-                var showWhyPro by remember { mutableStateOf(false) }
-                var showWhyProNudge by remember { mutableStateOf(false) }
                 var showStats by remember { mutableStateOf(false) }
+                var replayOnboarding by remember { mutableStateOf(false) }
+                val showOnboarding = (settingsState.onboardingLoaded && !settingsState.onboardingCompleted) || replayOnboarding
 
-                val entitlementState by entitlementRepository.state.collectAsState()
-                val showTrialConsent = entitlementState.needsConsent
                 val libraryBooks by repository.books.collectAsState()
 
-                fun launchDonate() {
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://buymeacoffee.com/manu_chaturvedi")))
-                    } catch (_: Exception) {
-                        // no browser available — no-op
+                LaunchedEffect(settingsState.onboardingLoaded, settingsState.onboardingCompleted) {
+                    if (settingsState.onboardingLoaded && settingsState.onboardingCompleted) {
+                        settingsViewModel.checkForAppUpdate(com.book.player.ui.settings.BookPlayerRelease.VERSION_CODE, manual = false)
                     }
                 }
 
@@ -204,34 +195,6 @@ class MainActivity : ComponentActivity() {
                         override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
                             @Suppress("UNCHECKED_CAST")
                             return RepairViewModel(repository, application) as T
-                        }
-                    }
-                )
-
-                val discoveryViewModel: com.book.player.discovery.DiscoveryViewModel = viewModel(
-                    factory = object : androidx.lifecycle.ViewModelProvider.Factory {
-                        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
-                            @Suppress("UNCHECKED_CAST")
-                            return com.book.player.discovery.DiscoveryViewModel(
-                                repository = com.book.player.discovery.DiscoveryRepository(
-                                    ravebsdConfig = {
-                                        // A cleared field stores "", not null; fall
-                                        // back to the defaults so the app keeps working.
-                                        val endpoint = repository.getSetting(
-                                            com.book.player.discovery.DiscoveryKeys.RAVEBSD_ENDPOINT_KEY
-                                        )?.takeIf { it.isNotBlank() }
-                                            ?: com.book.player.discovery.plugins.RavebsdPlugin.DEFAULT_ENDPOINT
-                                        val key = repository.getSetting(
-                                            com.book.player.discovery.DiscoveryKeys.RAVEBSD_API_KEY_KEY
-                                        )?.takeIf { it.isNotBlank() }
-                                            ?: com.book.player.discovery.plugins.RavebsdPlugin.DEFAULT_API_KEY
-                                        endpoint to key
-                                    }
-                                ),
-                                libraryTreeUri = { repository.getSetting("library_tree_uri") },
-                                contentResolver = { application.contentResolver },
-                                onLibraryChanged = { libraryViewModel.refreshBooks() }
-                            ) as T
                         }
                     }
                 )
@@ -322,16 +285,13 @@ class MainActivity : ComponentActivity() {
                                         "${summary.bookmarksAdded} bookmarks, ${summary.settings} settings."
                                 )
                             } catch (_: Exception) {
-                                snackbarHostState.showSnackbar("Couldn't read that backup file. Pick a BookPlayer backup JSON.")
+                                snackbarHostState.showSnackbar("Couldn't read that backup file. Pick a Shrovia backup JSON.")
                             }
                         }
                     }
                 }
 
                 if (currentScreen == Screen.Player) {
-                    BackHandler { navigateToScreen(Screen.Library) }
-                }
-                if (currentScreen == Screen.Discover) {
                     BackHandler { navigateToScreen(Screen.Library) }
                 }
                 if (showRepair) {
@@ -343,17 +303,8 @@ class MainActivity : ComponentActivity() {
                 if (showEnhancements) {
                     BackHandler { showEnhancements = false }
                 }
-                if (showPaywall) {
-                    BackHandler { showPaywall = false }
-                }
                 if (showMediaButtons) {
                     BackHandler { showMediaButtons = false }
-                }
-                if (showWhyPro) {
-                    BackHandler { showWhyPro = false }
-                }
-                if (showWhyProNudge) {
-                    BackHandler { showWhyProNudge = false }
                 }
                 if (showStats) {
                     BackHandler { showStats = false }
@@ -372,43 +323,16 @@ class MainActivity : ComponentActivity() {
                         pendingOpenPlayer.value = false
                     }
                 }
-                // Daily Why-Pro nudge: once per calendar day when Library is the home,
-                // only after consent and when trial is expired/declined and not Pro.
-                LaunchedEffect(currentScreen, entitlementState) {
-                    if (!showTrialConsent && currentScreen == Screen.Library && !entitlementState.isPro && !entitlementState.trialActive) {
-                        if (entitlementRepository.shouldShowDailyWhyPro()) {
-                            showWhyProNudge = true
-                        }
-                    }
-                }
-                // Auto-dismiss upgrade after purchase: close paywall/Why-Pro, jump to Library,
-                // and the Library Why-Pro card (showWhyProCard = !isPro) disappears automatically.
-                LaunchedEffect(entitlementState.isPro) {
-                    if (entitlementState.isPro) {
-                        if (showPaywall) showPaywall = false
-                        if (showWhyPro) showWhyPro = false
-                        if (showWhyProNudge) showWhyProNudge = false
-                        navigateToScreen(Screen.Library)
-                    }
-                }
 
                 Scaffold(
                     containerColor = MaterialTheme.colorScheme.background,
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
-                        if (!showTrialConsent && !showRepair && !showEqualizer && !showEnhancements && !showPaywall && !showMediaButtons && !showWhyPro && !showWhyProNudge && !showStats) {
+                        if (!showOnboarding && !showRepair && !showEqualizer && !showEnhancements && !showMediaButtons && !showStats) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            colors = listOf(
-                                                Color.Transparent,
-                                                MaterialTheme.colorScheme.background.copy(alpha = 0.55f),
-                                                MaterialTheme.colorScheme.background.copy(alpha = 0.92f)
-                                            )
-                                        )
-                                    )
+                                    .background(BookPlayerTheme.colors.bgBase)
                                     .navigationBarsPadding()
                                     .padding(horizontal = 16.dp, vertical = 6.dp)
                             ) {
@@ -448,40 +372,34 @@ class MainActivity : ComponentActivity() {
                                 blurRadius = 24.dp
                             )
                     ) {
-                        if (showTrialConsent) {
-                            TrialConsentDialog(
-                                onAccept = { scope.launch { entitlementRepository.recordTrialConsent(true) } },
-                                onDecline = { scope.launch { entitlementRepository.recordTrialConsent(false) } }
-                            )
-                        } else if (showWhyPro) {
-                            WhyProScreen(
-                                onBackClick = { showWhyPro = false },
-                                onSeeProClick = { showWhyPro = false; showPaywall = true },
-                                onDonateClick = { launchDonate() }
+                        if (showOnboarding) {
+                            com.book.player.ui.onboarding.OnboardingScreen(
+                                settingsViewModel = settingsViewModel,
+                                isReplay = replayOnboarding,
+                                onPickFolder = { pickFolder() },
+                                onFinish = {
+                                    settingsViewModel.completeOnboarding()
+                                    replayOnboarding = false
+                                }
                             )
                         } else if (showEqualizer) {
                             EqualizerScreen(
                                 onBackClick = { showEqualizer = false },
-                                isPro = entitlementState.isPro || entitlementState.trialActive,
-                                onProClick = { showEqualizer = false; showPaywall = true }
+                                isPro = true,
+                                onProClick = {}
                             )
                         } else if (showEnhancements) {
                             AudioEnhancementsScreen(
                                 onBackClick = { showEnhancements = false },
-                                isPro = entitlementState.isPro || entitlementState.trialActive,
-                                onProClick = { showEnhancements = false; showPaywall = true }
+                                isPro = true,
+                                onProClick = {}
                             )
                         } else if (showRepair) {
                             RepairScreen(
                                 viewModel = repairViewModel,
                                 onBackClick = { showRepair = false },
-                                isPro = entitlementState.isPro || entitlementState.trialActive,
-                                onProClick = { showRepair = false; showPaywall = true }
-                            )
-                        } else if (showPaywall) {
-                            PaywallScreen(
-                                entitlementRepository = entitlementRepository,
-                                onBackClick = { showPaywall = false }
+                                isPro = true,
+                                onProClick = {}
                             )
                         } else if (showMediaButtons) {
                             MediaButtonRemapScreen(onBackClick = { showMediaButtons = false })
@@ -497,6 +415,16 @@ class MainActivity : ComponentActivity() {
                                 beyondBoundsPageCount = 1
                             ) { page ->
                                 when (visibleScreens[page]) {
+                                    Screen.Home -> {
+                                        com.book.player.ui.home.HomeScreen(
+                                            books = libraryBooks,
+                                            averageSpeed = settingsState.defaultSpeed,
+                                            onPlayBook = { book ->
+                                                playerController.loadBook(book)
+                                                navigateToScreen(Screen.Player)
+                                            }
+                                        )
+                                    }
                                     Screen.Library -> {
                                         LibraryScreen(
                                             viewModel = libraryViewModel,
@@ -510,20 +438,21 @@ class MainActivity : ComponentActivity() {
                                                 navigateToScreen(Screen.Player)
                                             },
                                             onFolderClick = { pickFolder() },
-                                            showWhyProCard = !entitlementState.isPro && entitlementState.trialConsent != null,
-                                            onWhyProClick = { showWhyPro = true },
-                                            isPro = entitlementState.isPro || entitlementState.trialActive,
-                                            onProClick = { showPaywall = true },
+                                            showWhyProCard = false,
+                                            onWhyProClick = {},
+                                            isPro = true,
+                                            onProClick = {},
                                             onSeeAll = { libraryViewModel.onCategoryChanged(LibraryCategory.InProgress) },
-                                            onProfileClick = { navigateToScreen(Screen.Settings) }
+                                            onProfileClick = { navigateToScreen(Screen.Settings) },
+                                            downloadManager = (application as? BookPlayerApp)?.downloadManager
                                         )
                                     }
                                     Screen.Player -> {
                                         PlayerScreen(
                                             controller = playerController,
                                             onBackClick = { navigateToScreen(Screen.Library) },
-                                            isPro = entitlementState.isPro || entitlementState.trialActive,
-                                            onProClick = { showPaywall = true }
+                                            isPro = true,
+                                            onProClick = {}
                                         )
                                     }
                                     Screen.History -> {
@@ -535,34 +464,21 @@ class MainActivity : ComponentActivity() {
                                             }
                                         )
                                     }
-                                    Screen.Discover -> {
-                                        if (discoveryVisible) {
-                                            com.book.player.ui.discovery.DiscoveryScreen(
-                                                viewModel = discoveryViewModel,
-                                                enabledPluginIds = settingsState.enabledPluginIds,
-                                                onOpenPlugins = { navigateToScreen(Screen.Settings) },
-                                                onPickFolder = { pickFolder() }
-                                            )
-                                        } else {
-                                            // Stale nav guard — should already have fallen back via LaunchedEffect.
-                                            navigateToScreen(Screen.Library)
-                                        }
-                                    }
                                     Screen.Settings -> {
                                         SettingsScreen(
                                             viewModel = settingsViewModel,
                                             onFolderClick = { pickFolder() },
-                                            onRepairClick = { if (entitlementState.isPro || entitlementState.trialActive) showRepair = true else showPaywall = true },
-                                            onEqualizerClick = { if (entitlementState.isPro || entitlementState.trialActive) showEqualizer = true else showPaywall = true },
-                                            onEnhancementsClick = { if (entitlementState.isPro || entitlementState.trialActive) showEnhancements = true else showPaywall = true },
+                                            onRepairClick = { showRepair = true },
+                                            onEqualizerClick = { showEqualizer = true },
+                                            onEnhancementsClick = { showEnhancements = true },
                                             onMediaButtonsClick = { showMediaButtons = true },
-                                            onPaywallClick = { showPaywall = true },
-                                            onDonateClick = { launchDonate() },
-                                            onWhyProClick = { showWhyPro = true },
+                                            onPaywallClick = {},
+                                            onDonateClick = {},
+                                            onWhyProClick = {},
                                             onStatsClick = { showStats = true },
                                             onBackupClick = { backupLauncher.launch("bookplayer-backup.json") },
                                             onRestoreClick = { restoreLauncher.launch(arrayOf("application/json")) },
-                                            isProForAudio = entitlementState.isPro || entitlementState.trialActive,
+                                            isProForAudio = true,
                                             onShowChapterMarksChanged = { playerController.setShowChapterMarks(it) },
                                             onSkipSilenceDefaultChanged = { playerController.setDefaultSkipSilence(it) },
                                             booksForCleanup = libraryBooks,
@@ -579,28 +495,158 @@ class MainActivity : ComponentActivity() {
                                             onOpenBookmarks = {
                                                 playerController.requestSheet(PlayerController.PlayerSheetRequest.Bookmarks)
                                                 navigateToScreen(Screen.Player)
-                                            }
+                                            },
+                                            onReplayOnboarding = { replayOnboarding = true }
                                         )
                                     }
                                 }
                             }
                         }
                     }
-                    if (showWhyProNudge && !showTrialConsent) {
-                        WhyProNudgeDialog(
-                            onSeeWhyPro = {
-                                scope.launch { entitlementRepository.markWhyProShownToday() }
-                                showWhyProNudge = false
-                                showWhyPro = true
+
+                    settingsState.updateDialogInfo?.let { update ->
+                        var isDownloadingApk by remember(update.versionCode) { mutableStateOf(false) }
+                        var apkProgress by remember(update.versionCode) { mutableStateOf(0f) }
+                        var apkError by remember(update.versionCode) { mutableStateOf<String?>(null) }
+
+                        AlertDialog(
+                            onDismissRequest = {
+                                if (!isDownloadingApk) settingsViewModel.dismissUpdateDialog()
                             },
-                            onDismiss = {
-                                scope.launch { entitlementRepository.markWhyProShownToday() }
-                                showWhyProNudge = false
+                            containerColor = BookPlayerTheme.colors.bgElevated,
+                            titleContentColor = BookPlayerTheme.colors.textPrimary,
+                            textContentColor = BookPlayerTheme.colors.textSecondary,
+                            title = {
+                                Text(
+                                    text = "Update Available · v${update.versionName}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
                             },
-                            onDonate = {
-                                scope.launch { entitlementRepository.markWhyProShownToday() }
-                                showWhyProNudge = false
-                                launchDonate()
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (update.publishedAt.isNotBlank()) {
+                                        Text(
+                                            text = "Released ${update.publishedAt}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = BookPlayerTheme.colors.accentPrimary
+                                        )
+                                    }
+                                    update.changelog.forEach { entry ->
+                                        Text(
+                                            text = "• $entry",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = BookPlayerTheme.colors.textSecondary
+                                        )
+                                    }
+                                    if (isDownloadingApk) {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        LinearProgressIndicator(
+                                            progress = apkProgress.coerceIn(0f, 1f),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Text(
+                                            text = "Downloading APK… ${(apkProgress * 100).toInt()}%",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = BookPlayerTheme.colors.accentPrimary
+                                        )
+                                    }
+                                    apkError?.let { err ->
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = err,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                Button(
+                                    enabled = !isDownloadingApk,
+                                    onClick = {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                            !packageManager.canRequestPackageInstalls()
+                                        ) {
+                                            apkError = "Allow unknown app installs, then tap Download & Install again."
+                                            try {
+                                                startActivity(
+                                                    Intent(
+                                                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                                        Uri.parse("package:$packageName")
+                                                    )
+                                                )
+                                            } catch (_: Exception) {}
+                                            return@Button
+                                        }
+                                        val base = repository.getEffectiveKestrelEndpoint(settingsState.kestrelEndpoint)
+                                            .trim()
+                                            .trimEnd('/')
+                                        val url = if (update.apkUrl.startsWith("http")) update.apkUrl else "$base${update.apkUrl}"
+                                        isDownloadingApk = true
+                                        apkProgress = 0f
+                                        apkError = null
+                                        scope.launch {
+                                            try {
+                                                val apkFile = withContext(Dispatchers.IO) {
+                                                    val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
+                                                    val destFile = File(updatesDir, "BookPlayer.apk")
+                                                    if (destFile.exists()) destFile.delete()
+                                                    val req = Request.Builder().url(url).get().build()
+                                                    app.sharedHttpClient.newCall(req).execute().use { resp ->
+                                                        if (!resp.isSuccessful) {
+                                                            throw java.io.IOException("HTTP ${resp.code}")
+                                                        }
+                                                        val body = resp.body ?: throw java.io.IOException("Empty APK response")
+                                                        val total = body.contentLength()
+                                                        var readTotal = 0L
+                                                        body.byteStream().use { input ->
+                                                            FileOutputStream(destFile).use { out ->
+                                                                val buf = ByteArray(32 * 1024)
+                                                                var n: Int
+                                                                while (input.read(buf).also { n = it } != -1) {
+                                                                    out.write(buf, 0, n)
+                                                                    readTotal += n
+                                                                    if (total > 0L) {
+                                                                        val pct = (readTotal.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                                                                        withContext(Dispatchers.Main) { apkProgress = pct }
+                                                                    }
+                                                                }
+                                                                out.flush()
+                                                            }
+                                                        }
+                                                    }
+                                                    destFile
+                                                }
+                                                val apkUri = FileProvider.getUriForFile(
+                                                    this@MainActivity,
+                                                    "$packageName.fileprovider",
+                                                    apkFile
+                                                )
+                                                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                                    setDataAndType(apkUri, "application/vnd.android.package-archive")
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                                startActivity(installIntent)
+                                                isDownloadingApk = false
+                                                settingsViewModel.dismissUpdateDialog()
+                                            } catch (e: Exception) {
+                                                isDownloadingApk = false
+                                                apkError = "Update download failed: ${e.localizedMessage ?: "network error"}"
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Text(if (isDownloadingApk) "Downloading…" else "Download & Install")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    enabled = !isDownloadingApk,
+                                    onClick = { settingsViewModel.dismissUpdateDialog() }
+                                ) {
+                                    Text("Later")
+                                }
                             }
                         )
                     }

@@ -55,6 +55,94 @@ import com.book.player.ui.theme.isFunky
 
 private data class InfoMessage(val title: String, val message: String)
 
+private fun formatDownloadBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 MB"
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1024.0) String.format("%.2f GB", mb / 1024.0) else String.format("%.1f MB", mb)
+}
+
+@Composable
+private fun OfflineStorageCard(
+    downloads: List<OfflineDownloadItem>,
+    onRemoveBook: (String) -> Unit,
+    onClearAll: () -> Unit
+) {
+    val totalBytes = downloads.sumOf { it.totalBytes }
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(BookPlayerTheme.spacing.large)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Offline Storage",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = BookPlayerTheme.colors.textPrimary
+                    )
+                    Text(
+                        text = if (downloads.isEmpty()) {
+                            "No downloaded books stored offline"
+                        } else {
+                            "${downloads.size} downloaded · ${formatDownloadBytes(totalBytes)} total"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BookPlayerTheme.colors.textMuted
+                    )
+                }
+                if (downloads.isNotEmpty()) {
+                    TextButton(onClick = onClearAll) {
+                        Text(
+                            text = "Clear All",
+                            color = BookPlayerTheme.colors.accentSecondary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            if (downloads.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                downloads.forEachIndexed { idx, item ->
+                    if (idx > 0) SettingsDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = BookPlayerTheme.colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = formatDownloadBytes(item.totalBytes),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BookPlayerTheme.colors.textMuted
+                            )
+                        }
+                        IconButton(onClick = { onRemoveBook(item.bookId) }) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Delete offline download",
+                                tint = BookPlayerTheme.colors.textMuted,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Drill-down destinations inside Settings — hub first, like a real settings app. */
 private sealed interface SettingsDestination {
     object Hub : SettingsDestination
@@ -98,7 +186,8 @@ fun SettingsScreen(
     booksForCleanup: List<com.book.player.model.BookSummary> = emptyList(),
     onCleanupRescan: () -> Unit = {},
     onOpenSleepTimer: () -> Unit = {},
-    onOpenBookmarks: () -> Unit = {}
+    onOpenBookmarks: () -> Unit = {},
+    onReplayOnboarding: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val audioState by AudioEngine.state.collectAsState()
@@ -111,6 +200,19 @@ fun SettingsScreen(
     var infoDialog by remember { mutableStateOf<InfoMessage?>(null) }
     var aboutTrustTaps by remember { mutableIntStateOf(0) }
     val cleanupScope = rememberCoroutineScope()
+
+    LaunchedEffect(uiState.updateStatusMessage) {
+        uiState.updateStatusMessage?.let { msg ->
+            infoDialog = InfoMessage(title = "App Updates", message = msg)
+            viewModel.clearUpdateStatusMessage()
+        }
+    }
+
+    LaunchedEffect(destination) {
+        if (destination == SettingsDestination.Library) {
+            viewModel.refreshOfflineDownloads()
+        }
+    }
 
     BackHandler(enabled = destination != SettingsDestination.Hub) {
         destination = SettingsDestination.Hub
@@ -125,7 +227,7 @@ fun SettingsScreen(
 
     val privacyMessage = InfoMessage(
         title = "Privacy",
-        message = "BookPlayer is local-first. Your library, positions, bookmarks and settings stay on this device. No accounts, no ads, no tracking. Network is used only for Discover sources you explicitly enable in Settings → API Plugins. Backups are plain files you own — share them nowhere unless you choose to."
+        message = "No accounts, no telemetry. Your library, playback positions, and bookmarks stay on your device and your Kestrel server."
     )
 
     BookPlayerBackground {
@@ -133,19 +235,22 @@ fun SettingsScreen(
             SettingsDestination.Hub -> SettingsHub(
                 themeName = uiState.themePreset.displayName,
                 playbackSummary = "$speedLabel · $rewindLabel",
-                audioSummary = if (isProForAudio) "$eqValue · $enhValue" else "Equalizer & enhancements",
-                isPro = isProForAudio,
-                pluginsSubtitle = if (uiState.discoveryEnabled) "Discover on — manage sources" else "Discover off — connect a source to unlock",
+                audioSummary = "$eqValue · $enhValue",
+                pluginsSubtitle = if (com.book.player.discovery.DiscoveryKeys.PLUGIN_KESTREL in uiState.enabledPluginIds) {
+                    "Connected · ${uiState.kestrelEndpoint.removePrefix("http://").removePrefix("https://")}"
+                } else {
+                    "Connect your self-hosted server"
+                },
                 onNavigate = { destination = it },
                 onSecretFound = { viewModel.markSecretFound(it) }
             )
 
             SettingsDestination.Plugins -> SubScreen(
-                title = "API Plugins",
-                subtitle = if (uiState.discoveryEnabled) "Discover is on" else "Discover is off — enable a source",
+                title = "Kestrel Server",
+                subtitle = "Self-hosted audiobook streaming",
                 onBack = goHub
             ) {
-                PluginsScreen(viewModel = viewModel)
+                KestrelServerScreen(viewModel = viewModel)
             }
 
             SettingsDestination.Appearance -> SubScreen(
@@ -252,13 +357,13 @@ fun SettingsScreen(
                     Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
                         SettingsItem(
                             title = "Playback Speed",
-                            subtitle = "Default speed for new books",
+                            subtitle = "Default speed",
                             value = speedLabel,
                             icon = Icons.Default.Speed,
                             onClick = { showSpeedDialog = true }
                         )
                         val speedPillItems = remember {
-                            listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).map {
+                            listOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f).map {
                                 SegmentItem(it, "${it}x")
                             }
                         }
@@ -273,7 +378,7 @@ fun SettingsScreen(
                         SettingsDivider()
                         SettingsItem(
                             title = "Smart Rewind",
-                            subtitle = "Rewind a little when resuming, so you never miss a sentence",
+                            subtitle = "Rewind on resume",
                             value = rewindLabel,
                             icon = Icons.Default.Replay,
                             onClick = { showSmartRewindDialog = true }
@@ -298,7 +403,7 @@ fun SettingsScreen(
                         SettingsDivider()
                         SettingsItem(
                             title = "Chapter Marks",
-                            subtitle = "Show chapter dividers on the player seekbar",
+                            subtitle = "Show chapter dividers",
                             icon = Icons.Default.Bookmarks,
                             onClick = {
                                 val next = !uiState.showChapterMarks
@@ -315,21 +420,6 @@ fun SettingsScreen(
                                 )
                             }
                         )
-                        SettingsDivider()
-                        SettingsItem(
-                            title = "Sleep Timer",
-                            subtitle = "Countdown or end-of-chapter stop · opens Player",
-                            value = "Open",
-                            icon = Icons.Default.Bedtime,
-                            onClick = onOpenSleepTimer
-                        )
-                        SettingsDivider()
-                        SettingsItem(
-                            title = "Bookmarks & Notes",
-                            subtitle = "Save your place with a note, per book · opens Player",
-                            icon = Icons.Default.Bookmark,
-                            onClick = onOpenBookmarks
-                        )
                     }
                 }
             }
@@ -339,28 +429,100 @@ fun SettingsScreen(
                 subtitle = "Books, repairs & backups",
                 onBack = goHub
             ) {
+                var showDefaultTabDialog by remember { mutableStateOf(false) }
+                val defaultTabLabel = when (uiState.defaultLibraryTab) {
+                    "Local" -> "Local"
+                    "Streaming", "Stream" -> "Stream"
+                    "Favorites" -> "Favorites"
+                    "InProgress" -> "In Progress"
+                    "Finished" -> "Completed"
+                    else -> "All"
+                }
+                if (showDefaultTabDialog) {
+                    val tabOptions = listOf(
+                        "All" to "All",
+                        "Local" to "Local",
+                        "Streaming" to "Stream",
+                        "Favorites" to "Favorites",
+                        "InProgress" to "In Progress",
+                        "Finished" to "Completed"
+                    )
+                    AlertDialog(
+                        onDismissRequest = { showDefaultTabDialog = false },
+                        containerColor = BookPlayerTheme.colors.bgElevated,
+                        title = {
+                            Text(
+                                text = "Default Library Tab",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = BookPlayerTheme.colors.textPrimary
+                            )
+                        },
+                        text = {
+                            Column {
+                                tabOptions.forEach { (key, label) ->
+                                    val selected = uiState.defaultLibraryTab == key ||
+                                        (key == "Streaming" && uiState.defaultLibraryTab == "Stream")
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                viewModel.onDefaultLibraryTabChanged(key)
+                                                showDefaultTabDialog = false
+                                            }
+                                            .padding(vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        RadioButton(
+                                            selected = selected,
+                                            onClick = {
+                                                viewModel.onDefaultLibraryTabChanged(key)
+                                                showDefaultTabDialog = false
+                                            }
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = BookPlayerTheme.colors.textPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showDefaultTabDialog = false }) {
+                                Text("Close", color = BookPlayerTheme.colors.accentPrimary)
+                            }
+                        }
+                    )
+                }
+
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
                         SettingsItem(
-                            title = "Library Management",
-                            subtitle = "Scan folders, organize and back up your library",
+                            title = "Default Library Tab",
+                            subtitle = "Opens on \"$defaultTabLabel\"",
+                            icon = Icons.Default.GridView,
+                            onClick = { showDefaultTabDialog = true }
+                        )
+                        SettingsDivider()
+                        SettingsItem(
+                            title = "Local Folders",
+                            subtitle = "Scan device folders",
                             icon = Icons.Default.FolderOpen,
                             onClick = onFolderClick
                         )
                         SettingsDivider()
                         SettingsItem(
                             title = "Fix Book Files",
-                            subtitle = if (isProForAudio) "Analyze and fix M4B metadata and structure" else "Pro feature — tap to see",
+                            subtitle = "Repair M4B chapters & tags",
                             icon = Icons.Default.Build,
-                            onClick = onRepairClick,
-                            trailing = if (!isProForAudio) {
-                                { ProLockBadge() }
-                            } else null
+                            onClick = onRepairClick
                         )
                         SettingsDivider()
                         SettingsItem(
                             title = "Statistics",
-                            subtitle = "Hours banked, finished books, library size",
+                            subtitle = "Hours & finished books",
                             icon = Icons.Default.BarChart,
                             onClick = onStatsClick
                         )
@@ -368,55 +530,24 @@ fun SettingsScreen(
                 }
                 Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.padding(BookPlayerTheme.spacing.large),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .background(
-                                    BookPlayerTheme.colors.accentPrimary.copy(alpha = 0.12f),
-                                    RoundedCornerShape(12.dp)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Shield,
-                                contentDescription = null,
-                                tint = BookPlayerTheme.colors.accentPrimary,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = "Backups are plain files stored wherever you choose. Nothing ever leaves this device on its own.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = BookPlayerTheme.colors.textMuted,
-                            lineHeight = 19.sp
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
                         SettingsItem(
-                            title = "Backup library data",
-                            subtitle = "Save positions, bookmarks and settings to a file you own",
+                            title = "Backup",
+                            subtitle = "Export backup (.json)",
                             icon = Icons.Default.Save,
                             onClick = onBackupClick
                         )
                         SettingsDivider()
                         SettingsItem(
                             title = "Restore",
-                            subtitle = "Restore positions, bookmarks and settings from a backup file",
+                            subtitle = "Import backup (.json)",
                             icon = Icons.Default.Restore,
                             onClick = onRestoreClick
                         )
                         SettingsDivider()
                         SettingsItem(
                             title = "Clean Up Library",
-                            subtitle = "Analyze invalid entries and duplicates, then rescan",
+                            subtitle = "Remove missing entries",
                             icon = Icons.Default.Delete,
                             onClick = {
                                 showCleanupDialog = true
@@ -433,6 +564,12 @@ fun SettingsScreen(
                         )
                     }
                 }
+                Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
+                OfflineStorageCard(
+                    downloads = uiState.offlineDownloads,
+                    onRemoveBook = { viewModel.removeOfflineDownload(it) },
+                    onClearAll = { viewModel.clearAllOfflineDownloads() }
+                )
             }
 
             SettingsDestination.Audio -> SubScreen(
@@ -496,7 +633,7 @@ fun SettingsScreen(
 
             SettingsDestination.Premium -> SubScreen(
                 title = "Premium & Support",
-                subtitle = "Keep BookPlayer independent",
+                subtitle = "Keep Shrovia independent",
                 onBack = goHub
             ) {
                 ProHeroCard(
@@ -508,7 +645,7 @@ fun SettingsScreen(
                     Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
                         SettingsItem(
                             title = "Why Pro?",
-                            subtitle = "What Pro unlocks and why it keeps BookPlayer independent",
+                            subtitle = "What Pro unlocks and why it keeps Shrovia independent",
                             icon = Icons.Default.Star,
                             onClick = onWhyProClick
                         )
@@ -531,6 +668,25 @@ fun SettingsScreen(
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
                         SettingsItem(
+                            title = "App Walkthrough",
+                            subtitle = "Replay the 4-step guide",
+                            icon = Icons.Default.AutoAwesome,
+                            onClick = onReplayOnboarding
+                        )
+                        SettingsDivider()
+                        SettingsItem(
+                            title = "Check for Updates",
+                            subtitle = "Check Kestrel server for new APK",
+                            icon = Icons.Default.SystemUpdate,
+                            onClick = {
+                                viewModel.checkForAppUpdate(
+                                    BookPlayerRelease.VERSION_CODE,
+                                    manual = true
+                                )
+                            }
+                        )
+                        SettingsDivider()
+                        SettingsItem(
                             title = "Preferences",
                             subtitle = "Language, notifications, updates",
                             icon = Icons.Default.Settings,
@@ -545,7 +701,7 @@ fun SettingsScreen(
                         )
                         SettingsDivider()
                         SettingsItem(
-                            title = "About BookPlayer",
+                            title = "About Shrovia",
                             subtitle = "Version ${BookPlayerRelease.VERSION_LABEL} — explorers welcome",
                             icon = Icons.Default.Info,
                             onClick = { destination = SettingsDestination.About }
@@ -572,14 +728,14 @@ fun SettingsScreen(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "Offline playback · No accounts · No tracking",
+                            text = "No accounts · No telemetry · Local & Kestrel",
                             style = MaterialTheme.typography.bodySmall,
                             color = BookPlayerTheme.colors.textMuted
                         )
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "BookPlayer · Version ${BookPlayerRelease.VERSION_LABEL}",
+                        text = "Shrovia · Version ${BookPlayerRelease.VERSION_LABEL}",
                         style = MaterialTheme.typography.labelSmall,
                         color = BookPlayerTheme.colors.textMuted
                     )
@@ -587,7 +743,7 @@ fun SettingsScreen(
             }
 
             SettingsDestination.About -> SubScreen(
-                title = "About BookPlayer",
+                title = "About Shrovia",
                 subtitle = "Version ${BookPlayerRelease.VERSION_LABEL}",
                 onBack = { destination = SettingsDestination.AboutHelp }
             ) {
@@ -646,7 +802,7 @@ fun SettingsScreen(
                                     }
                                     openSystemSettings(
                                         intent,
-                                        "Open Android Settings → Apps → BookPlayer → Notifications to control playback controls."
+                                        "Open Android Settings → Apps → Shrovia → Notifications to control playback controls."
                                     )
                                 }
                             )
@@ -656,9 +812,9 @@ fun SettingsScreen(
                                 subtitle = "Version ${BookPlayerRelease.VERSION_NAME} · check for updates",
                                 icon = Icons.Default.SystemUpdate,
                                 onClick = {
-                                    infoDialog = InfoMessage(
-                                        title = "App updates",
-                                        message = "BookPlayer ${BookPlayerRelease.VERSION_LABEL} is installed. Updates arrive via the Play Store or your sideloaded APK — your library and settings are preserved."
+                                    viewModel.checkForAppUpdate(
+                                        BookPlayerRelease.VERSION_CODE,
+                                        manual = true
                                     )
                                 }
                             )
@@ -948,8 +1104,7 @@ private fun SettingsHub(
     themeName: String,
     playbackSummary: String,
     audioSummary: String,
-    isPro: Boolean,
-    pluginsSubtitle: String = "Discover off — connect a source to unlock",
+    pluginsSubtitle: String = "Connect your self-hosted server",
     onNavigate: (SettingsDestination) -> Unit,
     onSecretFound: (String) -> Unit = {}
 ) {
@@ -968,30 +1123,25 @@ private fun SettingsHub(
     }
 
     val index = listOf(
-        SearchEntry(SettingsDestination.Appearance, "Appearance", "Theme", "Choose your preferred aesthetic", Icons.Default.Palette),
-        SearchEntry(SettingsDestination.Playback, "Playback", "Playback Speed", "Default speed for new books", Icons.Default.Speed),
-        SearchEntry(SettingsDestination.Playback, "Playback", "Smart Rewind", "Rewind a little when resuming", Icons.Default.Replay),
-        SearchEntry(SettingsDestination.Playback, "Playback", "Chapter Marks", "Chapter dividers on the player seekbar", Icons.Default.Bookmarks),
-        SearchEntry(SettingsDestination.Playback, "Playback", "Sleep Timer", "Countdown or end-of-chapter stop", Icons.Default.Bedtime),
-        SearchEntry(SettingsDestination.Playback, "Playback", "Bookmarks & Notes", "Save your place with a note", Icons.Default.Bookmark),
-        SearchEntry(SettingsDestination.Library, "Library & Storage", "Library Management", "Scan folders, organize and back up", Icons.Default.FolderOpen),
-        SearchEntry(SettingsDestination.Library, "Library & Storage", "Fix Book Files", "Fix M4B metadata and structure", Icons.Default.Build),
-        SearchEntry(SettingsDestination.Library, "Library & Storage", "Clean Up Library", "Analyze invalid entries and duplicates", Icons.Default.Delete),
-        SearchEntry(SettingsDestination.Library, "Library & Storage", "Statistics", "Hours banked, finished books", Icons.Default.BarChart),
-        SearchEntry(SettingsDestination.Library, "Library & Storage", "Backup library data", "Save positions and settings to a file", Icons.Default.Save),
-        SearchEntry(SettingsDestination.Library, "Library & Storage", "Restore", "Restore from a backup file", Icons.Default.Restore),
-        SearchEntry(SettingsDestination.Audio, "Audio", "Equalizer", "Audiobook-tailored presets", Icons.Default.Equalizer),
-        SearchEntry(SettingsDestination.Audio, "Audio", "Audio Enhancements", "Loudness, clarity, normalization", Icons.Default.Tune),
+        SearchEntry(SettingsDestination.Appearance, "Appearance", "Theme", "Choose theme", Icons.Default.Palette),
+        SearchEntry(SettingsDestination.Playback, "Playback", "Playback Speed", "Default speed", Icons.Default.Speed),
+        SearchEntry(SettingsDestination.Playback, "Playback", "Smart Rewind", "Rewind on resume", Icons.Default.Replay),
+        SearchEntry(SettingsDestination.Playback, "Playback", "Chapter Marks", "Show chapter dividers", Icons.Default.Bookmarks),
+        SearchEntry(SettingsDestination.Library, "Library & Storage", "Local Folders", "Scan device folders", Icons.Default.FolderOpen),
+        SearchEntry(SettingsDestination.Library, "Library & Storage", "Fix Book Files", "Repair M4B chapters & tags", Icons.Default.Build),
+        SearchEntry(SettingsDestination.Library, "Library & Storage", "Clean Up Library", "Remove missing entries", Icons.Default.Delete),
+        SearchEntry(SettingsDestination.Library, "Library & Storage", "Statistics", "Hours & finished books", Icons.Default.BarChart),
+        SearchEntry(SettingsDestination.Library, "Library & Storage", "Backup", "Export backup (.json)", Icons.Default.Save),
+        SearchEntry(SettingsDestination.Library, "Library & Storage", "Restore", "Import backup (.json)", Icons.Default.Restore),
+        SearchEntry(SettingsDestination.Library, "Library & Storage", "Offline Storage", "Manage downloaded books & sizes", Icons.Default.CloudDone),
+        SearchEntry(SettingsDestination.Audio, "Audio", "Equalizer", "Audio presets", Icons.Default.Equalizer),
+        SearchEntry(SettingsDestination.Audio, "Audio", "Audio Enhancements", "Loudness & clarity", Icons.Default.Tune),
         SearchEntry(SettingsDestination.Audio, "Audio", "Skip Silence", "Trim quiet pauses", Icons.Default.FastForward),
-        SearchEntry(SettingsDestination.Audio, "Audio", "Headphone Controls", "Single, double and triple click actions", Icons.Default.Headset),        SearchEntry(SettingsDestination.Plugins, "API Plugins", "API Plugins", "Connect sources to unlock Discover", Icons.Default.Extension),
-        SearchEntry(SettingsDestination.Plugins, "API Plugins", "LibriVox", "Free public-domain audiobooks", Icons.Default.CloudQueue),
-        SearchEntry(SettingsDestination.Plugins, "API Plugins", "Bridge app", "Pair the local companion", Icons.Default.Extension),
-        SearchEntry(SettingsDestination.Premium, "Premium & Support", "BookPlayer Pro", "Buy once, own forever", Icons.Default.WorkspacePremium),
-        SearchEntry(SettingsDestination.Premium, "Premium & Support", "Why Pro?", "What Pro unlocks", Icons.Default.Star),
-        SearchEntry(SettingsDestination.Premium, "Premium & Support", "Donate", "Support indie development", Icons.Default.VolunteerActivism),
-        SearchEntry(SettingsDestination.Preferences, "About & Help", "Preferences", "Language, notifications, updates", Icons.Default.Settings),
-        SearchEntry(SettingsDestination.AboutHelp, "About & Help", "Privacy", "Local-first policy and data handling", Icons.Default.PrivacyTip),
-        SearchEntry(SettingsDestination.About, "About & Help", "About BookPlayer", "Version ${BookPlayerRelease.VERSION_LABEL} — secrets inside", Icons.Default.Info)
+        SearchEntry(SettingsDestination.Audio, "Audio", "Headphone Controls", "Button click actions", Icons.Default.Headset),
+        SearchEntry(SettingsDestination.Plugins, "Kestrel Server", "Kestrel Server", "Streaming URL & sync", Icons.Default.CloudQueue),
+        SearchEntry(SettingsDestination.Preferences, "About & Help", "Preferences", "Language & notifications", Icons.Default.Settings),
+        SearchEntry(SettingsDestination.AboutHelp, "About & Help", "Privacy", "Data handling", Icons.Default.PrivacyTip),
+        SearchEntry(SettingsDestination.About, "About & Help", "About Shrovia", "Version ${BookPlayerRelease.VERSION_LABEL}", Icons.Default.Info)
     )
     val results = index.filter { matches(it.title, it.subtitle) }
     val isSearching = searchQuery.isNotBlank()
@@ -1183,79 +1333,19 @@ private fun SettingsHub(
             }
             Spacer(modifier = Modifier.height(150.dp))
         } else {
-            // ---- Identity banner ----
-            GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { onNavigate(SettingsDestination.AboutHelp) }
-            ) {
-                Row(
-                    modifier = Modifier.padding(BookPlayerTheme.spacing.large),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .shadow(
-                                elevation = 10.dp,
-                                shape = CircleShape,
-                                ambientColor = BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.5f),
-                                spotColor = BookPlayerTheme.colors.accentSecondary.copy(alpha = 0.5f)
-                            )
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        BookPlayerTheme.colors.accentSecondary,
-                                        BookPlayerTheme.colors.accentHero
-                                    )
-                                ),
-                                CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoStories,
-                            contentDescription = null,
-                            tint = BookPlayerTheme.colors.onAccentSecondary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(BookPlayerTheme.spacing.medium))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "BOOKPLAYER",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = BookPlayerTheme.colors.textPrimary
-                        )
-                        Text(
-                            text = "Your personal listening space",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = BookPlayerTheme.colors.textMuted
-                        )
-                    }
-                    TactileBadge(
-                        text = if (isPro) "PRO" else "FREE",
-                        isAccent = !isPro,
-                        isSuccess = isPro
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(
-                        imageVector = Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = BookPlayerTheme.colors.textMuted,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.xlarge))
-
             // ---- Section hub card: every section is a destination ----
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(horizontal = BookPlayerTheme.spacing.large)) {
                     SettingsItem(
+                        title = "Kestrel Server",
+                        subtitle = pluginsSubtitle,
+                        icon = Icons.Default.CloudQueue,
+                        onClick = { onNavigate(SettingsDestination.Plugins) }
+                    )
+                    SettingsDivider()
+                    SettingsItem(
                         title = "Playback",
-                        subtitle = "Speed, rewind, timers · $playbackSummary",
+                        subtitle = "Speed, rewind · $playbackSummary",
                         icon = Icons.Default.Speed,
                         onClick = { onNavigate(SettingsDestination.Playback) }
                     )
@@ -1276,35 +1366,16 @@ private fun SettingsHub(
                     SettingsDivider()
                     SettingsItem(
                         title = "Library & Storage",
-                        subtitle = "Scan, repair, back up",
+                        subtitle = "Folders, stats, backup",
                         icon = Icons.Default.FolderOpen,
                         onClick = { onNavigate(SettingsDestination.Library) }
                     )
                     SettingsDivider()
                     SettingsItem(
-                        title = "API Plugins",
-                        subtitle = pluginsSubtitle,
-                        icon = Icons.Default.Extension,
-                        onClick = { onNavigate(SettingsDestination.Plugins) }
-                    )
-                    SettingsDivider()
-                    SettingsItem(
                         title = "About & Help",
-                        subtitle = "About, privacy, version",
+                        subtitle = "Version ${BookPlayerRelease.VERSION_LABEL}",
                         icon = Icons.Default.Settings,
                         onClick = { onNavigate(SettingsDestination.AboutHelp) }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.large))
-
-            // ---- Premium hub card ----
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(BookPlayerTheme.spacing.large)) {
-                    ProHeroCard(
-                        isPro = isPro,
-                        onClick = { onNavigate(SettingsDestination.Premium) }
                     )
                 }
             }
@@ -1331,14 +1402,14 @@ private fun SettingsHub(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "Offline playback · No accounts · No tracking",
+                        text = "No accounts · No telemetry · Local & Kestrel",
                         style = MaterialTheme.typography.bodySmall,
                         color = BookPlayerTheme.colors.textMuted
                     )
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "BookPlayer · Version ${BookPlayerRelease.VERSION_LABEL}",
+                    text = "Shrovia · Version ${BookPlayerRelease.VERSION_LABEL}",
                     style = MaterialTheme.typography.labelSmall,
                     color = BookPlayerTheme.colors.textMuted
                 )
@@ -1665,29 +1736,6 @@ private fun ThemeCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            // Color Theory Harmony
-            Text(
-                text = preset.harmonyType,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                color = presetColors.accentPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            // Theme Vibe Description
-            Text(
-                text = preset.description,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
-                color = BookPlayerTheme.colors.textMuted,
-                maxLines = 2,
-                minLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }
@@ -1737,7 +1785,7 @@ private fun ProHeroCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "BookPlayer Pro",
+                        text = "Shrovia Pro",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = contentColor

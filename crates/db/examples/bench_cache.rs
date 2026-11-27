@@ -8,7 +8,7 @@ fn main() {
     let book = audiobool_db::BookRecord {
         book_id: "b1".into(), file_path: "/x.m4b".into(), fingerprint: "f".into(),
         title: "T".into(), author: None, album: None, narrator: None, series: None,
-        publisher: None, genre: None, year: None, description: None,
+        series_position: None, publisher: None, genre: None, year: None, description: None,
         duration_ms: 36_000_000, format: "m4b".into(), bitrate_kbps: None,
         sample_rate_hz: None, cover_art_path: None, file_size: 1,
         modified_at: 0, added_at: 0, last_played_at: None,

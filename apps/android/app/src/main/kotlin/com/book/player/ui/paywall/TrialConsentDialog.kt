@@ -65,7 +65,7 @@ fun TrialConsentDialog(
                     )
 
                     Text(
-                        text = "Try BookPlayer Pro free?",
+                        text = "Try Shrovia Pro free?",
                         style = BookPlayerTheme.typography.serifTitle,
                         color = BookPlayerTheme.colors.textPrimary,
                         textAlign = TextAlign.Center

@@ -186,7 +186,7 @@ fun ColumnScope.AboutContent(
             }
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "BOOKPLAYER",
+                text = "SHROVIA",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = BookPlayerTheme.colors.textPrimary

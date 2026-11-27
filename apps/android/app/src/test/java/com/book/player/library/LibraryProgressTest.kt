@@ -78,6 +78,22 @@ class LibraryProgressTest {
         val fresh = book()
         assertFalse(matchesCategory(fresh, LibraryCategory.InProgress))
         assertTrue(matchesCategory(fresh, LibraryCategory.All))
+        assertTrue(matchesCategory(fresh, LibraryCategory.Local))
+        assertFalse(matchesCategory(fresh, LibraryCategory.Streaming))
+
+        val streamed = BookSummary(
+            book_id = "s1",
+            file_path = "http://100.96.216.112:8484/api/v1/books/abc/stream",
+            fingerprint = "fp2",
+            title = "Stream Book",
+            duration_ms = 3600000L,
+            format = "m4b",
+            file_size = 0L,
+            modified_at = 0L,
+            added_at = 0L
+        )
+        assertTrue(matchesCategory(streamed, LibraryCategory.Streaming))
+        assertFalse(matchesCategory(streamed, LibraryCategory.Local))
     }
 
     @Test

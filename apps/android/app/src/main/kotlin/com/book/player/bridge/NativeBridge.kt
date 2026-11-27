@@ -1,6 +1,10 @@
 package com.book.player.bridge
 
+import com.book.player.discovery.catalog.CatalogBook
+import com.book.player.discovery.catalog.DiscoverFeed
+import com.book.player.discovery.catalog.ResolvedRelease
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 @Serializable
@@ -48,4 +52,106 @@ object NativeBridge {
     
     external fun startWatchLibrary(folderPath: String, cacheDir: String, callback: LibraryWatchCallback): String
     external fun stopWatchLibrary(): String
+
+    external fun upsertBook(bookJson: String): String
+    external fun removeFile(filePath: String): String
+    external fun saveChapters(bookId: String, chaptersJson: String): String
+    external fun saveBookDownload(
+        bookId: String,
+        localDir: String,
+        tracksJson: String,
+        totalBytes: Long,
+        downloadedAt: Long
+    ): String
+    external fun removeBookDownload(bookId: String): String
+    external fun getBookDownload(bookId: String): String
+    external fun listDownloadedBookIds(): String
+    external fun listBookDownloads(): String
+
+    external fun getDiscoverFeed(currentBookId: String?, savedIdsJson: String): String
+    external fun updateDiscoverCatalog(catalogJson: String, currentBookId: String?, savedIdsJson: String): String
+    external fun getDiscoveryCache(categoryKey: String): String
+    external fun setDiscoveryCache(categoryKey: String, jsonData: String): String
+    external fun scoreCandidateRelease(
+        canonicalTitle: String,
+        canonicalAuthor: String,
+        canonicalNarrator: String?,
+        canonicalSeries: String?,
+        canonicalVolume: Int,
+        releaseId: String,
+        sourceName: String,
+        rawTitle: String,
+        magnetUrl: String?,
+        directUrl: String?,
+        seeders: Int
+    ): String
+
+    fun fetchDiscoverFeed(currentBookId: String?, savedIds: List<String> = emptyList()): DiscoverFeed? {
+        val savedJson = json.encodeToString(savedIds)
+        val raw = getDiscoverFeed(currentBookId, savedJson)
+        val resp = json.decodeFromString<JsonResponse<DiscoverFeed>>(raw)
+        return resp.data
+    }
+
+    fun updateCatalogFeed(catalog: List<CatalogBook>, currentBookId: String?, savedIds: List<String> = emptyList()): DiscoverFeed? {
+        val catJson = json.encodeToString(catalog)
+        val savedJson = json.encodeToString(savedIds)
+        val raw = updateDiscoverCatalog(catJson, currentBookId, savedJson)
+        val resp = json.decodeFromString<JsonResponse<DiscoverFeed>>(raw)
+        return resp.data
+    }
+
+    /** Reads one SQLite-backed live-catalog cache payload, or null when absent. */
+    fun cachedJson(categoryKey: String): String? {
+        val raw = try {
+            getDiscoveryCache(categoryKey)
+        } catch (_: Throwable) {
+            return null
+        }
+        if (raw.isBlank()) return null
+        return try {
+            json.decodeFromString<JsonResponse<String>>(raw).data
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Stores one live-catalog payload in SQLite for instant/offline reuse. */
+    fun cacheJson(categoryKey: String, jsonData: String) {
+        try {
+            setDiscoveryCache(categoryKey, jsonData)
+        } catch (_: Throwable) {
+            // Cache writes must never break discovery.
+        }
+    }
+
+    fun scoreRelease(
+        canonicalTitle: String,
+        canonicalAuthor: String,
+        canonicalNarrator: String?,
+        canonicalSeries: String?,
+        canonicalVolume: Int,
+        releaseId: String,
+        sourceName: String,
+        rawTitle: String,
+        magnetUrl: String?,
+        directUrl: String?,
+        seeders: Int
+    ): ResolvedRelease? {
+        val raw = scoreCandidateRelease(
+            canonicalTitle,
+            canonicalAuthor,
+            canonicalNarrator,
+            canonicalSeries,
+            canonicalVolume,
+            releaseId,
+            sourceName,
+            rawTitle,
+            magnetUrl,
+            directUrl,
+            seeders
+        )
+        val resp = json.decodeFromString<JsonResponse<ResolvedRelease>>(raw)
+        return resp.data
+    }
 }

@@ -17,20 +17,16 @@ Cargo.lock.orig
 # Local audiobook test content
 Ryan Rimmel/
 
-# Internal development docs and config (not published)
-AGENT.md
-UI_AGENT.md
-ARCHITECTURE.md
-PROGRAM.md
-CODING_STANDARDS.md
-BENCHMARKS.md
-DESIGN_PRINCIPLES.md
-DESIGN_TOKENS.md
-audit.md
-issues.md
+# Internal docs, agent skills, and local scratch tooling
 docs/
 .opencode/
-test_scan.rs
+.agent/
+.agents/
+.github/agents/
+.github/hooks/
+.github/skills/
+.impeccable/
+skills-lock.json
 
 # Release signing — never commit keys
 apps/android/release.jks
@@ -43,5 +39,6 @@ apps/android/KEYS_TMP.md
 # Gradle / build outputs — never commit
 .gradle/
 **/.gradle/
+**/.kotlin/
 *.apk
 *.aab

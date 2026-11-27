@@ -106,7 +106,7 @@ fun PaywallScreen(
                         modifier = Modifier.size(48.dp)
                     )
                     Text(
-                        text = "BookPlayer Pro",
+                        text = "Shrovia Pro",
                         style = BookPlayerTheme.typography.serifTitle,
                         color = BookPlayerTheme.colors.textPrimary
                     )

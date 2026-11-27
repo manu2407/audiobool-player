@@ -22,6 +22,7 @@ fn book(id: usize) -> audiobool_db::BookRecord {
         album: None,
         narrator: None,
         series: None,
+        series_position: None,
         publisher: None,
         genre: None,
         year: None,

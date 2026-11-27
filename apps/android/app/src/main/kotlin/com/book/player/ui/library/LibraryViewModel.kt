@@ -54,9 +54,16 @@ internal fun isFinished(book: BookSummary): Boolean {
     return position >= book.duration_ms - FINISHED_TAIL_MS
 }
 
-internal fun matchesCategory(book: BookSummary, category: LibraryCategory): Boolean =
+internal fun matchesCategory(
+    book: BookSummary,
+    category: LibraryCategory,
+    downloadedIds: Set<String> = emptySet()
+): Boolean =
     when (category) {
         LibraryCategory.All -> true
+        LibraryCategory.Local -> (!book.file_path.startsWith("http://") && !book.file_path.startsWith("https://")) ||
+            book.book_id in downloadedIds
+        LibraryCategory.Streaming -> book.file_path.startsWith("http://") || book.file_path.startsWith("https://")
         // Started but not finished: excludes completed books so the two
         // shelves never show the same title.
         LibraryCategory.InProgress -> book.last_played_at != null && !isFinished(book)
@@ -66,6 +73,7 @@ internal fun matchesCategory(book: BookSummary, category: LibraryCategory): Bool
 
 /** SQL sort column + direction per UI sort option. */
 internal fun SortOption.toSql(): Pair<String, Boolean> = when (this) {
+    SortOption.SeriesOrder -> "title" to false
     SortOption.RecentlyAdded -> "added_at" to true
     SortOption.Title -> "title" to false
     SortOption.Author -> "author" to false
@@ -93,6 +101,8 @@ class LibraryViewModel(
     private val _uiState = MutableStateFlow(LibraryUiState(isLoading = true))
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
 
+    val downloadedBookIds: StateFlow<Set<String>> = repository.downloadedBookIds
+
     // Bumped whenever the listing must re-query even though the query, sort
     // and book list are unchanged (favorite toggles, deletes, manual refresh).
     private val refreshTick = MutableStateFlow(0)
@@ -104,6 +114,21 @@ class LibraryViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
     init {
+        viewModelScope.launch {
+            val savedTab = repository.getSetting("default_library_tab")
+            val initialCat = when (savedTab) {
+                "Local" -> LibraryCategory.Local
+                "Streaming", "Stream" -> LibraryCategory.Streaming
+                "Favorites" -> LibraryCategory.Favorites
+                "InProgress" -> LibraryCategory.InProgress
+                "Finished" -> LibraryCategory.Finished
+                else -> LibraryCategory.All
+            }
+            if (initialCat != LibraryCategory.All) {
+                _uiState.update { it.copy(category = initialCat) }
+            }
+        }
+
         // Text search + sort run in SQL (debounced so fast typing issues one
         // query); category stays a cheap in-memory filter on the result.
         // repository.books is a key so watcher-driven changes re-query too.
@@ -140,17 +165,30 @@ class LibraryViewModel(
 
         viewModelScope.launch {
             combine(
-                repository.books,
+                combine(repository.books, repository.downloadedBookIds) { books, downloadedIds ->
+                    books to downloadedIds
+                },
                 searchedFlow,
                 _uiState.map { it.category }.distinctUntilChanged(),
                 _uiState.map { it.searchQuery }.distinctUntilChanged(),
                 repository.scanStatus
-            ) { books, searched, category, query, scanStatus ->
+            ) { (books, downloadedIds), searched, category, query, scanStatus ->
                 val filtered = searched.filter { book ->
                     // When actively searching by text, show all library matches; otherwise filter by selected category
-                    if (query.isNotBlank()) true else matchesCategory(book, category)
+                    if (query.isNotBlank()) true else matchesCategory(book, category, downloadedIds)
                 }
-                Triple(books, filtered, scanStatus)
+                val sorted = if (_uiState.value.sortOption == SortOption.SeriesOrder) {
+                    filtered.sortedWith(
+                        compareBy<BookSummary>(
+                            { it.series?.trim()?.lowercase() ?: "\uffff" },
+                            { it.series_position ?: Double.MAX_VALUE },
+                            { it.title.lowercase() }
+                        )
+                    )
+                } else {
+                    filtered
+                }
+                Triple(books, sorted, scanStatus)
             }.collect { (books, filtered, scanStatus) ->
                 // Loading covers the first listing (initial state is true until
                 // this first emission) and scans against an empty library.

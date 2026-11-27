@@ -1284,6 +1284,7 @@ impl SseDecode for crate::models::BookSummary {
             album: var_album,
             narrator: var_narrator,
             series: var_series,
+            series_position: None,
             publisher: var_publisher,
             genre: var_genre,
             year: var_year,

@@ -137,7 +137,7 @@ private fun WhyProHero() {
             textAlign = TextAlign.Center
         )
         Text(
-            text = "BookPlayer is built for listeners who want to own their library — no ads, no subscriptions, no tracking. Pro keeps it that way.",
+            text = "Shrovia is built for listeners who want to own their library — no ads, no subscriptions, no tracking. Pro keeps it that way.",
             style = MaterialTheme.typography.bodyMedium,
             color = BookPlayerTheme.colors.textSecondary,
             textAlign = TextAlign.Center

@@ -176,7 +176,7 @@ fun NowPlayingBar(
                 Spacer(modifier = Modifier.width(BookPlayerTheme.spacing.small))
 
                 Surface(
-                    onClick = { controller.togglePlayPause() },
+                    onClick = { controller.onPlayPauseTapped() },
                     modifier = Modifier
                         .size(34.dp)
                         .shadow(

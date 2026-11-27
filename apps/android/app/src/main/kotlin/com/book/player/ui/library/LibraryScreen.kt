@@ -1,6 +1,7 @@
 package com.book.player.ui.library
 
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -37,6 +38,8 @@ import androidx.compose.ui.graphics.SolidColor
 
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -82,10 +85,14 @@ fun LibraryScreen(
     // P0: previously dead affordances — "See All" jumped nowhere and the
     // profile icon was not clickable. Defaults keep other callers compiling.
     onSeeAll: () -> Unit = {},
-    onProfileClick: () -> Unit = {}
+    onProfileClick: () -> Unit = {},
+    downloadManager: com.book.player.download.BookDownloadManager? = null
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val totalBytes by viewModel.totalLibrarySizeBytes.collectAsState()
+    val downloadedBookIds by viewModel.downloadedBookIds.collectAsState()
+    val downloadStates by downloadManager?.downloadStates?.collectAsState()
+        ?: remember { mutableStateOf(emptyMap()) }
     // UI-only gating: single folder free, multi-folder is Pro. We infer existing
     // folder via viewModel state (books present). No repo change; this stays in UI.
     val hasLibraryFolder = uiState.books.isNotEmpty()
@@ -168,7 +175,19 @@ fun LibraryScreen(
 
     // Per-book details sheet — null-safe rows, dismissed on tap-outside/back.
     detailsBook?.let { book ->
-        BookDetailsSheet(book = book, onDismiss = { detailsBook = null })
+        val bookDownloadState = downloadStates[book.book_id]
+            ?: com.book.player.download.DownloadState.Idle
+        val isBookDownloaded = book.book_id in downloadedBookIds ||
+            (downloadManager?.isBookDownloaded(book.book_id) == true)
+        BookDetailsSheet(
+            book = book,
+            onDismiss = { detailsBook = null },
+            downloadState = bookDownloadState,
+            isDownloaded = isBookDownloaded,
+            onDownloadClick = downloadManager?.let { mgr -> { mgr.downloadBook(book) } },
+            onCancelDownloadClick = downloadManager?.let { mgr -> { mgr.cancelDownload(book.book_id) } },
+            onRemoveDownloadClick = downloadManager?.let { mgr -> { mgr.removeDownload(book) } }
+        )
     }
 
     BookPlayerBackground {
@@ -248,7 +267,8 @@ fun LibraryScreen(
                                     searchQuery = uiState.searchQuery,
                                     category = uiState.category,
                                     onClearSearch = { viewModel.onSearchQueryChanged("") },
-                                    onSeeAll = onSeeAll
+                                    onSeeAll = onSeeAll,
+                                    downloadedBookIds = downloadedBookIds
                                 )
                             }
                         }
@@ -631,9 +651,11 @@ private fun CategoryFilterChips(
 ) {
     val items = listOf(
         SegmentItem(LibraryCategory.All, "All", Icons.Default.GridView),
+        SegmentItem(LibraryCategory.Local, "Local", Icons.Default.Folder),
+        SegmentItem(LibraryCategory.Streaming, "Stream", Icons.Default.CloudQueue),
+        SegmentItem(LibraryCategory.Favorites, "Favorites", Icons.Default.Favorite),
         SegmentItem(LibraryCategory.InProgress, "In Progress", Icons.Default.Timelapse),
-        SegmentItem(LibraryCategory.Finished, "Completed", Icons.Default.CheckCircle),
-        SegmentItem(LibraryCategory.Favorites, "Favorites", Icons.Default.Favorite)
+        SegmentItem(LibraryCategory.Finished, "Completed", Icons.Default.CheckCircle)
     )
 
     Box(
@@ -667,7 +689,8 @@ private fun LibraryContent(
     searchQuery: String = "",
     category: LibraryCategory = LibraryCategory.All,
     onClearSearch: () -> Unit = {},
-    onSeeAll: () -> Unit = {}
+    onSeeAll: () -> Unit = {},
+    downloadedBookIds: Set<String> = emptySet()
 ) {
     // Continue Listening: sync with playback history (most recently played first),
     // and if a new novel is added, ensure it appears first so user can immediately jump in.
@@ -702,6 +725,276 @@ private fun LibraryContent(
         return
     }
 
+    var selectedSeries by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(category) {
+        if (category != LibraryCategory.Streaming) selectedSeries = null
+    }
+
+    if (category == LibraryCategory.Streaming && searchQuery.isBlank()) {
+        val groupedSeries = remember(filteredBooks) {
+            filteredBooks
+                .filter { !it.series.isNullOrBlank() }
+                .groupBy { it.series!!.trim() }
+                .entries
+                .map { (name, seriesBooks) ->
+                    val ordered = seriesBooks.sortedWith(
+                        compareBy<BookSummary>(
+                            { it.series_position ?: Double.MAX_VALUE },
+                            { it.title.lowercase() }
+                        )
+                    )
+                    Triple(name, ordered, ordered.sumOf { it.duration_ms })
+                }
+                .sortedBy { it.first.lowercase() }
+        }
+        val standaloneBooks = remember(filteredBooks) {
+            filteredBooks.filter { it.series.isNullOrBlank() }
+        }
+
+        val activeSeriesEntry = selectedSeries?.let { sel ->
+            groupedSeries.find { it.first.equals(sel, ignoreCase = true) }
+        }
+
+        if (activeSeriesEntry != null) {
+            val (seriesName, seriesBooks, totalDur) = activeSeriesEntry
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = BookPlayerTheme.glass.playerBar),
+                verticalArrangement = Arrangement.spacedBy(BookPlayerTheme.spacing.medium)
+            ) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = BookPlayerTheme.spacing.large, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            onClick = { selectedSeries = null },
+                            shape = RoundedCornerShape(BookPlayerTheme.shapes.pill),
+                            color = BookPlayerTheme.colors.bgCard,
+                            border = BorderStroke(1.dp, BookPlayerTheme.colors.borderColor)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ArrowBack,
+                                    contentDescription = "Back to Stream",
+                                    tint = BookPlayerTheme.colors.textPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "All Series",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = BookPlayerTheme.colors.textPrimary
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = seriesName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = BookPlayerTheme.colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${seriesBooks.size} books • ${formatDuration(totalDur)} • ${formatFileSize(seriesBooks.sumOf { it.file_size })}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BookPlayerTheme.colors.textSecondary
+                            )
+                        }
+                    }
+                }
+                items(seriesBooks, key = { it.book_id }) { book ->
+                    ListBookItem(
+                        book = if (book.series_position != null) {
+                            val posLabel = if (book.series_position % 1.0 == 0.0) "#${book.series_position.toInt()}" else "#${book.series_position}"
+                            book.copy(title = "$posLabel · ${book.title}")
+                        } else book,
+                        onClick = { onDetailsClick(book) },
+                        onPlayClick = { onPlayClick(book) },
+                        onDeleteClick = { onDeleteClick(book) },
+                        onDetailsClick = { onDetailsClick(book) },
+                        onFavoriteClick = { onFavoriteClick(book) },
+                        isDownloaded = book.book_id in downloadedBookIds
+                    )
+                }
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = BookPlayerTheme.spacing.large,
+                    end = BookPlayerTheme.spacing.large,
+                    top = BookPlayerTheme.spacing.small,
+                    bottom = BookPlayerTheme.glass.playerBar
+                ),
+                horizontalArrangement = Arrangement.spacedBy(BookPlayerTheme.spacing.medium),
+                verticalArrangement = Arrangement.spacedBy(BookPlayerTheme.spacing.large)
+            ) {
+                if (continueBooks.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        ContinueListeningSection(
+                            books = continueBooks,
+                            onBookClick = onBookClick,
+                            onSeeAll = onSeeAll
+                        )
+                    }
+                }
+                items(groupedSeries, key = { "series_${it.first}" }) { (seriesName, seriesBooks, _) ->
+                    val firstBook = seriesBooks.first()
+                    val cardShape = RoundedCornerShape(22.dp)
+                    val specularChamferBorder = BorderStroke(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            0.00f to Color.White.copy(alpha = 0.95f),
+                            0.18f to Color.White.copy(alpha = 0.25f),
+                            0.80f to Color.White.copy(alpha = 0.02f),
+                            1.00f to Color.White.copy(alpha = 0.20f)
+                        )
+                    )
+                    val glassBodyBrush = Brush.verticalGradient(
+                        0.00f to Color.White.copy(alpha = 0.25f),
+                        0.28f to Color(0xB3182234),
+                        1.00f to Color(0xE60B101A)
+                    )
+                    val accentBloomColor = BookPlayerTheme.colors.accentPrimary
+                    Surface(
+                        onClick = { selectedSeries = seriesName },
+                        shape = cardShape,
+                        color = Color.Transparent,
+                        border = specularChamferBorder,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(
+                                elevation = 10.dp,
+                                shape = cardShape,
+                                ambientColor = Color.Black.copy(alpha = 0.45f),
+                                spotColor = Color.Black.copy(alpha = 0.65f)
+                            )
+                            .clip(cardShape)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(glassBodyBrush)
+                        ) {
+                            // Ambient artwork bloom (intensity = 1.0f, glass blur radius = 34.dp)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .alpha(0.45f)
+                                        .blur(34.dp)
+                                ) {
+                                    BookCover(
+                                        coverPath = firstBook.cover_art_path,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .height(96.dp)
+                                    .background(
+                                        Brush.radialGradient(
+                                            colors = listOf(
+                                                accentBloomColor.copy(alpha = 0.35f),
+                                                Color.Transparent
+                                            )
+                                        )
+                                    )
+                            )
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(1f)
+                                        .shadow(4.dp, RoundedCornerShape(14.dp))
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFF0F172A))
+                                ) {
+                                    BookCover(
+                                        coverPath = firstBook.cover_art_path,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.Black.copy(alpha = 0.45f),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "${seriesBooks.size} ${if (seriesBooks.size == 1) "Book" else "Books"}",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                letterSpacing = 0.3.sp
+                                            ),
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = seriesName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = firstBook.author ?: "Series Collection",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF94A3B8),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+                if (standaloneBooks.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            text = "Standalone Streams",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BookPlayerTheme.colors.textSecondary,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    items(standaloneBooks, key = { it.book_id }) { book ->
+                        GridBookItem(
+                            book = book,
+                            onClick = { onDetailsClick(book) },
+                            onPlayClick = { onPlayClick(book) },
+                            onDeleteClick = { onDeleteClick(book) },
+                            onDetailsClick = { onDetailsClick(book) },
+                            onFavoriteClick = { onFavoriteClick(book) },
+                            isDownloaded = book.book_id in downloadedBookIds
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
     if (viewMode == LibraryViewMode.Grid) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 160.dp),
@@ -724,7 +1017,7 @@ private fun LibraryContent(
                 )
             }
             items(filteredBooks, key = { it.book_id }) { book ->
-                GridBookItem(book, onClick = { onBookClick(book) }, onPlayClick = { onPlayClick(book) }, onDeleteClick = { onDeleteClick(book) }, onDetailsClick = { onDetailsClick(book) }, onFavoriteClick = { onFavoriteClick(book) })
+                GridBookItem(book, onClick = { onBookClick(book) }, onPlayClick = { onPlayClick(book) }, onDeleteClick = { onDeleteClick(book) }, onDetailsClick = { onDetailsClick(book) }, onFavoriteClick = { onFavoriteClick(book) }, isDownloaded = book.book_id in downloadedBookIds)
             }
         }
     } else {
@@ -747,7 +1040,7 @@ private fun LibraryContent(
                 )
             }
             items(filteredBooks, key = { it.book_id }) { book ->
-                ListBookItem(book, onClick = { onBookClick(book) }, onPlayClick = { onPlayClick(book) }, onDeleteClick = { onDeleteClick(book) }, onDetailsClick = { onDetailsClick(book) }, onFavoriteClick = { onFavoriteClick(book) })
+                ListBookItem(book, onClick = { onBookClick(book) }, onPlayClick = { onPlayClick(book) }, onDeleteClick = { onDeleteClick(book) }, onDetailsClick = { onDetailsClick(book) }, onFavoriteClick = { onFavoriteClick(book) }, isDownloaded = book.book_id in downloadedBookIds)
             }
         }
     }
@@ -989,6 +1282,7 @@ private fun YourBooksHeader(
                 ) {
                     Text(
                         text = when (currentSort) {
+                            SortOption.SeriesOrder -> "Series Order"
                             SortOption.RecentlyAdded -> "Recently Added"
                             SortOption.Title -> "Title"
                             SortOption.Author -> "Author"
@@ -1034,7 +1328,8 @@ private fun GridBookItem(
     onPlayClick: () -> Unit,
     onDeleteClick: () -> Unit = {},
     onDetailsClick: () -> Unit = {},
-    onFavoriteClick: () -> Unit = {}
+    onFavoriteClick: () -> Unit = {},
+    isDownloaded: Boolean = false
 ) {
     var showMenu by remember { mutableStateOf(false) }
     Column(
@@ -1056,6 +1351,34 @@ private fun GridBookItem(
                 coverPath = book.cover_art_path,
                 modifier = Modifier.fillMaxSize()
             )
+            if (isDownloaded) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(top = 6.dp, start = 6.dp),
+                    shape = RoundedCornerShape(999.dp),
+                    color = BookPlayerTheme.colors.bgBase.copy(alpha = 0.78f),
+                    border = BorderStroke(1.dp, BookPlayerTheme.colors.accentPrimary.copy(alpha = 0.6f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = "Offline",
+                            tint = BookPlayerTheme.colors.accentPrimary,
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Text(
+                            text = "Offline",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BookPlayerTheme.colors.textPrimary
+                        )
+                    }
+                }
+            }
             // Overflow menu trigger (top-end)
             Box(modifier = Modifier.align(Alignment.TopEnd)) {
                 Surface(
@@ -1232,7 +1555,8 @@ private fun ListBookItem(
     onPlayClick: () -> Unit,
     onDeleteClick: () -> Unit = {},
     onDetailsClick: () -> Unit = {},
-    onFavoriteClick: () -> Unit = {}
+    onFavoriteClick: () -> Unit = {},
+    isDownloaded: Boolean = false
 ) {
     var showMenu by remember { mutableStateOf(false) }
     Surface(
@@ -1250,12 +1574,32 @@ private fun ListBookItem(
             modifier = Modifier.padding(BookPlayerTheme.spacing.small),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BookCover(
-                coverPath = book.cover_art_path,
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(BookPlayerTheme.shapes.small))
-            )
+            Box(modifier = Modifier.size(64.dp)) {
+                BookCover(
+                    coverPath = book.cover_art_path,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(BookPlayerTheme.shapes.small))
+                )
+                if (isDownloaded) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(3.dp),
+                        shape = CircleShape,
+                        color = BookPlayerTheme.colors.bgBase.copy(alpha = 0.85f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = "Offline",
+                            tint = BookPlayerTheme.colors.accentPrimary,
+                            modifier = Modifier
+                                .padding(2.dp)
+                                .size(13.dp)
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.width(BookPlayerTheme.spacing.medium))
 

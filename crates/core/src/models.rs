@@ -2,7 +2,8 @@ use audiobool_db::{BookRecord, BookmarkRecord, PlaybackRecord, ScanState};
 use serde::{Deserialize, Serialize};
 
 /// The stable book DTO shared with Flutter and future scanner modules.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct BookSummary {
     pub book_id: String,
     pub file_path: String,
@@ -12,6 +13,7 @@ pub struct BookSummary {
     pub album: Option<String>,
     pub narrator: Option<String>,
     pub series: Option<String>,
+    pub series_position: Option<f64>,
     pub publisher: Option<String>,
     pub genre: Option<String>,
     pub year: Option<String>,
@@ -227,6 +229,7 @@ impl From<BookSummary> for BookRecord {
             album: book.album,
             narrator: book.narrator,
             series: book.series,
+            series_position: book.series_position,
             publisher: book.publisher,
             genre: book.genre,
             year: book.year,
@@ -257,6 +260,7 @@ impl From<BookRecord> for BookSummary {
             album: book.album,
             narrator: book.narrator,
             series: book.series,
+            series_position: book.series_position,
             publisher: book.publisher,
             genre: book.genre,
             year: book.year,

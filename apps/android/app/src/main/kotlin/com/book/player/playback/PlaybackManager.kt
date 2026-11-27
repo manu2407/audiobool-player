@@ -28,7 +28,10 @@ import java.io.File
 data class PlaybackState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
+    val playWhenReady: Boolean = false,
+    val playerState: Int = Player.STATE_IDLE,
     val positionMs: Long = 0,
+    val bufferedPositionMs: Long = 0,
     val durationMs: Long = 0,
     val speed: Float = 1f,
     val skipSilence: Boolean = false,
@@ -126,6 +129,8 @@ class PlaybackManager(context: Context) {
                         player.seekTo(it)
                         pendingSeekMs = null
                     }
+                } else if (playbackState == Player.STATE_ENDED) {
+                    PlayerRef.onTrackEnded?.invoke()
                 }
             }
 
@@ -138,27 +143,44 @@ class PlaybackManager(context: Context) {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                // One transparent recovery attempt (restart the item) before
-                // surfacing the failure — transient decode/IO hiccups heal here.
-                if (autoRetryCount < 1) {
+                val resumePos = player.currentPosition.takeIf { it > 0L }
+                    ?: _state.value.positionMs.takeIf { it > 0L }
+                    ?: pendingSeekMs
+                    ?: 0L
+                // Preserve exact resume position across transient network/IO hiccups;
+                // never call seekToDefaultPosition() which resets to Chapter 1 (0:00).
+                if (autoRetryCount < 3) {
                     autoRetryCount++
-                    val player = controller ?: run {
+                    val attempt = autoRetryCount
+                    val ctrl = controller ?: run {
                         surfaceError(error)
                         return
                     }
-                    _state.value = _state.value.copy(isPlaying = false, isBuffering = true, error = null)
-                    player.seekToDefaultPosition()
-                    player.prepare()
+                    _state.value = _state.value.copy(
+                        isPlaying = false,
+                        isBuffering = true,
+                        positionMs = resumePos,
+                        error = null
+                    )
+                    scope.launch {
+                        delay(1000L * attempt)
+                        pendingSeekMs = resumePos
+                        if (resumePos > 0L) ctrl.seekTo(resumePos)
+                        ctrl.prepare()
+                        ctrl.play()
+                    }
                     return
                 }
-                surfaceError(error)
+                surfaceError(error, resumePos)
             }
 
-            private fun surfaceError(error: PlaybackException) {
+            private fun surfaceError(error: PlaybackException, preservedPosMs: Long = _state.value.positionMs) {
                 stopPositionTicker()
                 _state.value = _state.value.copy(
                     isPlaying = false,
                     isBuffering = false,
+                    playerState = controller?.playbackState ?: Player.STATE_IDLE,
+                    positionMs = preservedPosMs.coerceAtLeast(0L),
                     error = error.errorCodeName.removePrefix("ERROR_CODE_").replace('_', ' ')
                 )
             }
@@ -188,11 +210,19 @@ class PlaybackManager(context: Context) {
 
     private fun updateState() {
         val player = controller ?: return
-        val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
+        val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: _state.value.durationMs
+        val pos = if (player.playbackState == Player.STATE_IDLE && _state.value.error != null) {
+            _state.value.positionMs
+        } else {
+            player.currentPosition.coerceAtLeast(0)
+        }
         _state.value = _state.value.copy(
             isPlaying = player.isPlaying,
             isBuffering = player.playbackState == Player.STATE_BUFFERING,
-            positionMs = player.currentPosition.coerceAtLeast(0),
+            playWhenReady = player.playWhenReady,
+            playerState = player.playbackState,
+            positionMs = pos,
+            bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L),
             durationMs = duration.coerceAtLeast(0),
             speed = player.playbackParameters.speed
         )
@@ -232,7 +262,7 @@ class PlaybackManager(context: Context) {
                 if (artworkData != null) setArtworkData(artworkData, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
             }
             .build()
-        val bookUri = if (uri.startsWith("content://")) {
+        val bookUri = if (uri.startsWith("content://") || uri.startsWith("http://") || uri.startsWith("https://")) {
             Uri.parse(uri)
         } else {
             Uri.fromFile(File(uri))

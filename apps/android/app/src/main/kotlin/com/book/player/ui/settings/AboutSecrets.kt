@@ -8,9 +8,10 @@ package com.book.player.ui.settings
  * yellow title text — small, bouncing, beloved only by whoever finds it.
  */
 object BookPlayerRelease {
-    const val VERSION_NAME = "0.9"
-    const val VERSION_CODENAME = "Splash"
-    const val VERSION_LABEL = "v0.9 \"Splash\""
+    const val VERSION_CODE = 11
+    const val VERSION_NAME = "0.1.0"
+    const val VERSION_CODENAME = "Sravana"
+    const val VERSION_LABEL = "v0.1 \"Sravana\""
 }
 
 /** The five secrets buried in the About goldmine. */

@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn loud_middle_section_lands_in_the_middle_buckets() {
-        let path = std::env::temp_dir().join("audiobool_waveform_test.wav");
+        let path = std::env::temp_dir().join("audiobool_waveform_middle_test.wav");
         silence_sine_wav(&path);
         let peaks = waveform_peaks(&path, AudioFormat::M4b, 12).expect("decodes");
         // The sine occupies the middle third of the file, so the middle
@@ -312,7 +312,7 @@ mod tests {
 
     #[test]
     fn normalized_so_loudest_bucket_is_one() {
-        let path = std::env::temp_dir().join("audiobool_waveform_test.wav");
+        let path = std::env::temp_dir().join("audiobool_waveform_norm_test.wav");
         silence_sine_wav(&path);
         let peaks = waveform_peaks(&path, AudioFormat::M4b, 4).expect("decodes");
         assert!((peaks.iter().copied().fold(0.0f32, f32::max) - 1.0).abs() < 1e-6);

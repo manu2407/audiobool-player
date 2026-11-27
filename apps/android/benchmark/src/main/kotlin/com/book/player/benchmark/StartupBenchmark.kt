@@ -69,5 +69,5 @@ class StartupBenchmark {
         startActivityAndWait()
     }
 
-    companion object { const val PACKAGE = "com.book.player" }
+    companion object { const val PACKAGE = "com.SHROVIA.player" }
 }

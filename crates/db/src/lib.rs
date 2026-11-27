@@ -6,7 +6,7 @@ use rusqlite::types::Value;
 use thiserror::Error;
 
 /// The schema version used by the first local database release.
-pub const CURRENT_SCHEMA_VERSION: u32 = 7;
+pub const CURRENT_SCHEMA_VERSION: u32 = 11;
 
 const MIGRATIONS: &[(u32, &str)] = &[
     (
@@ -121,10 +121,59 @@ ALTER TABLE book_files ADD COLUMN sample_rate INTEGER;
 ALTER TABLE books ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0;
 "#,
     ),
+    (
+        8,
+        r#"
+CREATE TABLE discovery_saved_books (
+    remote_id TEXT PRIMARY KEY NOT NULL,
+    title TEXT NOT NULL,
+    author TEXT NOT NULL,
+    cover_url TEXT,
+    format TEXT,
+    saved_at INTEGER NOT NULL
+);
+
+CREATE TABLE discovery_feed_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    feed_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+"#,
+    ),
+    (
+        9,
+        r#"
+CREATE TABLE discovery_cache (
+    category_key TEXT PRIMARY KEY NOT NULL,
+    json_data TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX discovery_cache_updated_at_idx ON discovery_cache(updated_at);
+"#,
+    ),
+    (
+        10,
+        r#"
+ALTER TABLE books ADD COLUMN series_position REAL;
+"#,
+    ),
+    (
+        11,
+        r#"
+CREATE TABLE book_downloads (
+    book_id TEXT PRIMARY KEY NOT NULL REFERENCES books(book_id) ON DELETE CASCADE,
+    local_dir TEXT NOT NULL,
+    tracks_json TEXT NOT NULL,
+    total_bytes INTEGER NOT NULL,
+    downloaded_at INTEGER NOT NULL
+);
+"#,
+    ),
 ];
 
 /// A database-level book record. The core crate maps this to its public DTO.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BookRecord {
     pub book_id: String,
     pub file_path: String,
@@ -134,6 +183,7 @@ pub struct BookRecord {
     pub album: Option<String>,
     pub narrator: Option<String>,
     pub series: Option<String>,
+    pub series_position: Option<f64>,
     pub publisher: Option<String>,
     pub genre: Option<String>,
     pub year: Option<String>,
@@ -191,6 +241,17 @@ pub struct BookmarkRecord {
     pub note: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+/// A saved audiobook from the Discovery Hub (user wishlist).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedDiscoveryRecord {
+    pub remote_id: String,
+    pub title: String,
+    pub author: String,
+    pub cover_url: Option<String>,
+    pub format: Option<String>,
+    pub saved_at: i64,
 }
 
 /// Errors returned by the local database layer.
@@ -260,7 +321,7 @@ SELECT
     b.narrator, b.series, b.publisher, b.genre, b.year, b.description,
     b.duration_ms, f.format, f.bitrate, f.sample_rate, b.cover_art_path,
     f.file_size, f.modified_at, b.added_at, b.last_played_at,
-    ps.position_ms, b.is_favorite
+    ps.position_ms, b.is_favorite, b.series_position
 FROM books AS b
 JOIN book_files AS f ON f.file_path = (
     SELECT MIN(file_path) FROM book_files WHERE book_id = b.book_id
@@ -286,9 +347,9 @@ impl Database {
             "PRAGMA foreign_keys = ON;\n\
              PRAGMA journal_mode = WAL;\n\
              PRAGMA synchronous = NORMAL;\n\
-             PRAGMA cache_size = -20000;\n\
+             PRAGMA cache_size = -2000;\n\
              PRAGMA temp_store = MEMORY;\n\
-             PRAGMA mmap_size = 268435456;",
+             PRAGMA mmap_size = 16777216;",
         )?;
         apply_migrations(&mut connection)?;
         Ok(Self { connection })
@@ -315,22 +376,23 @@ impl Database {
         transaction.execute(
             r#"
 INSERT INTO books (
-    book_id, title, author, album, narrator, series, publisher, genre,
+    book_id, title, author, album, narrator, series, series_position, publisher, genre,
     year, description, duration_ms,
     cover_art_path, added_at, last_played_at, is_favorite
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
 ON CONFLICT(book_id) DO UPDATE SET
     title = excluded.title,
     author = excluded.author,
     album = excluded.album,
     narrator = excluded.narrator,
     series = excluded.series,
+    series_position = excluded.series_position,
     publisher = excluded.publisher,
     genre = excluded.genre,
     year = excluded.year,
     description = excluded.description,
     duration_ms = excluded.duration_ms,
-    cover_art_path = excluded.cover_art_path,
+    cover_art_path = COALESCE(excluded.cover_art_path, books.cover_art_path),
     added_at = MIN(books.added_at, excluded.added_at),
     last_played_at = COALESCE(excluded.last_played_at, books.last_played_at),
     is_favorite = books.is_favorite
@@ -342,6 +404,7 @@ ON CONFLICT(book_id) DO UPDATE SET
                 book.album,
                 book.narrator,
                 book.series,
+                book.series_position,
                 book.publisher,
                 book.genre,
                 book.year,
@@ -353,6 +416,12 @@ ON CONFLICT(book_id) DO UPDATE SET
                 book.is_favorite as i64,
             ],
         )?;
+        if book.file_path.starts_with("http://") || book.file_path.starts_with("https://") {
+            transaction.execute(
+                "DELETE FROM book_files WHERE book_id = ?1 AND (file_path LIKE 'http://%' OR file_path LIKE 'https://%') AND file_path != ?2",
+                params![book.book_id, book.file_path],
+            )?;
+        }
         transaction.execute(
             r#"
 INSERT INTO book_files (
@@ -537,7 +606,7 @@ INSERT INTO playback_state (book_id, position_ms, duration_ms, updated_at)
 VALUES (?1, ?2, ?3, ?4)
 ON CONFLICT(book_id) DO UPDATE SET
     position_ms = excluded.position_ms,
-    duration_ms = excluded.duration_ms,
+    duration_ms = CASE WHEN excluded.duration_ms > 0 THEN excluded.duration_ms ELSE playback_state.duration_ms END,
     updated_at = excluded.updated_at
 "#,
             params![state.book_id, position_ms, duration_ms, state.updated_at],
@@ -834,6 +903,196 @@ ON CONFLICT(book_id) DO UPDATE SET
                 .collect()
         }))
     }
+
+    /// Returns the pre-materialized Discover feed JSON snapshot if present.
+    pub fn get_materialized_discover_feed(&self) -> Result<Option<String>, DatabaseError> {
+        let feed: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT feed_json FROM discovery_feed_state WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(feed)
+    }
+
+    /// Saves the pre-materialized Discover feed JSON snapshot for 0ms startup loading.
+    pub fn set_materialized_discover_feed(&mut self, feed_json: &str) -> Result<(), DatabaseError> {
+        self.connection.execute(
+            r#"
+INSERT INTO discovery_feed_state (id, feed_json, updated_at)
+VALUES (1, ?1, ?2)
+ON CONFLICT(id) DO UPDATE SET
+    feed_json = excluded.feed_json,
+    updated_at = excluded.updated_at
+"#,
+            params![feed_json, now_ms()],
+        )?;
+        Ok(())
+    }
+
+    /// Returns all books saved by the user from Discovery.
+    pub fn list_saved_discoveries(&self) -> Result<Vec<SavedDiscoveryRecord>, DatabaseError> {
+        let mut statement = self.connection.prepare(
+            r#"
+SELECT remote_id, title, author, cover_url, format, saved_at
+FROM discovery_saved_books
+ORDER BY saved_at DESC
+"#,
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(SavedDiscoveryRecord {
+                remote_id: row.get(0)?,
+                title: row.get(1)?,
+                author: row.get(2)?,
+                cover_url: row.get(3)?,
+                format: row.get(4)?,
+                saved_at: row.get(5)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(DatabaseError::from)
+    }
+
+    /// Adds or updates one saved book in the Discovery wishlist.
+    pub fn save_discovery_book(&mut self, book: &SavedDiscoveryRecord) -> Result<(), DatabaseError> {
+        self.connection.execute(
+            r#"
+INSERT INTO discovery_saved_books (remote_id, title, author, cover_url, format, saved_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+ON CONFLICT(remote_id) DO UPDATE SET
+    title = excluded.title,
+    author = excluded.author,
+    cover_url = excluded.cover_url,
+    format = excluded.format,
+    saved_at = excluded.saved_at
+"#,
+            params![
+                book.remote_id,
+                book.title,
+                book.author,
+                book.cover_url,
+                book.format,
+                book.saved_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Removes one saved book from the Discovery wishlist.
+    pub fn remove_saved_discovery_book(&mut self, remote_id: &str) -> Result<(), DatabaseError> {
+        self.connection.execute(
+            "DELETE FROM discovery_saved_books WHERE remote_id = ?1",
+            params![remote_id],
+        )?;
+        Ok(())
+    }
+
+    /// Reads a cached live-catalog payload (JSON) by category key.
+    pub fn get_discovery_cache(
+        &self,
+        category_key: &str,
+    ) -> Result<Option<String>, DatabaseError> {
+        self.connection
+            .query_row(
+                "SELECT json_data FROM discovery_cache WHERE category_key = ?1",
+                params![category_key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(DatabaseError::from)
+    }
+
+    /// Stores a live-catalog payload (JSON) by category key for instant
+    /// subsequent launch and offline use.
+    pub fn set_discovery_cache(
+        &mut self,
+        category_key: &str,
+        json_data: &str,
+    ) -> Result<(), DatabaseError> {
+        self.connection.execute(
+            r#"
+INSERT INTO discovery_cache (category_key, json_data, updated_at)
+VALUES (?1, ?2, ?3)
+ON CONFLICT(category_key) DO UPDATE SET
+    json_data = excluded.json_data,
+    updated_at = excluded.updated_at
+"#,
+            params![category_key, json_data, now_ms()],
+        )?;
+        Ok(())
+    }
+
+    /// Clears every cached live-catalog payload.
+    pub fn clear_discovery_cache(&mut self) -> Result<(), DatabaseError> {
+        self.connection.execute("DELETE FROM discovery_cache", [])?;
+        Ok(())
+    }
+
+    pub fn save_book_download(
+        &mut self,
+        book_id: &str,
+        local_dir: &str,
+        tracks_json: &str,
+        total_bytes: i64,
+        downloaded_at: i64,
+    ) -> Result<(), DatabaseError> {
+        self.connection.execute(
+            r#"
+INSERT INTO book_downloads (book_id, local_dir, tracks_json, total_bytes, downloaded_at)
+VALUES (?1, ?2, ?3, ?4, ?5)
+ON CONFLICT(book_id) DO UPDATE SET
+    local_dir = excluded.local_dir,
+    tracks_json = excluded.tracks_json,
+    total_bytes = excluded.total_bytes,
+    downloaded_at = excluded.downloaded_at
+"#,
+            params![book_id, local_dir, tracks_json, total_bytes, downloaded_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_book_download(&mut self, book_id: &str) -> Result<(), DatabaseError> {
+        self.connection.execute(
+            "DELETE FROM book_downloads WHERE book_id = ?1",
+            params![book_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_book_download(
+        &self,
+        book_id: &str,
+    ) -> Result<Option<(String, String, i64, i64)>, DatabaseError> {
+        self.connection
+            .query_row(
+                "SELECT local_dir, tracks_json, total_bytes, downloaded_at FROM book_downloads WHERE book_id = ?1",
+                params![book_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()
+            .map_err(DatabaseError::from)
+    }
+
+    pub fn list_downloaded_book_ids(&self) -> Result<Vec<String>, DatabaseError> {
+        let mut stmt = self
+            .connection
+            .prepare("SELECT book_id FROM book_downloads")?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn list_book_downloads(&self) -> Result<Vec<(String, String, i64, i64)>, DatabaseError> {
+        let mut stmt = self
+            .connection
+            .prepare("SELECT book_id, local_dir, total_bytes, downloaded_at FROM book_downloads ORDER BY downloaded_at DESC")?;
+        let rows = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
 }
 
 fn now_ms() -> i64 {
@@ -901,6 +1160,7 @@ fn book_from_row(row: &Row<'_>) -> rusqlite::Result<BookRecord> {
         last_played_at: row.get(20)?,
         resume_position_ms: row.get(21)?,
         is_favorite: row.get::<_, i64>(22)? != 0,
+        series_position: row.get(23)?,
     })
 }
 
@@ -927,6 +1187,7 @@ mod tests {
             album: Some("A Collection".to_string()),
             narrator: Some("A Narrator".to_string()),
             series: None,
+            series_position: None,
             publisher: Some("A Publisher".to_string()),
             genre: Some("Fantasy".to_string()),
             year: Some("2026".to_string()),
@@ -1462,5 +1723,144 @@ mod tests {
             ["big", "small"]
         );
         assert_eq!(BookSort::parse("file_size"), Some(BookSort::FileSize));
+    }
+
+    #[test]
+    fn discovery_tables_and_methods_round_trip() {
+        let mut database = Database::open_in_memory().unwrap();
+        assert_eq!(database.schema_version().unwrap(), CURRENT_SCHEMA_VERSION);
+
+        // Feed snapshot round-trip
+        assert!(database.get_materialized_discover_feed().unwrap().is_none());
+        database.set_materialized_discover_feed(r#"{"hero":[]}"#).unwrap();
+        assert_eq!(
+            database.get_materialized_discover_feed().unwrap().as_deref(),
+            Some(r#"{"hero":[]}"#)
+        );
+
+        // Saved discoveries round-trip
+        assert!(database.list_saved_discoveries().unwrap().is_empty());
+        let saved = SavedDiscoveryRecord {
+            remote_id: "book-1".into(),
+            title: "Dune".into(),
+            author: "Frank Herbert".into(),
+            cover_url: Some("https://example.com/cover.jpg".into()),
+            format: Some("SingleM4b".into()),
+            saved_at: 12345,
+        };
+        database.save_discovery_book(&saved).unwrap();
+        let listed = database.list_saved_discoveries().unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0], saved);
+
+        // Remove saved
+        database.remove_saved_discovery_book("book-1").unwrap();
+        assert!(database.list_saved_discoveries().unwrap().is_empty());
+
+        // Live catalog cache round-trip
+        assert!(database.get_discovery_cache("discover.catalog").unwrap().is_none());
+        database
+            .set_discovery_cache("discover.catalog", r#"[{"id":"live-1"}]"#)
+            .unwrap();
+        assert_eq!(
+            database
+                .get_discovery_cache("discover.catalog")
+                .unwrap()
+                .as_deref(),
+            Some(r#"[{"id":"live-1"}]"#)
+        );
+        database
+            .set_discovery_cache("discover.catalog", r#"[{"id":"live-2"}]"#)
+            .unwrap();
+        assert_eq!(
+            database
+                .get_discovery_cache("discover.catalog")
+                .unwrap()
+                .as_deref(),
+            Some(r#"[{"id":"live-2"}]"#)
+        );
+        database.clear_discovery_cache().unwrap();
+        assert!(database.get_discovery_cache("discover.catalog").unwrap().is_none());
+    }
+
+    #[test]
+    fn save_playback_state_preserves_positive_duration_when_incoming_is_zero() {
+        let mut database = Database::open_in_memory().unwrap();
+        let mut book = sample_book();
+        book.book_id = "book-dur".to_string();
+        book.title = "Duration Book".to_string();
+        database.upsert_book(&book).unwrap();
+
+        database
+            .save_playback_state(&PlaybackRecord {
+                book_id: book.book_id.clone(),
+                position_ms: 120_000,
+                duration_ms: 3_600_000,
+                updated_at: 100,
+            })
+            .unwrap();
+
+        database
+            .save_playback_state(&PlaybackRecord {
+                book_id: book.book_id.clone(),
+                position_ms: 180_000,
+                duration_ms: 0,
+                updated_at: 200,
+            })
+            .unwrap();
+
+        let state = database.playback_state(&book.book_id).unwrap().unwrap();
+        assert_eq!(state.position_ms, 180_000);
+        assert_eq!(state.duration_ms, 3_600_000);
+    }
+
+    #[test]
+    fn upsert_book_preserves_existing_cover_when_incoming_is_none() {
+        let mut database = Database::open_in_memory().unwrap();
+        let mut book = sample_book();
+        book.book_id = "book-cov".to_string();
+        book.title = "Cover Book".to_string();
+        book.cover_art_path = Some("/cache/cover.jpg".to_string());
+        database.upsert_book(&book).unwrap();
+
+        let mut incoming_without_cover = sample_book();
+        incoming_without_cover.book_id = "book-cov".to_string();
+        incoming_without_cover.title = "Cover Book".to_string();
+        incoming_without_cover.cover_art_path = None;
+        database.upsert_book(&incoming_without_cover).unwrap();
+
+        let stored = database
+            .list_books()
+            .unwrap()
+            .into_iter()
+            .find(|b| b.book_id == "book-cov")
+            .unwrap();
+        assert_eq!(stored.cover_art_path.as_deref(), Some("/cache/cover.jpg"));
+    }
+
+    #[test]
+    fn list_book_downloads_returns_sorted_download_records() {
+        let mut database = Database::open_in_memory().unwrap();
+        let mut b1 = sample_book();
+        b1.book_id = "book-1".to_string();
+        b1.file_path = "/library/book-1.m4b".to_string();
+        database.upsert_book(&b1).unwrap();
+
+        let mut b2 = sample_book();
+        b2.book_id = "book-2".to_string();
+        b2.file_path = "/library/book-2.m4b".to_string();
+        database.upsert_book(&b2).unwrap();
+
+        database
+            .save_book_download("book-1", "/dl/1", "[]", 1_000_000, 100)
+            .unwrap();
+        database
+            .save_book_download("book-2", "/dl/2", "[]", 2_500_000, 200)
+            .unwrap();
+
+        let downloads = database.list_book_downloads().unwrap();
+        assert_eq!(downloads.len(), 2);
+        assert_eq!(downloads[0], ("book-2".to_string(), "/dl/2".to_string(), 2_500_000, 200));
+        assert_eq!(downloads[1], ("book-1".to_string(), "/dl/1".to_string(), 1_000_000, 100));
     }
 }

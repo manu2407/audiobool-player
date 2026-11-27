@@ -1,0 +1,46 @@
+[Unit]
+Description=Kestrel Lightweight Rust Audiobook Server
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kestrel
+Group=kestrel
+ExecStart=/usr/local/bin/kestrel-audio
+EnvironmentFile=-/etc/kestrel.env
+Environment=KESTREL_BIND=0.0.0.0
+Environment=KESTREL_PORT=8484
+Environment=KESTREL_LIBRARY_DIR=/srv/audiobooks
+Environment=KESTREL_DATA_DIR=/var/lib/kestrel
+Environment=KESTREL_INCOMING_DIR=/var/lib/kestrel/incoming
+Environment=KESTREL_TORRENT_STATE_DIR=/var/lib/kestrel/torrents
+Environment=KESTREL_WEB_DIR=/usr/local/share/kestrel/web
+Environment=KESTREL_LIBEX_REGION=us
+Environment=KESTREL_WORKERS=2
+Environment=KESTREL_CHUNK_KB=64
+Environment=KESTREL_MAX_DOWNLOADS=1
+Environment=KESTREL_DOWNLOAD_CONNECTIONS=4
+Environment=KESTREL_DOWNLOAD_PEERS=50
+Environment=KESTREL_DOWNLOAD_IDLE_STOP_SECS=600
+Environment=KESTREL_MAX_DOWNLOAD_BYTES=21474836480
+Environment=KESTREL_RAVEBSD_URL=http://127.0.0.1:8686
+Environment=KESTREL_RAVEBSD_API_KEY=replace-with-ravebsd-api-key
+Environment=MALLOC_ARENA_MAX=2
+
+# Strict 100 MB RAM budget (lower to 64M on 512MB SBCs)
+MemoryHigh=80M
+MemoryMax=100M
+TasksMax=64
+Restart=on-failure
+RestartSec=3s
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+# Imports move finished downloads into the library, so both paths are writable.
+ReadWritePaths=/var/lib/kestrel /srv/audiobooks
+
+[Install]
+WantedBy=multi-user.target

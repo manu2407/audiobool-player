@@ -107,6 +107,38 @@ fun HistoryScreen(
 
             Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.medium))
 
+            // Top 3-tile Liquid Glass listening summary bar
+            if (uiState.recentBooks.isNotEmpty()) {
+                val totalPlayedMs = uiState.recentBooks.sumOf { (it.resume_position_ms ?: 0L).coerceAtLeast(0L) }
+                val finishedCount = uiState.recentBooks.count {
+                    it.duration_ms > 0L && (it.resume_position_ms ?: 0L) >= (it.duration_ms * 0.95).toLong()
+                }
+                val activeCount = uiState.recentBooks.size
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = BookPlayerTheme.spacing.large)
+                        .padding(bottom = BookPlayerTheme.spacing.medium),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    HistoryStatTile(
+                        value = formatDuration(totalPlayedMs),
+                        label = "Listened",
+                        modifier = Modifier.weight(1f)
+                    )
+                    HistoryStatTile(
+                        value = "$finishedCount",
+                        label = "Finished",
+                        modifier = Modifier.weight(1f)
+                    )
+                    HistoryStatTile(
+                        value = "$activeCount",
+                        label = "Books",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
             // Timeline content
             val filtered = uiState.recentBooks.filter { book ->
                 val lastPlayed = book.last_played_at ?: return@filter false
@@ -127,7 +159,25 @@ fun HistoryScreen(
                         .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("No listening history", color = BookPlayerTheme.colors.textMuted)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.Schedule,
+                            contentDescription = null,
+                            tint = BookPlayerTheme.colors.textMuted.copy(alpha = 0.6f),
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Start a book in Library",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = BookPlayerTheme.colors.textSecondary
+                        )
+                        Text(
+                            text = "Your listening journal will appear here",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BookPlayerTheme.colors.textMuted
+                        )
+                    }
                 }
             } else {
                 HistoryTimeline(
@@ -196,17 +246,17 @@ private fun TimelineSection(
         ) {
             Box(
                 modifier = Modifier
+                    .offset(x = 9.dp)
                     .width(2.dp)
                     .fillMaxHeight()
                     .align(Alignment.CenterStart)
-                    .padding(start = 9.dp)
                     .background(BookPlayerTheme.colors.borderColor)
             )
             Box(
                 modifier = Modifier
+                    .offset(x = 4.dp)
                     .size(12.dp)
                     .align(Alignment.CenterStart)
-                    .padding(start = 4.dp)
                     .background(
                         color = if (first) BookPlayerTheme.colors.accentSecondary else BookPlayerTheme.colors.bgBase,
                         shape = CircleShape
@@ -279,6 +329,10 @@ private fun HistoryTimelineItem(
 
         Spacer(modifier = Modifier.width(BookPlayerTheme.spacing.medium))
 
+        val posMs = (book.resume_position_ms ?: 0L).coerceAtLeast(0L)
+        val progress = if (book.duration_ms > 0L) (posMs.toFloat() / book.duration_ms.toFloat()).coerceIn(0f, 1f) else 0f
+        val pct = (progress * 100).toInt()
+
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = book.title,
@@ -289,11 +343,21 @@ private fun HistoryTimelineItem(
                 color = BookPlayerTheme.colors.textPrimary
             )
             Text(
-                text = "Chapter 1 · ${book.author ?: "Unknown"}",
+                text = "$pct% · ${book.author ?: "Unknown"}",
                 style = MaterialTheme.typography.bodySmall,
                 color = BookPlayerTheme.colors.accentPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            LinearProgressIndicator(
+                progress = progress,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(50)),
+                color = BookPlayerTheme.colors.accentSecondary,
+                trackColor = BookPlayerTheme.colors.borderColor
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
@@ -321,6 +385,47 @@ private fun HistoryTimelineItem(
                     modifier = Modifier.size(18.dp)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun HistoryStatTile(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = BookPlayerTheme.colors.bgCard,
+        border = BorderStroke(
+            width = 1.dp,
+            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.25f),
+                    Color.White.copy(alpha = 0.04f)
+                )
+            )
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = BookPlayerTheme.colors.textPrimary,
+                maxLines = 1
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = BookPlayerTheme.colors.textMuted,
+                maxLines = 1
+            )
         }
     }
 }

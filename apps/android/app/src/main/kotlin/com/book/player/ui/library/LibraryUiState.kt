@@ -10,6 +10,7 @@ enum class LibraryViewMode {
 }
 
 enum class SortOption {
+    SeriesOrder,
     RecentlyAdded,
     Title,
     Author,
@@ -19,9 +20,11 @@ enum class SortOption {
 
 enum class LibraryCategory {
     All,
+    Local,
+    Streaming,
+    Favorites,
     InProgress,
-    Finished,
-    Favorites
+    Finished
 }
 
 data class LibraryUiState(

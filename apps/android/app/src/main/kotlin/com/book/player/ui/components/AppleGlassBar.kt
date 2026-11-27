@@ -115,13 +115,11 @@ fun AppleGlassBar(
         )
     )
 
-    // Liquid Glass backdrop fill: High optical diffusion density so background content (covers, shapes, lights)
-    // is perceived as a warm/vibrant ambient glow, while high-frequency text glyphs and button outlines
-    // are scattered into a diffuse blur so they cannot be read or confused with actions.
+    // Solid opaque dock background: Prevents underlying content and scrolling covers from bleeding through
     val glassBackground = if (isLight) {
-        Color(0xFFFBF8F3).copy(alpha = 0.89f)
+        BookPlayerTheme.colors.bgElevated
     } else {
-        BookPlayerTheme.colors.bgSurface.copy(alpha = 0.86f)
+        BookPlayerTheme.colors.bgSurface
     }
 
     val shadowAmbient = Color.Black.copy(alpha = if (isLight) 0.10f else 0.42f)
@@ -306,7 +304,7 @@ fun AppleGlassBar(
 
                                 // Tactile Play/Pause Hero Button
                                 Surface(
-                                    onClick = { playerController.togglePlayPause() },
+                                    onClick = { playerController.onPlayPauseTapped() },
                                     modifier = Modifier
                                         .size(36.dp)
                                         .shadow(

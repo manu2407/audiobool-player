@@ -203,14 +203,17 @@ object AudioEngine {
                 _eqPreset.value = EqPreset.values().firstOrNull { it.name == presetStr } ?: EqPreset.Flat
 
                 val bandsStr = store.getSetting(SETTING_EQ_BANDS)
-                if (bandsStr != null) {
-                    _eqBands.value = bandsStr.split(",").map { it.toInt() }.toIntArray()
+                if (!bandsStr.isNullOrBlank()) {
+                    val parsed = bandsStr.split(",").mapNotNull { it.trim().toIntOrNull() }
+                    if (parsed.isNotEmpty()) {
+                        _eqBands.value = parsed.toIntArray()
+                    }
                 }
 
                 _loudnessEnabled.value = store.getSetting(SETTING_LOUDNESS_ENABLED)?.toBoolean() ?: false
-                _loudnessGain.value = store.getSetting(SETTING_LOUDNESS_GAIN)?.toInt() ?: 0
+                _loudnessGain.value = store.getSetting(SETTING_LOUDNESS_GAIN)?.trim()?.toIntOrNull() ?: 0
                 _bassBoostEnabled.value = store.getSetting(SETTING_BASS_BOOST_ENABLED)?.toBoolean() ?: false
-                _bassBoostStrength.value = store.getSetting(SETTING_BASS_BOOST_STRENGTH)?.toInt() ?: 0
+                _bassBoostStrength.value = store.getSetting(SETTING_BASS_BOOST_STRENGTH)?.trim()?.toIntOrNull() ?: 0
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to load audio settings", e)
             }

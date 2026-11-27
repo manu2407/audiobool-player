@@ -199,7 +199,7 @@ class BookPlayerWidgetProvider : AppWidgetProvider() {
         updateAllWidgets(
             context = context,
             title = candidate.title,
-            author = candidate.author ?: candidate.narrator ?: "BookPlayer",
+            author = candidate.author ?: candidate.narrator ?: "Shrovia",
             playing = true,
             position = candidate.resume_position_ms ?: 0L,
             duration = candidate.duration_ms,
@@ -247,7 +247,7 @@ class BookPlayerWidgetProvider : AppWidgetProvider() {
         updateAllWidgets(
             context = context,
             title = candidate.title,
-            author = candidate.author ?: candidate.narrator ?: "BookPlayer",
+            author = candidate.author ?: candidate.narrator ?: "Shrovia",
             playing = false,
             position = target,
             duration = candidate.duration_ms,
@@ -295,7 +295,7 @@ class BookPlayerWidgetProvider : AppWidgetProvider() {
         updateAllWidgets(
             context = context,
             title = candidate.title,
-            author = candidate.author ?: candidate.narrator ?: "BookPlayer",
+            author = candidate.author ?: candidate.narrator ?: "Shrovia",
             playing = false,
             position = target,
             duration = candidate.duration_ms,
@@ -304,6 +304,20 @@ class BookPlayerWidgetProvider : AppWidgetProvider() {
     }
 
     private suspend fun refreshWidgetStateAsync(context: Context) {
+        val manager = try {
+            AppWidgetManager.getInstance(context)
+        } catch (_: Exception) {
+            null
+        }
+        val widgetIds = try {
+            manager?.getAppWidgetIds(ComponentName(context, BookPlayerWidgetProvider::class.java))
+        } catch (_: Exception) {
+            null
+        }
+        if (widgetIds == null || widgetIds.isEmpty()) {
+            return
+        }
+
         val controller = getActiveMediaController(context)
         val hasActiveMedia = controller != null && (
             controller.currentMediaItem != null ||
@@ -313,7 +327,7 @@ class BookPlayerWidgetProvider : AppWidgetProvider() {
         if (controller != null && hasActiveMedia) {
             val title = controller.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() }
                 ?: controller.mediaMetadata.displayTitle?.toString()
-                ?: "BookPlayer"
+                ?: "Shrovia"
             val author = controller.mediaMetadata.artist?.toString()?.takeIf { it.isNotBlank() }
                 ?: "Audiobook"
             val playing = controller.isPlaying
@@ -362,7 +376,7 @@ class BookPlayerWidgetProvider : AppWidgetProvider() {
             updateAllWidgets(
                 context = context,
                 title = candidate.title,
-                author = candidate.author ?: candidate.narrator ?: "BookPlayer",
+                author = candidate.author ?: candidate.narrator ?: "Shrovia",
                 playing = false,
                 position = candidate.resume_position_ms ?: 0L,
                 duration = candidate.duration_ms,
@@ -371,7 +385,7 @@ class BookPlayerWidgetProvider : AppWidgetProvider() {
         } else {
             updateAllWidgets(
                 context = context,
-                title = "BookPlayer",
+                title = "Shrovia",
                 author = "No books in library",
                 playing = false,
                 position = 0L,

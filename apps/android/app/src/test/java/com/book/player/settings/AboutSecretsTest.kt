@@ -21,11 +21,11 @@ import org.junit.Test
 class AboutSecretsTest {
 
     @Test
-    fun `release identity is v0-9 Splash`() {
-        assertEquals("0.9", BookPlayerRelease.VERSION_NAME)
-        assertEquals("Splash", BookPlayerRelease.VERSION_CODENAME)
-        assertTrue(BookPlayerRelease.VERSION_LABEL.contains("0.9"))
-        assertTrue(BookPlayerRelease.VERSION_LABEL.contains("Splash"))
+    fun `release identity is v0-1 Sravana`() {
+        assertEquals("0.1.0", BookPlayerRelease.VERSION_NAME)
+        assertEquals("Sravana", BookPlayerRelease.VERSION_CODENAME)
+        assertTrue(BookPlayerRelease.VERSION_LABEL.contains("0.1"))
+        assertTrue(BookPlayerRelease.VERSION_LABEL.contains("Sravana"))
     }
 
     @Test

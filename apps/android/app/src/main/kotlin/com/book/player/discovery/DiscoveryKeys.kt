@@ -19,21 +19,34 @@ object DiscoveryKeys {
     const val PLUGIN_GUTENDEX = "gutendex"
     const val PLUGIN_OPEN_LIBRARY = "open_library"
     const val PLUGIN_ARCHIVE_ORG = "archive_org"
+    const val PLUGIN_LIBEX = "libex"
     const val PLUGIN_RAVEBSD = "ravebsd"
     const val PLUGIN_BRIDGE = "bridge"
+    const val PLUGIN_KESTREL = "kestrel"
 
     /** Pairing settings for the self-hosted RaveBSD audiobook API. */
     const val RAVEBSD_ENDPOINT_KEY = "ravebsd_endpoint"
     const val RAVEBSD_API_KEY_KEY = "ravebsd_api_key"
 
+    /** Pairing settings for the self-hosted Kestrel streaming audio server. */
+    const val KESTREL_ENDPOINT_KEY = "kestrel_endpoint"
+    const val KESTREL_API_KEY_KEY = "kestrel_api_key"
+    const val KESTREL_TAILSCALE_SHORTCUT_KEY = "kestrel_tailscale_shortcut"
+
+    /** Discovery suppression settings to permanently hide or mark audiobooks as already listened. */
+    const val DISMISSED_BOOK_IDS_KEY = "discovery_dismissed_ids"
+    const val LISTENED_BOOK_IDS_KEY = "discovery_listened_ids"
+
     /** All clean-V0 plugin ids. Full (internal-only) sources are NOT listed here. */
     val CLEAN_PLUGIN_IDS: List<String> = listOf(
+        PLUGIN_LIBEX,
         PLUGIN_LIBRIVOX,
         PLUGIN_GUTENDEX,
         PLUGIN_OPEN_LIBRARY,
         PLUGIN_ARCHIVE_ORG,
         PLUGIN_RAVEBSD,
-        PLUGIN_BRIDGE
+        PLUGIN_BRIDGE,
+        PLUGIN_KESTREL
     )
 
     fun pluginKey(pluginId: String): String = "plugin_enabled_$pluginId"

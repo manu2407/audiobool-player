@@ -192,7 +192,7 @@ suspend fun importBackup(
     val backup = try {
         backupJson.decodeFromString(LibraryBackup.serializer(), text)
     } catch (e: Exception) {
-        throw IllegalArgumentException("Not a BookPlayer backup file", e)
+        throw IllegalArgumentException("Not a Shrovia backup file", e)
     }
     if (backup.version > LIBRARY_BACKUP_VERSION) {
         throw IllegalArgumentException("Unsupported backup version ${backup.version}")

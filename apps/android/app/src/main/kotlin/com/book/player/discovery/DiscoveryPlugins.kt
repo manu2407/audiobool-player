@@ -19,6 +19,11 @@ data class DiscoveryPluginMeta(
 object DiscoveryPlugins {
     val CLEAN: List<DiscoveryPluginMeta> = listOf(
         DiscoveryPluginMeta(
+            id = DiscoveryKeys.PLUGIN_LIBEX,
+            displayName = "Audible Catalog (Libex)",
+            description = "Open, unrestricted Audible metadata API — titles, authors, narrators, and series"
+        ),
+        DiscoveryPluginMeta(
             id = DiscoveryKeys.PLUGIN_LIBRIVOX,
             displayName = "LibriVox",
             description = "Free public-domain audiobooks, no account needed"
@@ -48,6 +53,12 @@ object DiscoveryPlugins {
             id = DiscoveryKeys.PLUGIN_BRIDGE,
             displayName = "Bridge app (local)",
             description = "Pair the open-source companion for your own Audible / Telegram library",
+            needsPairing = true
+        ),
+        DiscoveryPluginMeta(
+            id = DiscoveryKeys.PLUGIN_KESTREL,
+            displayName = "Kestrel Audio Server (self-hosted)",
+            description = "High-performance Rust audio streamer — O(1) byte-range HTTP 206 streaming for your personal library",
             needsPairing = true
         )
     )

@@ -9,6 +9,8 @@ import androidx.media3.exoplayer.ExoPlayer
 object PlayerRef {
     var player: ExoPlayer? = null
     var onJumpChapter: ((Int) -> Unit)? = null
+    var onTrackEnded: (() -> Unit)? = null
+    var onNetworkRestored: (() -> Unit)? = null
 
     fun setSkipSilence(enabled: Boolean) {
         player?.setSkipSilenceEnabled(enabled)
