@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.book.player.baselineprofile"
+    namespace = "com.shrovia.player.baselineprofile"
     compileSdk = 34
     defaultConfig {
         minSdk = 24

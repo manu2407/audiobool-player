@@ -1,4 +1,4 @@
-use audiobool_core::discovery::*;
+use shrovia_core::discovery::*;
 use std::collections::HashSet;
 
 /// A test-only catalog. No production seed data lives in the Rust crate.

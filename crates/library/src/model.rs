@@ -1,8 +1,8 @@
 //! Data model of the scanner's output, matching the shared library contract.
 //!
-//! Field-for-field this matches `audiobool-core`'s `BookSummary` (the DTO
+//! Field-for-field this matches `shrovia-core`'s `BookSummary` (the DTO
 //! Agent 1 publishes across flutter_rust_bridge). The scanner deliberately
-//! does NOT depend on `audiobool-core`: the core crate will depend on this
+//! does NOT depend on `shrovia-core`: the core crate will depend on this
 //! scanner later, so a dependency here would form a cycle. The integration PR
 //! converts `DiscoveredBook` to `BookSummary` with a trivial `From` impl.
 
@@ -46,7 +46,7 @@ pub struct DiscoveredBook {
     /// Always `None` at discovery; the database owns playback history.
     pub last_played_at: Option<i64>,
     /// Resolved chapter metadata list.
-    pub chapters: Vec<audiobool_metadata::ParsedChapter>,
+    pub chapters: Vec<shrovia_metadata::ParsedChapter>,
 }
 
 /// One file the scanner knew about from a previous scan.

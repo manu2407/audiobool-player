@@ -1,4 +1,4 @@
-use audiobool_library::scan_folder;
+use shrovia_library::scan_folder;
 use std::path::Path;
 
 fn main() {

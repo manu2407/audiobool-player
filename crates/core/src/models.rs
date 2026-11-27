@@ -1,4 +1,4 @@
-use audiobool_db::{BookRecord, BookmarkRecord, PlaybackRecord, ScanState};
+use shrovia_db::{BookRecord, BookmarkRecord, PlaybackRecord, ScanState};
 use serde::{Deserialize, Serialize};
 
 /// The stable book DTO shared with Flutter and future scanner modules.
@@ -192,8 +192,8 @@ pub struct Chapter {
     pub chapter_index: usize,
 }
 
-impl From<audiobool_db::ChapterRecord> for Chapter {
-    fn from(ch: audiobool_db::ChapterRecord) -> Self {
+impl From<shrovia_db::ChapterRecord> for Chapter {
+    fn from(ch: shrovia_db::ChapterRecord) -> Self {
         Self {
             chapter_id: ch.chapter_id,
             book_id: ch.book_id,
@@ -205,7 +205,7 @@ impl From<audiobool_db::ChapterRecord> for Chapter {
     }
 }
 
-impl From<Chapter> for audiobool_db::ChapterRecord {
+impl From<Chapter> for shrovia_db::ChapterRecord {
     fn from(ch: Chapter) -> Self {
         Self {
             chapter_id: ch.chapter_id,

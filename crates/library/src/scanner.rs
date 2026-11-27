@@ -10,11 +10,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use audiobool_fingerprinting as fingerprinting;
-use audiobool_metadata::format;
+use shrovia_fingerprinting as fingerprinting;
+use shrovia_metadata::format;
 #[cfg(test)]
-use audiobool_metadata::format::AudioFormat;
-use audiobool_metadata::parse_file;
+use shrovia_metadata::format::AudioFormat;
+use shrovia_metadata::parse_file;
 use thiserror::Error;
 use walkdir::WalkDir;
 
@@ -242,7 +242,7 @@ struct ProcessedFile {
     /// Error text from fingerprinting or parsing, whichever failed.
     failure: Option<String>,
     /// Parsed metadata; `Some` only when both fingerprint and parse succeeded.
-    metadata: Option<audiobool_metadata::ParsedMetadata>,
+    metadata: Option<shrovia_metadata::ParsedMetadata>,
 }
 
 /// Fingerprints and parses a single candidate. Never panics; every failure is
@@ -485,7 +485,7 @@ mod tests {
     pub(super) fn temp_dir(tag: &str) -> TempDir {
         static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let unique = format!(
-            "audiobool-scan-{tag}-{}-{}",
+            "shrovia-scan-{tag}-{}-{}",
             std::process::id(),
             COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         );

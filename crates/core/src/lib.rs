@@ -5,8 +5,8 @@ mod models;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use audiobool_db::{BookRecord, Database, DatabaseError, PlaybackRecord, ScanState};
-use audiobool_metadata::parse_file;
+use shrovia_db::{BookRecord, Database, DatabaseError, PlaybackRecord, ScanState};
+use shrovia_metadata::parse_file;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -47,7 +47,7 @@ impl From<DatabaseError> for CoreError {
 pub struct LibraryStore {
     database: Arc<Mutex<Database>>,
     scan_lock: Arc<Mutex<()>>,
-    watcher: Mutex<Option<audiobool_library::FolderWatcher>>,
+    watcher: Mutex<Option<shrovia_library::FolderWatcher>>,
 }
 
 impl LibraryStore {
@@ -117,7 +117,7 @@ impl LibraryStore {
             .database
             .lock()
             .map_err(|_| CoreError::DatabaseLockPoisoned)?;
-        let sort = audiobool_db::BookSort::parse(&sort).unwrap_or(audiobool_db::BookSort::AddedAt);
+        let sort = shrovia_db::BookSort::parse(&sort).unwrap_or(shrovia_db::BookSort::AddedAt);
         Ok(database
             .search_books(query.as_deref(), sort, desc, limit, offset)?
             .into_iter()
@@ -146,7 +146,7 @@ impl LibraryStore {
             .map_err(|_| CoreError::DatabaseLockPoisoned)?;
         let records = chapters
             .into_iter()
-            .map(audiobool_db::ChapterRecord::from)
+            .map(shrovia_db::ChapterRecord::from)
             .collect::<Vec<_>>();
         database.save_chapters(&book_id, &records)?;
         Ok(())
@@ -491,7 +491,7 @@ impl LibraryStore {
         if file_path.starts_with("http://") || file_path.starts_with("https://") {
             return Ok(None);
         }
-        let format = match audiobool_metadata::format::from_path(std::path::Path::new(&file_path))
+        let format = match shrovia_metadata::format::from_path(std::path::Path::new(&file_path))
         {
             Some(format) => format,
             None => return Ok(None),
@@ -499,7 +499,7 @@ impl LibraryStore {
         let path = file_path.clone();
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let peaks = audiobool_metadata::waveform::waveform_peaks(
+            let peaks = shrovia_metadata::waveform::waveform_peaks(
                 std::path::Path::new(&path),
                 format,
                 BARS,
@@ -537,12 +537,12 @@ impl LibraryStore {
         let scan_lock = Arc::clone(&self.scan_lock);
         let watched_folder = folder_path.clone();
         let watched_cache = cache_dir.clone();
-        let watcher = audiobool_library::watch_folder(
+        let watcher = shrovia_library::watch_folder(
             std::path::Path::new(&folder_path),
-            audiobool_library::DEFAULT_DEBOUNCE,
+            shrovia_library::DEFAULT_DEBOUNCE,
             move |update, cancelled| {
                 let event = match update {
-                    audiobool_library::WatchUpdate::Changed(paths) => scan_and_persist_cancellable(
+                    shrovia_library::WatchUpdate::Changed(paths) => scan_and_persist_cancellable(
                         &database,
                         &scan_lock,
                         watched_folder.clone(),
@@ -551,7 +551,7 @@ impl LibraryStore {
                     )
                     .map(|summary| summary.map(|value| LibraryWatchEvent::scanned(paths, value)))
                     .unwrap_or_else(|error| Some(LibraryWatchEvent::failed(error))),
-                    audiobool_library::WatchUpdate::Error(error) => {
+                    shrovia_library::WatchUpdate::Error(error) => {
                         Some(LibraryWatchEvent::failed(error))
                     }
                 };
@@ -668,7 +668,7 @@ fn scan_and_persist_inner(
                 let p = std::path::Path::new(&book.file_path);
                 p.starts_with(folder)
             })
-            .map(|book| audiobool_library::PriorFile {
+            .map(|book| shrovia_library::PriorFile {
                 path: std::path::PathBuf::from(&book.file_path),
                 size: book.file_size as u64,
                 modified_at: book.modified_at,
@@ -676,7 +676,7 @@ fn scan_and_persist_inner(
             })
             .collect::<Vec<_>>()
     };
-    let scan_result = audiobool_library::scan_folder(folder, cache, &prior_files, None)
+    let scan_result = shrovia_library::scan_folder(folder, cache, &prior_files, None)
         .map_err(|error| CoreError::Database(error.to_string()))?;
     if is_cancelled(cancelled) {
         return Ok(None);
@@ -830,12 +830,12 @@ fn is_cancelled(cancelled: Option<&AtomicBool>) -> bool {
 
 fn chapter_records(
     book_id: &str,
-    chapters: Vec<audiobool_metadata::ParsedChapter>,
-) -> Vec<audiobool_db::ChapterRecord> {
+    chapters: Vec<shrovia_metadata::ParsedChapter>,
+) -> Vec<shrovia_db::ChapterRecord> {
     chapters
         .into_iter()
         .enumerate()
-        .map(|(index, chapter)| audiobool_db::ChapterRecord {
+        .map(|(index, chapter)| shrovia_db::ChapterRecord {
             chapter_id: format!("{book_id}-ch-{index}"),
             book_id: book_id.to_owned(),
             title: chapter.title,
@@ -946,7 +946,7 @@ mod tests {
     fn store_scans_folder_and_persists_discovered_books() {
         let store = LibraryStore::open_in_memory().unwrap();
         let temp_dir =
-            std::env::temp_dir().join(format!("audiobool-core-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("shrovia-core-test-{}", std::process::id()));
         std::fs::create_dir_all(&temp_dir).unwrap();
 
         let summary = store
@@ -968,7 +968,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let temp_dir = std::env::temp_dir().join(format!(
-            "audiobool-core-rename-test-{}-{nonce}",
+            "shrovia-core-rename-test-{}-{nonce}",
             std::process::id()
         ));
         let library_dir = temp_dir.join("library");
@@ -1031,7 +1031,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let temp_dir = std::env::temp_dir().join(format!(
-            "audiobool-core-reparse-test-{}-{nonce}",
+            "shrovia-core-reparse-test-{}-{nonce}",
             std::process::id()
         ));
         let library_dir = temp_dir.join("library");

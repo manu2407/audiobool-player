@@ -3,7 +3,7 @@ use std::path::Path;
 fn main() {
     for path in std::env::args().skip(1) {
         let path = Path::new(&path);
-        match audiobool_metadata::embedded::embedded_chapters(path) {
+        match shrovia_metadata::embedded::embedded_chapters(path) {
             Some(chapters) if !chapters.is_empty() => {
                 println!("== {} ({} chapters)", path.display(), chapters.len());
                 for (i, c) in chapters.iter().enumerate() {

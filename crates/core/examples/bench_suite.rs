@@ -14,7 +14,7 @@
 //! 11. JNI / Serde JSON marshalling overhead
 //!
 //! Run with:
-//! cargo run --release -p audiobool_core --example bench_suite
+//! cargo run --release -p shrovia_core --example bench_suite
 
 use std::collections::HashSet;
 use std::fs::{self, File};
@@ -24,15 +24,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use audiobool_core::{BookSummary, LibraryStore};
-use audiobool_db::{BookRecord, BookSort, ChapterRecord, Database, PlaybackRecord};
-use audiobool_fingerprinting::{fingerprint_bytes, fingerprint_file};
+use shrovia_core::{BookSummary, LibraryStore};
+use shrovia_db::{BookRecord, BookSort, ChapterRecord, Database, PlaybackRecord};
+use shrovia_fingerprinting::{fingerprint_bytes, fingerprint_file};
 
-use audiobool_library::{scan_folder, watch_folder, PriorFile, WatchUpdate};
-use audiobool_metadata::chapters::resolve_chapters;
-use audiobool_metadata::embedded::embedded_chapters;
-use audiobool_metadata::format::AudioFormat;
-use audiobool_metadata::waveform::waveform_peaks;
+use shrovia_library::{scan_folder, watch_folder, PriorFile, WatchUpdate};
+use shrovia_metadata::chapters::resolve_chapters;
+use shrovia_metadata::embedded::embedded_chapters;
+use shrovia_metadata::format::AudioFormat;
+use shrovia_metadata::waveform::waveform_peaks;
 
 // --- Timing and Metric Helpers ---
 
@@ -339,7 +339,7 @@ fn bench_fingerprinting() {
     }
 
     // Disk file partial-hash vs full-hash comparison
-    let temp_dir = std::env::temp_dir().join(format!("audiobool-bench-fp-{}", std::process::id()));
+    let temp_dir = std::env::temp_dir().join(format!("shrovia-bench-fp-{}", std::process::id()));
     fs::create_dir_all(&temp_dir).unwrap();
 
     for size_mb in &[10u64, 50, 200] {
@@ -446,9 +446,9 @@ FILE "Oathbringer.mp3" MP3
         for entry in ["tagged_book.m4b", "tagged_book.mp3", "tagged_book.m4a", "tagged_book.opus"] {
             let fixture = fixtures_dir.join(entry);
             if fixture.exists() {
-                let cache_dir = std::env::temp_dir().join("audiobool-bench-cache");
+                let cache_dir = std::env::temp_dir().join("shrovia-bench-cache");
                 let stat = measure(30, || {
-                    let meta = audiobool_metadata::parse_file(&fixture, &cache_dir, "fp123").unwrap();
+                    let meta = shrovia_metadata::parse_file(&fixture, &cache_dir, "fp123").unwrap();
                     assert!(!meta.title.is_empty());
                 });
                 let label = format!("parse_file ({})", entry);
@@ -463,8 +463,8 @@ fn bench_scanner_and_watcher() {
     println!(" [5] SCANNER & WATCHER PIPELINE");
     println!("================================================================================");
 
-    let test_folder = std::env::temp_dir().join(format!("audiobool-bench-scanner-{}", std::process::id()));
-    let cache_dir = std::env::temp_dir().join(format!("audiobool-bench-cache-{}", std::process::id()));
+    let test_folder = std::env::temp_dir().join(format!("shrovia-bench-scanner-{}", std::process::id()));
+    let cache_dir = std::env::temp_dir().join(format!("shrovia-bench-cache-{}", std::process::id()));
     fs::create_dir_all(&test_folder).unwrap();
     fs::create_dir_all(&cache_dir).unwrap();
 

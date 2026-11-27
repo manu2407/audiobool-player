@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.book.player.benchmark"
+    namespace = "com.shrovia.player.benchmark"
     compileSdk = 34
 
     defaultConfig {

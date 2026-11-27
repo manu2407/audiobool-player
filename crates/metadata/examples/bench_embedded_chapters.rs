@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::io::{Seek, SeekFrom, Write};
 use std::time::Instant;
 
-use audiobool_metadata::embedded::{embedded_chapters, mp4_chapters};
+use shrovia_metadata::embedded::{embedded_chapters, mp4_chapters};
 
 fn boxed(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(8 + payload.len());
@@ -40,7 +40,7 @@ fn main() {
     assert!(media_bytes + 8 <= u32::MAX as u64);
 
     let path = std::env::temp_dir().join(format!(
-        "audiobool-chapter-benchmark-{}.m4b",
+        "shrovia-chapter-benchmark-{}.m4b",
         std::process::id()
     ));
     let mut file = File::create(&path).expect("create benchmark file");

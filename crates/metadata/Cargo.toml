@@ -1,5 +1,5 @@
 [package]
-name = "audiobool-metadata"
+name = "shrovia-metadata"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

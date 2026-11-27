@@ -10,13 +10,13 @@ fn main() {
     let folder = std::env::args()
         .nth(1)
         .expect("usage: bench_scan <folder>");
-    let cache = std::env::temp_dir().join("audiobool-bench-cache");
+    let cache = std::env::temp_dir().join("shrovia-bench-cache");
     let _ = std::fs::create_dir_all(&cache);
     let folder = Path::new(&folder);
 
     let start = Instant::now();
     let first =
-        audiobool_library::scan_folder(folder, &cache, &[], None).expect("first scan failed");
+        shrovia_library::scan_folder(folder, &cache, &[], None).expect("first scan failed");
     println!(
         "first scan: {:>10.3}s  added={} duplicates={} failures={} unchanged={}",
         start.elapsed().as_secs_f64(),
@@ -26,10 +26,10 @@ fn main() {
         first.unchanged,
     );
 
-    let prior: Vec<audiobool_library::PriorFile> = first
+    let prior: Vec<shrovia_library::PriorFile> = first
         .added
         .iter()
-        .map(|b| audiobool_library::PriorFile {
+        .map(|b| shrovia_library::PriorFile {
             path: PathBuf::from(&b.file_path),
             size: b.file_size as u64,
             modified_at: b.modified_at,
@@ -39,7 +39,7 @@ fn main() {
 
     let start = Instant::now();
     let second =
-        audiobool_library::scan_folder(folder, &cache, &prior, None).expect("rescan failed");
+        shrovia_library::scan_folder(folder, &cache, &prior, None).expect("rescan failed");
     println!(
         "rescan:       {:>10.3}s  unchanged={} added={} removed={}",
         start.elapsed().as_secs_f64(),

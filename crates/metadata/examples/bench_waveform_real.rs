@@ -1,4 +1,4 @@
-use audiobool_metadata::{format, waveform};
+use shrovia_metadata::{format, waveform};
 use std::time::Instant;
 
 fn run(label: &str, path: &std::path::Path) {

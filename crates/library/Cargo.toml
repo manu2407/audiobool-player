@@ -1,12 +1,12 @@
 [package]
-name = "audiobool-library"
+name = "shrovia-library"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
-audiobool-fingerprinting.workspace = true
-audiobool-metadata.workspace = true
+shrovia-fingerprinting.workspace = true
+shrovia-metadata.workspace = true
 notify.workspace = true
 serde.workspace = true
 thiserror.workspace = true

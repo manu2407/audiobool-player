@@ -1,11 +1,11 @@
 //! Measures what "loading chapters/bookmarks/waveform again" actually costs
 //! from the existing SQLite cache — the thing a zip+TTL layer was proposed to replace.
-use audiobool_db::{ChapterRecord, Database};
+use shrovia_db::{ChapterRecord, Database};
 use std::time::Instant;
 
 fn main() {
     let mut db = Database::open_in_memory().unwrap();
-    let book = audiobool_db::BookRecord {
+    let book = shrovia_db::BookRecord {
         book_id: "b1".into(), file_path: "/x.m4b".into(), fingerprint: "f".into(),
         title: "T".into(), author: None, album: None, narrator: None, series: None,
         series_position: None, publisher: None, genre: None, year: None, description: None,

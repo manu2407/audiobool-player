@@ -1,9 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-# Build, test, package, and deploy BookPlayer Android release APK to kestrel-server.
+# Build, test, package, and deploy Shrovia Android release APK to kestrel-server.
 # Prerequisite: bump versionCode + versionName in apps/android/app/build.gradle.kts
-# and BookPlayerRelease.VERSION_CODE in AboutSecrets.kt, and update
+# and ShroviaRelease.VERSION_CODE in AboutSecrets.kt, and update
 # /usr/local/share/kestrel/web/app-version.json on kestrel-server.
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

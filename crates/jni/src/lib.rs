@@ -1,4 +1,4 @@
-use audiobool_core::{LibraryFolder, LibraryStore, PlaybackState};
+use shrovia_core::{LibraryFolder, LibraryStore, PlaybackState};
 use jni::objects::{JClass, JString, JObject, GlobalRef};
 use jni::sys::{jstring, jint, jboolean, JNI_VERSION_1_6};
 use jni::{JNIEnv, JavaVM};
@@ -78,7 +78,7 @@ fn get_store() -> Result<&'static LibraryStore, String> {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_openLibraryStore(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_openLibraryStore(
     mut env: JNIEnv,
     _class: JClass,
     path: JString,
@@ -103,7 +103,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_openLibraryStore
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_listBooks(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_listBooks(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
@@ -114,7 +114,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_listBooks(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_bookDetails(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_bookDetails(
     mut env: JNIEnv,
     _class: JClass,
     book_id: JString,
@@ -127,7 +127,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_bookDetails(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_searchBooks(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_searchBooks(
     mut env: JNIEnv,
     _class: JClass,
     query: JString,
@@ -141,7 +141,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_searchBooks(
     } else {
         match get_string(&mut env, &query) {
             Ok(v) => Some(v),
-            Err(e) => return to_json_jstring::<Option<Vec<audiobool_core::BookSummary>>>(&mut env, Err(e)),
+            Err(e) => return to_json_jstring::<Option<Vec<shrovia_core::BookSummary>>>(&mut env, Err(e)),
         }
     };
     let result = get_string(&mut env, &sort).and_then(|sort| {
@@ -156,7 +156,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_searchBooks(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_listChapters(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_listChapters(
     mut env: JNIEnv,
     _class: JClass,
     book_id: JString,
@@ -170,7 +170,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_listChapters(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_resumePlayback(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_resumePlayback(
     mut env: JNIEnv,
     _class: JClass,
     book_id: JString,
@@ -186,7 +186,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_resumePlayback(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_preparePlayback(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_preparePlayback(
     mut env: JNIEnv,
     _class: JClass,
     book_id: JString,
@@ -206,7 +206,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_preparePlayback(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_savePlaybackState(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_savePlaybackState(
     mut env: JNIEnv,
     _class: JClass,
     book_id: JString,
@@ -230,7 +230,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_savePlaybackStat
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_savePlaybackSpeed(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_savePlaybackSpeed(
     mut env: JNIEnv,
     _class: JClass,
     book_id: JString,
@@ -246,7 +246,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_savePlaybackSpee
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_setFavorite(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_setFavorite(
     mut env: JNIEnv,
     _class: JClass,
     book_id: JString,
@@ -262,7 +262,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_setFavorite(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_playbackSpeed(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_playbackSpeed(
     mut env: JNIEnv,
     _class: JClass,
     book_id: JString,
@@ -276,7 +276,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_playbackSpeed(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_addBookmark(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_addBookmark(
     mut env: JNIEnv,
     _class: JClass,
     book_id: JString,
@@ -300,7 +300,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_addBookmark(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_listBookmarks(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_listBookmarks(
     mut env: JNIEnv,
     _class: JClass,
     book_id: JString,
@@ -314,7 +314,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_listBookmarks(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_deleteBookmark(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_deleteBookmark(
     mut env: JNIEnv,
     _class: JClass,
     id: i64,
@@ -327,7 +327,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_deleteBookmark(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_setSetting(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_setSetting(
     mut env: JNIEnv,
     _class: JClass,
     key: JString,
@@ -345,7 +345,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_setSetting(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_setting(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_setting(
     mut env: JNIEnv,
     _class: JClass,
     key: JString,
@@ -358,7 +358,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_setting(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_allSettings(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_allSettings(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
@@ -369,7 +369,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_allSettings(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_libraryFolder(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_libraryFolder(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
@@ -380,7 +380,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_libraryFolder(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_setLibraryFolder(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_setLibraryFolder(
     mut env: JNIEnv,
     _class: JClass,
     path: JString,
@@ -397,7 +397,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_setLibraryFolder
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_waveformForBook(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_waveformForBook(
     mut env: JNIEnv,
     _class: JClass,
     book_id: JString,
@@ -411,7 +411,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_waveformForBook(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_startWatchLibrary(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_startWatchLibrary(
     mut env: JNIEnv,
     _class: JClass,
     folder_path: JString,
@@ -456,7 +456,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_startWatchLibrar
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_stopWatchLibrary(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_stopWatchLibrary(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
@@ -471,7 +471,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_stopWatchLibrary
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_generateWaveform(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_generateWaveform(
     mut env: JNIEnv,
     _class: JClass,
     book_id: JString,
@@ -486,14 +486,14 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_generateWaveform
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_upsertBook(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_upsertBook(
     mut env: JNIEnv,
     _class: JClass,
     book_json: JString,
 ) -> jstring {
     let result = (|| -> Result<String, String> {
         let json_str = get_string(&mut env, &book_json)?;
-        let summary: audiobool_core::BookSummary = serde_json::from_str(&json_str)
+        let summary: shrovia_core::BookSummary = serde_json::from_str(&json_str)
             .map_err(|e| format!("Failed to parse BookSummary: {e}"))?;
         let store = get_store()?;
         store.upsert_book(summary).map_err(|e| e.to_string())?;
@@ -504,7 +504,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_upsertBook(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_removeFile(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_removeFile(
     mut env: JNIEnv,
     _class: JClass,
     file_path: JString,
@@ -520,7 +520,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_removeFile(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_saveChapters(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_saveChapters(
     mut env: JNIEnv,
     _class: JClass,
     book_id: JString,
@@ -529,7 +529,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_saveChapters(
     let result = (|| -> Result<String, String> {
         let id = get_string(&mut env, &book_id)?;
         let json_str = get_string(&mut env, &chapters_json)?;
-        let chapters: Vec<audiobool_core::Chapter> = serde_json::from_str(&json_str)
+        let chapters: Vec<shrovia_core::Chapter> = serde_json::from_str(&json_str)
             .map_err(|e| format!("Failed to parse chapters: {e}"))?;
         let store = get_store()?;
         store.save_chapters(id, chapters).map_err(|e| e.to_string())?;
@@ -540,7 +540,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_saveChapters(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_saveBookDownload(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_saveBookDownload(
     mut env: JNIEnv,
     _class: JClass,
     book_id: JString,
@@ -564,7 +564,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_saveBookDownload
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_removeBookDownload(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_removeBookDownload(
     mut env: JNIEnv,
     _class: JClass,
     book_id: JString,
@@ -580,7 +580,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_removeBookDownlo
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_getBookDownload(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_getBookDownload(
     mut env: JNIEnv,
     _class: JClass,
     book_id: JString,
@@ -608,7 +608,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_getBookDownload(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_listDownloadedBookIds(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_listDownloadedBookIds(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
@@ -621,7 +621,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_listDownloadedBo
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_listBookDownloads(
+pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_listBookDownloads(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {

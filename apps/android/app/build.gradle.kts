@@ -9,7 +9,7 @@ plugins {
 }
 
 android {
-    namespace = "com.book.player"
+    namespace = "com.shrovia.player"
     compileSdk = 34
 
     // Signing: release uses keystore.properties + release.jks (generated 2026-09-02, RSA 4096, valid until 2054).

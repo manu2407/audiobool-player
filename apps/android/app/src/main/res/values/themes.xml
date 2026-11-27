@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.BookPlayer" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.Shrovia" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">#0F1115</item>
         <item name="android:statusBarColor">#0F1115</item>
         <item name="android:navigationBarColor">#0F1115</item>

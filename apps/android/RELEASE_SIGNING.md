@@ -1,4 +1,4 @@
-# RELEASE SIGNING — com.book.player
+# RELEASE SIGNING — com.shrovia.player
 
 > **This file is safe to commit (no secrets). Secrets are in `release.jks` + `keystore.properties` which are gitignored. Back those two files up now.**
 
@@ -18,7 +18,7 @@ keyPassword=<20-char>     # see keystore.properties / KEYS_TMP.md
 ```
 
 ## Why this key is forever
-- `packageName + signature` = app identity. New key = Play/phone rejects update → users must uninstall and lose `bookplayer.sqlite`.
+- `packageName + signature` = app identity. New key = Play/phone rejects update → users must uninstall and lose `shrovia.sqlite`.
 - Play App Signing will hold the *app signing key* after you opt in; you only hold the *upload key* (same file). Lose upload key → reset via Play Console in 1-2 days.
 
 ## How to safeguard

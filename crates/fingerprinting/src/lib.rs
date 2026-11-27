@@ -300,7 +300,7 @@ mod tests {
     pub(super) fn temp_dir(tag: &str) -> TempDir {
         static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let unique = format!(
-            "audiobool-test-{tag}-{}-{}",
+            "shrovia-test-{tag}-{}-{}",
             std::process::id(),
             COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         );

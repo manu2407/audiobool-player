@@ -6,14 +6,14 @@
 //! 2. book path lookup: full-table `list_books` scan vs indexed `book_file_path`
 //! 3. `save_chapters` throughput with the prepared-statement cache
 //!
-//! Run: cargo run --release -p audiobool-db --example bench_queries
+//! Run: cargo run --release -p shrovia-db --example bench_queries
 
 use std::time::Instant;
 
-use audiobool_db::{ChapterRecord, Database};
+use shrovia_db::{ChapterRecord, Database};
 
-fn book(id: usize) -> audiobool_db::BookRecord {
-    audiobool_db::BookRecord {
+fn book(id: usize) -> shrovia_db::BookRecord {
+    shrovia_db::BookRecord {
         book_id: format!("book-{id:06}"),
         file_path: format!("/library/book-{id:06}.m4b"),
         fingerprint: format!("fp-{id:06}"),

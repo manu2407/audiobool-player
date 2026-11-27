@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use audiobool_library::{watch_folder, WatchUpdate};
+use shrovia_library::{watch_folder, WatchUpdate};
 
 const FILE_COUNT: usize = 1_000;
 
@@ -12,7 +12,7 @@ fn main() {
         .expect("clock should be after Unix epoch")
         .as_nanos();
     let folder = std::env::temp_dir().join(format!(
-        "audiobool-watch-benchmark-{}-{nonce}",
+        "shrovia-watch-benchmark-{}-{nonce}",
         std::process::id()
     ));
     std::fs::create_dir(&folder).expect("create benchmark folder");

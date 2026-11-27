@@ -1,13 +1,13 @@
 //! Diagnostic tool: decodes an audiobook and reports waveform extraction
 //! timing plus peak statistics.
 //!
-//! Usage: cargo run -q -p audiobool-metadata --example waveform -- <path> [bars]
+//! Usage: cargo run -q -p shrovia-metadata --example waveform -- <path> [bars]
 
 use std::path::PathBuf;
 use std::time::Instant;
 
-use audiobool_metadata::format::from_path;
-use audiobool_metadata::waveform::waveform_peaks;
+use shrovia_metadata::format::from_path;
+use shrovia_metadata::waveform::waveform_peaks;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

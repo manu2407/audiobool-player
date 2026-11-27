@@ -1,5 +1,5 @@
 [package]
-name = "audiobool_core"
+name = "shrovia_core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,15 +11,15 @@ crate-type = ["rlib"]
 discovery = []
 
 [dependencies]
-audiobool-db.workspace = true
-audiobool-library.workspace = true
-audiobool-metadata.workspace = true
+shrovia-db.workspace = true
+shrovia-library.workspace = true
+shrovia-metadata.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-audiobool-fingerprinting.workspace = true
+shrovia-fingerprinting.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
 

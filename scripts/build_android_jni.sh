@@ -50,15 +50,15 @@ for i in "${!TARGETS[@]}"; do
     echo "Building for $TARGET ($RUST_TARGET)..."
     echo "--------------------------------------------------"
 
-    cargo ndk -t "$RUST_TARGET" build --release -p audiobool_jni
+    cargo ndk -t "$RUST_TARGET" build --release -p shrovia_jni
 
     mkdir -p "$JNI_LIBS_DIR/$TARGET"
-    cp "$PROJECT_ROOT/target/$RUST_TARGET/release/libaudiobool_jni.so" "$JNI_LIBS_DIR/$TARGET/"
+    cp "$PROJECT_ROOT/target/$RUST_TARGET/release/libshrovia_jni.so" "$JNI_LIBS_DIR/$TARGET/"
     if [ -x "$LLVM_STRIP" ]; then
-        "$LLVM_STRIP" --strip-all "$JNI_LIBS_DIR/$TARGET/libaudiobool_jni.so"
+        "$LLVM_STRIP" --strip-all "$JNI_LIBS_DIR/$TARGET/libshrovia_jni.so"
     fi
 
-    echo "Done: $JNI_LIBS_DIR/$TARGET/libaudiobool_jni.so ($(du -h "$JNI_LIBS_DIR/$TARGET/libaudiobool_jni.so" | cut -f1))"
+    echo "Done: $JNI_LIBS_DIR/$TARGET/libshrovia_jni.so ($(du -h "$JNI_LIBS_DIR/$TARGET/libshrovia_jni.so" | cut -f1))"
 done
 
 echo "--------------------------------------------------"

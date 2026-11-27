@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# benchmark.sh — fast adb harness for com.book.player on emulator-5554 / any adb device.
+# benchmark.sh — fast adb harness for com.shrovia.player on emulator-5554 / any adb device.
 # Covers BENCHMARKS.md §3, §5 gate without needing a full Macrobenchmark compile.
 # Usage:
 #   bash apps/android/benchmark.sh                  # default 5 cold runs + warm + mem + gfx + scroll
@@ -9,7 +9,7 @@
 set -euo pipefail
 
 PKG="com.SHROVIA.player"
-ACT="com.SHROVIA.player/com.book.player.MainActivity"
+ACT="com.SHROVIA.player/com.shrovia.player.MainActivity"
 DEVICE="${ANDROID_SERIAL:-emulator-5554}"
 RUNS=5
 QUICK=0
@@ -83,7 +83,7 @@ $ADB shell pidof "$PKG" | tr -d '\r' | xargs echo "pid after monkey:"
 
 sec "Perfetto quick trace hint"
 echo "  For frame-accurate trace:  ./gradlew :benchmark:connectedBenchmarkAndroidTest"
-echo "  For baseline profile:      ./gradlew :baselineprofile:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.book.player.baselineprofile.BaselineProfileGenerator"
-echo "  Then: adb pull /storage/emulated/0/Android/media/com.book.player/.../baseline-prof.txt app/src/main/"
+echo "  For baseline profile:      ./gradlew :baselineprofile:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.shrovia.player.baselineprofile.BaselineProfileGenerator"
+echo "  Then: adb pull /storage/emulated/0/Android/media/com.shrovia.player/.../baseline-prof.txt app/src/main/"
 
 sec "Done — see BENCHMARKS.md §3 budgets: cold<1500 warm<500 search<100 pause<30 resume<100"

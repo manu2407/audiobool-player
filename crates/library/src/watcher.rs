@@ -266,7 +266,7 @@ mod tests {
     #[test]
     fn rejects_missing_and_non_directory_roots() {
         let missing = std::env::temp_dir().join(format!(
-            "audiobool-missing-watch-root-{}",
+            "shrovia-missing-watch-root-{}",
             std::process::id()
         ));
         assert!(matches!(
@@ -275,7 +275,7 @@ mod tests {
         ));
 
         let file =
-            std::env::temp_dir().join(format!("audiobool-watch-file-{}", std::process::id()));
+            std::env::temp_dir().join(format!("shrovia-watch-file-{}", std::process::id()));
         std::fs::write(&file, b"not a directory").unwrap();
         assert!(matches!(
             watch_folder(&file, Duration::ZERO, |_, _| {}),
@@ -291,7 +291,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let folder = std::env::temp_dir().join(format!(
-            "audiobool-native-watch-{}-{nonce}",
+            "shrovia-native-watch-{}-{nonce}",
             std::process::id()
         ));
         std::fs::create_dir(&folder).unwrap();
@@ -318,7 +318,7 @@ mod tests {
     #[test]
     fn dropping_a_busy_watcher_is_immediate_and_cancels_its_callback() {
         let folder = std::env::temp_dir().join(format!(
-            "audiobool-busy-watch-{}-{}",
+            "shrovia-busy-watch-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
