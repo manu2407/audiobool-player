@@ -32,16 +32,19 @@ class HistoryViewModel(
                 var finished = 0
                 var inProgress = 0
                 for (book in recent) {
-                    val resume = repo?.resumePlayback(book.book_id, 0L)
-                    if (resume != null && resume.duration_ms > 0) {
-                        val progress = resume.saved_position_ms.toDouble() / resume.duration_ms
-                        if (progress >= 0.98) {
-                            finished++
+                    val savedPos = book.resume_position_ms
+                    val duration = book.duration_ms
+                    if (savedPos != null && duration > 0L) {
+                        val progress = savedPos.toDouble() / duration
+                        if (progress >= 0.98) finished++ else inProgress++
+                    } else {
+                        val resume = repo?.resumePlayback(book.book_id, 0L)
+                        if (resume != null && resume.duration_ms > 0) {
+                            val progress = resume.saved_position_ms.toDouble() / resume.duration_ms
+                            if (progress >= 0.98) finished++ else inProgress++
                         } else {
                             inProgress++
                         }
-                    } else {
-                        inProgress++
                     }
                 }
 

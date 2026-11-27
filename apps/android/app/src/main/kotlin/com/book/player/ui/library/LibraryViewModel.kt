@@ -131,14 +131,15 @@ class LibraryViewModel(
 
         // Text search + sort run in SQL (debounced so fast typing issues one
         // query); category stays a cheap in-memory filter on the result.
-        // repository.books is a key so watcher-driven changes re-query too.
+        // libraryRevision only ticks on catalog mutations (scan, import, delete,
+        // Kestrel sync), never on playback position saves.
         val searchedFlow = combine(
             _uiState.map { it.searchQuery }.distinctUntilChanged().debounce(180),
             _uiState.map { it.sortOption }.distinctUntilChanged(),
             refreshTick,
-            repository.books
-        ) { query, sort, _, allBooks -> Triple(query, sort, allBooks) }
-            .flatMapLatest { (query, sort, allBooks) ->
+            repository.libraryRevision
+        ) { query, sort, _, _ -> query to sort }
+            .flatMapLatest { (query, sort) ->
                 flow {
                     val (column, desc) = sort.toSql()
                     val trimmed = query.trim()
@@ -151,7 +152,7 @@ class LibraryViewModel(
                         } else {
                             // Instant in-memory fallback matching title, author, narrator or file path
                             val needle = trimmed.lowercase()
-                            val fallback = allBooks.filter { book ->
+                            val fallback = repository.books.value.filter { book ->
                                 book.title.lowercase().contains(needle) ||
                                 (book.author?.lowercase()?.contains(needle) == true) ||
                                 (book.narrator?.lowercase()?.contains(needle) == true) ||
@@ -204,17 +205,17 @@ class LibraryViewModel(
         // Warm the playback-prep cache for upcoming books so first taps are instant.
         viewModelScope.launch {
             uiState
-                .map { it.filteredBooks }
+                .map { state -> state.filteredBooks.take(30).map { it.book_id } }
                 .distinctUntilChanged()
                 .debounce(300)
-                .collect { books ->
-                    books.take(30).forEach { book ->
-                        if (PlaybackPrepCache.get(book.book_id) == null) {
+                .collect { bookIds ->
+                    bookIds.forEach { bookId ->
+                        if (PlaybackPrepCache.get(bookId) == null) {
                             repository.preparePlayback(
-                                book.book_id,
+                                bookId,
                                 PlaybackPrepCache.REWIND_KEY,
                                 PlaybackPrepCache.DEFAULT_REWIND_MS
-                            )?.let { PlaybackPrepCache.put(book.book_id, it) }
+                            )?.let { PlaybackPrepCache.put(bookId, it) }
                         }
                     }
                 }

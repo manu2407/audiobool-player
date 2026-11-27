@@ -1,6 +1,8 @@
 package com.book.player.library
 
 import com.book.player.model.BookSummary
+import com.book.player.repository.PlaybackProgress
+import com.book.player.repository.mergeProgressIntoBooks
 import com.book.player.ui.library.LibraryCategory
 import com.book.player.ui.library.SortOption
 import com.book.player.ui.library.bookProgress
@@ -109,5 +111,22 @@ class LibraryProgressTest {
         assertEquals("author" to false, SortOption.Author.toSql())
         assertEquals("duration_ms" to true, SortOption.Duration.toSql())
         assertEquals("file_size" to true, SortOption.Size.toSql())
+    }
+
+    @Test
+    fun `mergeProgressIntoBooks overlays only books with buffered progress`() {
+        val original = listOf(
+            book(position = 100L, lastPlayed = 10L).copy(book_id = "b1"),
+            book(position = 500L, lastPlayed = 20L).copy(book_id = "b2")
+        )
+        val merged = mergeProgressIntoBooks(
+            original,
+            mapOf("b1" to PlaybackProgress("b1", positionMs = 45_000L, durationMs = 3_600_000L, updatedAt = 999L))
+        )
+        assertEquals(2, merged.size)
+        assertEquals(45_000L, merged[0].resume_position_ms)
+        assertEquals(999L, merged[0].last_played_at)
+        assertEquals(500L, merged[1].resume_position_ms)
+        assertEquals(20L, merged[1].last_played_at)
     }
 }

@@ -44,6 +44,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.book.player.playback.PlayerController
 import com.book.player.ui.audio.AudioEnhancementsScreen
@@ -150,7 +152,23 @@ class MainActivity : ComponentActivity() {
                 var replayOnboarding by remember { mutableStateOf(false) }
                 val showOnboarding = (settingsState.onboardingLoaded && !settingsState.onboardingCompleted) || replayOnboarding
 
-                val libraryBooks by repository.books.collectAsState()
+                // Refresh displayed last-played/progress only at explicit boundaries
+                // (leaving Player, visiting Home/History/Library, or Activity ON_RESUME),
+                // never on 2-second playback save ticks.
+                LaunchedEffect(currentScreen) {
+                    if (currentScreen != Screen.Player) {
+                        repository.syncProgressIntoBooksIfDirty()
+                    }
+                }
+                DisposableEffect(this@MainActivity) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            repository.syncProgressIntoBooksIfDirty()
+                        }
+                    }
+                    lifecycle.addObserver(observer)
+                    onDispose { lifecycle.removeObserver(observer) }
+                }
 
                 LaunchedEffect(settingsState.onboardingLoaded, settingsState.onboardingCompleted) {
                     if (settingsState.onboardingLoaded && settingsState.onboardingCompleted) {
@@ -305,13 +323,14 @@ class MainActivity : ComponentActivity() {
                     BackHandler { showStats = false }
                 }
                 // Notification/lockscreen/widget tap: jump straight to the Player screen.
-                LaunchedEffect(pendingOpenPlayer.value, libraryBooks) {
+                LaunchedEffect(pendingOpenPlayer.value) {
                     if (pendingOpenPlayer.value) {
-                        if (playerController.currentBook.value == null && libraryBooks.isNotEmpty()) {
-                            val candidate = libraryBooks.filter { (it.last_played_at ?: 0L) > 0L }
+                        val snapshot = repository.books.value
+                        if (playerController.currentBook.value == null && snapshot.isNotEmpty()) {
+                            val candidate = snapshot.filter { (it.last_played_at ?: 0L) > 0L }
                                 .maxByOrNull { it.last_played_at ?: 0L }
-                                ?: libraryBooks.maxByOrNull { it.added_at }
-                                ?: libraryBooks.firstOrNull()
+                                ?: snapshot.maxByOrNull { it.added_at }
+                                ?: snapshot.firstOrNull()
                             candidate?.let { playerController.loadBook(it) }
                         }
                         navigateToScreen(Screen.Player)
@@ -399,8 +418,9 @@ class MainActivity : ComponentActivity() {
                         } else if (showMediaButtons) {
                             MediaButtonRemapScreen(onBackClick = { showMediaButtons = false })
                         } else if (showStats) {
+                            val statsBooks by repository.books.collectAsState()
                             StatsScreen(
-                                books = libraryBooks,
+                                books = statsBooks,
                                 onBackClick = { showStats = false }
                             )
                         } else {
@@ -411,8 +431,9 @@ class MainActivity : ComponentActivity() {
                             ) { page ->
                                 when (visibleScreens[page]) {
                                     Screen.Home -> {
+                                        val homeBooks by repository.books.collectAsState()
                                         com.book.player.ui.home.HomeScreen(
-                                            books = libraryBooks,
+                                            books = homeBooks,
                                             averageSpeed = settingsState.defaultSpeed,
                                             onPlayBook = { book ->
                                                 playerController.loadBook(book)
@@ -460,6 +481,7 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     Screen.Settings -> {
+                                        val cleanupBooks by repository.books.collectAsState()
                                         SettingsScreen(
                                             viewModel = settingsViewModel,
                                             onFolderClick = { pickFolder() },
@@ -476,7 +498,7 @@ class MainActivity : ComponentActivity() {
                                             isProForAudio = true,
                                             onShowChapterMarksChanged = { playerController.setShowChapterMarks(it) },
                                             onSkipSilenceDefaultChanged = { playerController.setDefaultSkipSilence(it) },
-                                            booksForCleanup = libraryBooks,
+                                            booksForCleanup = cleanupBooks,
                                             onCleanupRescan = {
                                                 libraryViewModel.refreshBooks()
                                                 scope.launch {

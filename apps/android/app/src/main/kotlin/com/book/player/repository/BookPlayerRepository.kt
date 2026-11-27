@@ -12,6 +12,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -38,6 +39,13 @@ data class BookDownloadEntry(
     val downloaded_at: Long
 )
 
+data class PlaybackProgress(
+    val bookId: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAt: Long
+)
+
 class BookPlayerRepository(
     private val dbPath: String,
     private val cacheDir: String,
@@ -57,6 +65,15 @@ class BookPlayerRepository(
 
     private val _books = MutableStateFlow<List<BookSummary>>(emptyList())
     override val books: StateFlow<List<BookSummary>> = _books.asStateFlow()
+
+    private val _libraryRevision = MutableStateFlow(0L)
+    val libraryRevision: StateFlow<Long> = _libraryRevision.asStateFlow()
+
+    private val _playbackProgress = MutableStateFlow<Map<String, PlaybackProgress>>(emptyMap())
+    val playbackProgress: StateFlow<Map<String, PlaybackProgress>> = _playbackProgress.asStateFlow()
+
+    @Volatile
+    private var hasPendingProgressSync: Boolean = false
 
     private val _downloadedBookIds = MutableStateFlow<Set<String>>(emptySet())
     val downloadedBookIds: StateFlow<Set<String>> = _downloadedBookIds.asStateFlow()
@@ -112,6 +129,8 @@ class BookPlayerRepository(
             }
             healMissingCovers(filtered)
             _books.value = filtered
+            _libraryRevision.update { it + 1 }
+            hasPendingProgressSync = false
             Log.i("BookPlayer", "fetchBooks: fast-loaded ${_books.value.size} books into repository state")
 
             // 2. Sync Kestrel books in background if enabled
@@ -179,6 +198,8 @@ class BookPlayerRepository(
                     }
                     healMissingCovers(merged)
                     _books.value = merged
+                    _libraryRevision.update { it + 1 }
+                    hasPendingProgressSync = false
                 } else {
                     Log.w("BookPlayer", "fetchBooks: unable to reach any Kestrel endpoint")
                 }
@@ -425,10 +446,26 @@ class BookPlayerRepository(
         withContext(Dispatchers.IO) {
             val now = System.currentTimeMillis()
             NativeBridge.savePlaybackState(bookId, positionMs, durationMs, now)
-            _books.value = _books.value.map { book ->
-                if (book.book_id == bookId) book.copy(last_played_at = now) else book
+            hasPendingProgressSync = true
+            _playbackProgress.update { current ->
+                current + (bookId to PlaybackProgress(bookId, positionMs, durationMs, now))
             }
         }
+    }
+
+    /**
+     * Merges buffered playback progress into [books] on explicit boundary transitions
+     * (tab switch / lifecycle resume) without bumping [libraryRevision] or running SQL.
+     */
+    fun syncProgressIntoBooksIfDirty() {
+        if (!hasPendingProgressSync) return
+        val progressById = _playbackProgress.value
+        if (progressById.isEmpty()) {
+            hasPendingProgressSync = false
+            return
+        }
+        hasPendingProgressSync = false
+        _books.update { list -> mergeProgressIntoBooks(list, progressById) }
     }
 
     override suspend fun fetchBookmarks(bookId: String): List<Bookmark> = withContext(Dispatchers.IO) {
@@ -490,5 +527,20 @@ class BookPlayerRepository(
         } catch (e: Exception) {
             null
         }
+    }
+}
+
+/** Pure helper: overlays buffered playback positions/timestamps onto a book list without touching catalog order. */
+internal fun mergeProgressIntoBooks(
+    books: List<BookSummary>,
+    progressById: Map<String, PlaybackProgress>
+): List<BookSummary> {
+    if (progressById.isEmpty()) return books
+    return books.map { book ->
+        val p = progressById[book.book_id] ?: return@map book
+        book.copy(
+            last_played_at = maxOf(book.last_played_at ?: 0L, p.updatedAt),
+            resume_position_ms = p.positionMs
+        )
     }
 }
