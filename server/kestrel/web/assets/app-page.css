@@ -590,6 +590,169 @@
   color: #938eb8;
 }
 
+/* v0.5 vs v0.1 Benchmark Grid */
+.sv-bench-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  margin-bottom: 0.5rem;
+}
+
+.sv-bench-kicker {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.69rem;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #67e8f9;
+  margin-bottom: 0.28rem;
+}
+
+.sv-bench-tabs {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 0.25rem;
+  border-radius: 12px;
+  background: rgba(11, 9, 26, 0.9);
+  border: 1px solid rgba(167, 139, 250, 0.22);
+  gap: 0.25rem;
+}
+
+.sv-bench-tab {
+  min-height: 36px;
+  padding: 0.42rem 0.9rem;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: #a9a4ce;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.sv-bench-tab:hover {
+  color: #ffffff;
+}
+
+.sv-bench-tab.active {
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.48), rgba(8, 145, 178, 0.42));
+  color: #f8fafc;
+  box-shadow: inset 0 0 0 1px rgba(103, 232, 249, 0.32);
+}
+
+.sv-bench-caption {
+  margin: 0 0 0.95rem;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.73rem;
+  color: #938eb8;
+}
+
+.sv-bench-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+}
+
+.sv-bench-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.72rem;
+  padding: 1.05rem 1.1rem;
+  border-radius: 18px;
+  background:
+    radial-gradient(200px 110px at 100% 0%, rgba(34, 211, 238, 0.08), transparent 70%),
+    rgba(11, 9, 26, 0.88);
+  border: 1px solid rgba(167, 139, 250, 0.2);
+}
+
+.sv-bench-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sv-bench-label {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #f8fafc;
+  line-height: 1.3;
+}
+
+.sv-bench-delta {
+  flex-shrink: 0;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.67rem;
+  font-weight: 700;
+  padding: 0.2rem 0.52rem;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.34);
+  color: #6ee7b7;
+  white-space: nowrap;
+}
+
+.sv-bench-bars {
+  display: grid;
+  gap: 0.48rem;
+}
+
+.sv-bench-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 68px;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.sv-bench-ver {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.sv-bench-ver.is-old { color: #94a3b8; }
+.sv-bench-ver.is-new { color: #67e8f9; }
+
+.sv-bench-rail {
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+
+.sv-bench-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.sv-bench-fill.is-old {
+  background: rgba(148, 163, 184, 0.45);
+}
+
+.sv-bench-fill.is-new {
+  background: linear-gradient(90deg, #8b5cf6, #22d3ee);
+  box-shadow: 0 0 12px rgba(34, 211, 238, 0.45);
+}
+
+.sv-bench-val {
+  text-align: right;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.74rem;
+  white-space: nowrap;
+}
+
+.sv-bench-val.is-old { color: #94a3b8; }
+.sv-bench-val.is-new { color: #ffffff; font-weight: 700; }
+
+.sv-bench-note {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.48;
+  color: #9e98c6;
+}
+
 /* Tablet & Desktop Enhancements */
 @media (min-width: 640px) {
   .sv-shell {
@@ -614,6 +777,14 @@
   .sv-endpoint-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .sv-bench-head {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+  .sv-bench-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .sv-notes-toggle {
     width: auto;
     padding: 0 1.15rem;
@@ -633,6 +804,9 @@
     padding: 1rem 0 1.5rem;
   }
   .sv-rail {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .sv-bench-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
