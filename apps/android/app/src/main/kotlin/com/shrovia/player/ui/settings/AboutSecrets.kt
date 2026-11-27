@@ -1,17 +1,16 @@
 package com.shrovia.player.ui.settings
 
+import com.shrovia.player.BuildConfig
+
 /**
- * Release identity — single source of truth for every user-visible version
- * string. Codename scheme: the Hidden Levels. Each release is named after one
- * of gaming's legendary secrets, because the About page is our splash screen:
- * rarely visited, obsessively rewarded. 0.9.0 "Splash" honors Minecraft's
- * yellow title text — small, bouncing, beloved only by whoever finds it.
+ * Release identity — single source of truth derived from Gradle [BuildConfig]
+ * for every user-visible version string and the in-app update checker.
  */
 object ShroviaRelease {
-    const val VERSION_CODE = 11
-    const val VERSION_NAME = "0.1.0"
+    val VERSION_CODE: Int get() = BuildConfig.VERSION_CODE
+    val VERSION_NAME: String get() = BuildConfig.VERSION_NAME
     const val VERSION_CODENAME = "Sravana"
-    const val VERSION_LABEL = "v0.1 \"Sravana\""
+    val VERSION_LABEL: String get() = "v$VERSION_NAME \"$VERSION_CODENAME\""
 }
 
 /** The five secrets buried in the About goldmine. */

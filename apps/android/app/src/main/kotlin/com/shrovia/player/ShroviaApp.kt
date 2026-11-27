@@ -58,6 +58,9 @@ class ShroviaApp : Application(), ImageLoaderFactory {
     lateinit var downloadManager: BookDownloadManager
         private set
 
+    lateinit var graph: AppGraph
+        private set
+
     override fun onCreate() {
         super.onCreate()
         getOrCreateHttpClient()
@@ -72,6 +75,7 @@ class ShroviaApp : Application(), ImageLoaderFactory {
         AudioEngine.init(this, repository)
         playbackManager = PlaybackManager(this)
         downloadManager = BookDownloadManager(this, repository)
+        graph = AppGraph(this, repository, playbackManager, downloadManager, sharedHttpClient)
     }
 
     override fun newImageLoader(): ImageLoader {
