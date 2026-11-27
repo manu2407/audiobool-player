@@ -1,4 +1,0 @@
-rust_input: crate::api
-dart_output: apps/flutter/lib/src/rust
-rust_root: crates/core
-dart_root: apps/flutter

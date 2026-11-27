@@ -6,14 +6,9 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.book.player.download.BookDownloadManager
-import com.book.player.entitlement.EntitlementRepository
 import com.book.player.playback.AudioEngine
 import com.book.player.playback.PlaybackManager
 import com.book.player.repository.BookPlayerRepository
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -40,18 +35,12 @@ class BookPlayerApp : Application(), ImageLoaderFactory {
 
     lateinit var repository: BookPlayerRepository
 
-    lateinit var entitlementRepository: EntitlementRepository
-        private set
-
     // App-scoped so playback control survives Activity recreation (rotation, theme change).
     lateinit var playbackManager: PlaybackManager
         private set
 
     lateinit var downloadManager: BookDownloadManager
         private set
-
-    // App-scoped fire-and-forget work; SupervisorJob keeps one failed task from cancelling siblings.
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
@@ -64,8 +53,6 @@ class BookPlayerApp : Application(), ImageLoaderFactory {
         }
 
         repository = BookPlayerRepository(dbPath, cacheDir, sharedHttpClient)
-        entitlementRepository = EntitlementRepository(repository)
-        appScope.launch { entitlementRepository.initializeOnFirstLaunch() }
         AudioEngine.init(this, repository)
         playbackManager = PlaybackManager(this)
         downloadManager = BookDownloadManager(this, repository)

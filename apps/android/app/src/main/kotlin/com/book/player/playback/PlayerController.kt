@@ -7,9 +7,9 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.book.player.discovery.DiscoveryKeys
-import com.book.player.discovery.plugins.KestrelPlayheadMath
-import com.book.player.discovery.plugins.KestrelPlugin
+import com.book.player.kestrel.KestrelKeys
+import com.book.player.kestrel.KestrelPlayheadMath
+import com.book.player.kestrel.KestrelPlugin
 import com.book.player.model.*
 import com.book.player.playback.AudioEngine
 import com.book.player.repository.BookPlayerRepository
@@ -424,7 +424,7 @@ class PlayerController(
             val isKestrel = book.book_id.startsWith("kestrel-")
             val kestrelEndpoint = if (isKestrel) resolveKestrelEndpoint() else ""
             val kestrelToken = if (isKestrel) {
-                repository.getSetting(DiscoveryKeys.KESTREL_API_KEY_KEY) ?: KestrelPlugin.DEFAULT_API_KEY
+                repository.getSetting(KestrelKeys.KESTREL_API_KEY_KEY) ?: KestrelPlugin.DEFAULT_API_KEY
             } else ""
 
             if (isKestrel) {
@@ -570,10 +570,10 @@ class PlayerController(
     }
 
     private suspend fun resolveKestrelEndpoint(): String {
-        val raw = repository.getSetting(DiscoveryKeys.KESTREL_ENDPOINT_KEY)
+        val raw = repository.getSetting(KestrelKeys.KESTREL_ENDPOINT_KEY)
         val effective = repository.getEffectiveKestrelEndpoint(raw)
         if (raw != null && raw.contains("192.168.1.144")) {
-            repository.setSetting(DiscoveryKeys.KESTREL_ENDPOINT_KEY, effective)
+            repository.setSetting(KestrelKeys.KESTREL_ENDPOINT_KEY, effective)
         }
         return effective
     }
@@ -597,7 +597,7 @@ class PlayerController(
             _trackOffsetMs.value = globalPos
             viewModelScope.launch {
                 val endpoint = resolveKestrelEndpoint()
-                val token = repository.getSetting(DiscoveryKeys.KESTREL_API_KEY_KEY)
+                val token = repository.getSetting(KestrelKeys.KESTREL_API_KEY_KEY)
                     ?: KestrelPlugin.DEFAULT_API_KEY
                 val realId = book.book_id.removePrefix("kestrel-")
                 val trackUri = resolveKestrelTrackUri(realId, currentTrackIndex, book.format, endpoint, token)
@@ -667,7 +667,7 @@ class PlayerController(
                 _trackOffsetMs.value = KestrelPlayheadMath.getAccumulatedMs(currentKestrelTracks, targetTrack)
                 viewModelScope.launch {
                     val endpoint = resolveKestrelEndpoint()
-                    val token = repository.getSetting(DiscoveryKeys.KESTREL_API_KEY_KEY)
+                    val token = repository.getSetting(KestrelKeys.KESTREL_API_KEY_KEY)
                         ?: KestrelPlugin.DEFAULT_API_KEY
                     val realId = book.book_id.removePrefix("kestrel-")
                     val trackUri = resolveKestrelTrackUri(realId, targetTrack, book.format, endpoint, token)

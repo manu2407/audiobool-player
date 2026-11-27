@@ -40,7 +40,7 @@ class BookDownloadTest {
     fun `live kestrel fetch books returns expected books`() {
         val client = okhttp3.OkHttpClient()
         try {
-            val books = com.book.player.discovery.plugins.KestrelPlugin.fetchBooks(client, "http://127.0.0.1:8000")
+            val books = com.book.player.kestrel.KestrelPlugin.fetchBooks(client, "http://127.0.0.1:8000")
             if (books.isNotEmpty()) {
                 assertTrue(books.size >= 2)
                 assertTrue(books.any { it.title.contains("Stubborn") })

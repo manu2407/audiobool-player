@@ -3,9 +3,8 @@ package com.book.player.repository
 import android.util.Log
 import com.book.player.bridge.NativeBridge
 import com.book.player.bridge.JsonResponse
-import com.book.player.discovery.DiscoveryKeys
-import com.book.player.discovery.DiscoveryVisibility
-import com.book.player.discovery.plugins.KestrelPlugin
+import com.book.player.kestrel.KestrelKeys
+import com.book.player.kestrel.KestrelPlugin
 import com.book.player.model.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -98,8 +97,8 @@ class BookPlayerRepository(
 
     override suspend fun fetchBooks() {
         withContext(Dispatchers.IO) {
-            val kestrelEnabled = DiscoveryVisibility.isEnabled(
-                getSetting(DiscoveryKeys.pluginKey(DiscoveryKeys.PLUGIN_KESTREL))
+            val kestrelEnabled = KestrelKeys.isEnabled(
+                getSetting(KestrelKeys.pluginKey(KestrelKeys.PLUGIN_KESTREL))
             )
             val downloadedIds = refreshDownloadedBookIds()
 
@@ -117,13 +116,13 @@ class BookPlayerRepository(
 
             // 2. Sync Kestrel books in background if enabled
             if (kestrelEnabled) {
-                val rawStoredEndpoint = getSetting(DiscoveryKeys.KESTREL_ENDPOINT_KEY)
-                val tailscaleShortcut = getSetting(DiscoveryKeys.KESTREL_TAILSCALE_SHORTCUT_KEY)
+                val rawStoredEndpoint = getSetting(KestrelKeys.KESTREL_ENDPOINT_KEY)
+                val tailscaleShortcut = getSetting(KestrelKeys.KESTREL_TAILSCALE_SHORTCUT_KEY)
                     ?.takeIf { it.isNotBlank() }
                     ?: KestrelPlugin.DEFAULT_ENDPOINT
                 val storedEndpoint = (rawStoredEndpoint?.takeIf { it.isNotBlank() } ?: tailscaleShortcut)
                     .let { if (it.contains("192.168.1.144")) it.replace("192.168.1.144", "192.168.1.170") else it }
-                val token = getSetting(DiscoveryKeys.KESTREL_API_KEY_KEY)
+                val token = getSetting(KestrelKeys.KESTREL_API_KEY_KEY)
                     ?: KestrelPlugin.DEFAULT_API_KEY
 
                 // Dynamic endpoints to try: user's saved endpoint first, then user's Tailscale shortcut, then host LAN IPs
@@ -154,7 +153,7 @@ class BookPlayerRepository(
                     activeKestrelEndpoint = workingEndpoint
                     if (rawStoredEndpoint.isNullOrBlank()) {
                         Log.i("BookPlayer", "Saving initial Kestrel endpoint: $workingEndpoint")
-                        setSetting(DiscoveryKeys.KESTREL_ENDPOINT_KEY, workingEndpoint)
+                        setSetting(KestrelKeys.KESTREL_ENDPOINT_KEY, workingEndpoint)
                     }
 
                     Log.i("BookPlayer", "fetchBooks: fetched ${remoteBooks.size} remote books from Kestrel ($workingEndpoint)")
@@ -216,8 +215,8 @@ class BookPlayerRepository(
         offset: Long
     ): List<BookSummary> {
         return withContext(Dispatchers.IO) {
-            val kestrelEnabled = DiscoveryVisibility.isEnabled(
-                getSetting(DiscoveryKeys.pluginKey(DiscoveryKeys.PLUGIN_KESTREL))
+            val kestrelEnabled = KestrelKeys.isEnabled(
+                getSetting(KestrelKeys.pluginKey(KestrelKeys.PLUGIN_KESTREL))
             )
             val result = NativeBridge.searchBooks(query, sort, desc, limit, offset)
             parseResponse<List<BookSummary>>(result).let { books ->
@@ -285,12 +284,12 @@ class BookPlayerRepository(
             return@withContext cachedChapters
         }
         if (bookId.startsWith("kestrel-")) {
-            val token = getSetting(DiscoveryKeys.KESTREL_API_KEY_KEY)
+            val token = getSetting(KestrelKeys.KESTREL_API_KEY_KEY)
                 ?: KestrelPlugin.DEFAULT_API_KEY
             val candidates = linkedSetOf(
                 activeKestrelEndpoint,
-                getSetting(DiscoveryKeys.KESTREL_ENDPOINT_KEY),
-                getSetting(DiscoveryKeys.KESTREL_TAILSCALE_SHORTCUT_KEY),
+                getSetting(KestrelKeys.KESTREL_ENDPOINT_KEY),
+                getSetting(KestrelKeys.KESTREL_TAILSCALE_SHORTCUT_KEY),
                 KestrelPlugin.DEFAULT_ENDPOINT
             ).filterNotNull().map { it.trim() }.filter { it.isNotBlank() }
 
@@ -474,38 +473,6 @@ class BookPlayerRepository(
         withContext(Dispatchers.IO) {
             NativeBridge.setSetting(key, value)
         }
-    }
-
-    suspend fun getDiscoverFeed(currentBookId: String? = null, savedIds: List<String> = emptyList()): com.book.player.discovery.catalog.DiscoverFeed? = withContext(Dispatchers.IO) {
-        NativeBridge.fetchDiscoverFeed(currentBookId, savedIds)
-    }
-
-    suspend fun scoreCandidateRelease(
-        canonicalTitle: String,
-        canonicalAuthor: String,
-        canonicalNarrator: String?,
-        canonicalSeries: String?,
-        canonicalVolume: Int,
-        releaseId: String,
-        sourceName: String,
-        rawTitle: String,
-        magnetUrl: String?,
-        directUrl: String?,
-        seeders: Int
-    ): com.book.player.discovery.catalog.ResolvedRelease? = withContext(Dispatchers.IO) {
-        NativeBridge.scoreRelease(
-            canonicalTitle,
-            canonicalAuthor,
-            canonicalNarrator,
-            canonicalSeries,
-            canonicalVolume,
-            releaseId,
-            sourceName,
-            rawTitle,
-            magnetUrl,
-            directUrl,
-            seeders
-        )
     }
 
     override fun dispose() {

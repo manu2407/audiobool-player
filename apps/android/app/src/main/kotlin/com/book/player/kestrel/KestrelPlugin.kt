@@ -1,6 +1,5 @@
-package com.book.player.discovery.plugins
+package com.book.player.kestrel
 
-import com.book.player.discovery.DiscoveryKeys
 import com.book.player.model.BookSummary
 import com.book.player.model.Chapter
 import com.book.player.ui.settings.PluginTestResult
@@ -22,7 +21,7 @@ import okhttp3.Request
  */
 object KestrelPlugin {
 
-    const val SOURCE_ID = DiscoveryKeys.PLUGIN_KESTREL
+    const val SOURCE_ID = KestrelKeys.PLUGIN_KESTREL
     const val DEFAULT_ENDPOINT = "http://100.126.177.17:8484"
     const val EMULATOR_ENDPOINT = "http://10.0.2.2:8484"
     const val LOOPBACK_ENDPOINT = "http://127.0.0.1:8484"

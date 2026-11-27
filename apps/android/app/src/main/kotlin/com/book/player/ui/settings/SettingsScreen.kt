@@ -236,7 +236,7 @@ fun SettingsScreen(
                 themeName = uiState.themePreset.displayName,
                 playbackSummary = "$speedLabel · $rewindLabel",
                 audioSummary = "$eqValue · $enhValue",
-                pluginsSubtitle = if (com.book.player.discovery.DiscoveryKeys.PLUGIN_KESTREL in uiState.enabledPluginIds) {
+                pluginsSubtitle = if (com.book.player.kestrel.KestrelKeys.PLUGIN_KESTREL in uiState.enabledPluginIds) {
                     "Connected · ${uiState.kestrelEndpoint.removePrefix("http://").removePrefix("https://")}"
                 } else {
                     "Connect your self-hosted server"

@@ -12,8 +12,8 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.book.player.BookPlayerApp
-import com.book.player.discovery.DiscoveryKeys
-import com.book.player.discovery.plugins.KestrelPlugin
+import com.book.player.kestrel.KestrelKeys
+import com.book.player.kestrel.KestrelPlugin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -61,9 +61,9 @@ class BookDownloadWorker(
 
             val realId = bookId.removePrefix("kestrel-")
             val endpoint = repository.getEffectiveKestrelEndpoint(
-                repository.getSetting(DiscoveryKeys.KESTREL_ENDPOINT_KEY)
+                repository.getSetting(KestrelKeys.KESTREL_ENDPOINT_KEY)
             )
-            val token = repository.getSetting(DiscoveryKeys.KESTREL_API_KEY_KEY)
+            val token = repository.getSetting(KestrelKeys.KESTREL_API_KEY_KEY)
                 ?: KestrelPlugin.DEFAULT_API_KEY
 
             if (!targetDir.exists()) {

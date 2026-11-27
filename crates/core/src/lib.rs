@@ -1,8 +1,4 @@
-#![allow(unexpected_cfgs)]
-
-mod frb_generated; /* AUTO INJECTED BY flutter_rust_bridge. This line may not be accurate, and you can change it according to your needs. */
-
-pub mod api;
+#[cfg(feature = "discovery")]
 pub mod discovery;
 mod models;
 
@@ -11,7 +7,6 @@ use std::sync::{Arc, Mutex};
 
 use audiobool_db::{BookRecord, Database, DatabaseError, PlaybackRecord, ScanState};
 use audiobool_metadata::parse_file;
-use flutter_rust_bridge::frb;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -48,8 +43,7 @@ impl From<DatabaseError> for CoreError {
     }
 }
 
-/// The local-first library store exposed through flutter_rust_bridge.
-#[frb(opaque)]
+/// The local-first library store exposed through the native bridge.
 pub struct LibraryStore {
     database: Arc<Mutex<Database>>,
     scan_lock: Arc<Mutex<()>>,
@@ -58,7 +52,6 @@ pub struct LibraryStore {
 
 impl LibraryStore {
     /// Opens or creates the database at [path].
-    #[frb(sync)]
     pub fn open(path: String) -> Result<Self, CoreError> {
         Ok(Self {
             database: Arc::new(Mutex::new(Database::open(path)?)),
@@ -68,7 +61,6 @@ impl LibraryStore {
     }
 
     /// Creates an isolated store for tests and development previews.
-    #[frb(sync)]
     pub fn open_in_memory() -> Result<Self, CoreError> {
         Ok(Self {
             database: Arc::new(Mutex::new(Database::open_in_memory()?)),
@@ -78,7 +70,6 @@ impl LibraryStore {
     }
 
     /// Returns the current database schema version.
-    #[frb(sync)]
     pub fn schema_version(&self) -> Result<u32, CoreError> {
         let database = self
             .database
@@ -88,7 +79,6 @@ impl LibraryStore {
     }
 
     /// Returns all indexed audiobook files ordered by recency and title.
-    #[frb(sync)]
     pub fn list_books(&self) -> Result<Vec<BookSummary>, CoreError> {
         let database = self
             .database
@@ -106,7 +96,6 @@ impl LibraryStore {
     /// `narrator`, `last_played_at`, `duration_ms`, `file_size` (unknown names fall back
     /// to `added_at`); `desc` reverses the order; `limit`/`offset` page the
     /// results.
-    #[frb(sync)]
     pub fn search_books(
         &self,
         query: Option<String>,
@@ -128,7 +117,6 @@ impl LibraryStore {
     }
 
     /// Returns all chapters for [book_id] ordered by index.
-    #[frb(sync)]
     pub fn list_chapters(&self, book_id: String) -> Result<Vec<Chapter>, CoreError> {
         let database = self
             .database
@@ -142,7 +130,6 @@ impl LibraryStore {
     }
 
     /// Replaces the indexed chapters for one book.
-    #[frb(sync)]
     pub fn save_chapters(&self, book_id: String, chapters: Vec<Chapter>) -> Result<(), CoreError> {
         let mut database = self
             .database
@@ -157,7 +144,6 @@ impl LibraryStore {
     }
 
     /// Inserts or updates one indexed audiobook atomically.
-    #[frb(sync)]
     pub fn upsert_book(&self, book: BookSummary) -> Result<(), CoreError> {
         let mut database = self
             .database
@@ -168,7 +154,6 @@ impl LibraryStore {
     }
 
     /// Removes a file and its orphaned book record, if any.
-    #[frb(sync)]
     pub fn remove_file(&self, file_path: String) -> Result<(), CoreError> {
         let mut database = self
             .database
@@ -231,7 +216,6 @@ impl LibraryStore {
     }
 
     /// Saves the user-selected library folder and scan timestamp.
-    #[frb(sync)]
     pub fn set_library_folder(&self, folder: LibraryFolder) -> Result<(), CoreError> {
         let mut database = self
             .database
@@ -242,7 +226,6 @@ impl LibraryStore {
     }
 
     /// Returns the selected library folder, if configured.
-    #[frb(sync)]
     pub fn library_folder(&self) -> Result<Option<LibraryFolder>, CoreError> {
         let database = self
             .database
@@ -252,7 +235,6 @@ impl LibraryStore {
     }
 
     /// Persists the current position and duration for one audiobook.
-    #[frb(sync)]
     pub fn save_playback_state(&self, state: PlaybackState) -> Result<(), CoreError> {
         let mut database = self
             .database
@@ -263,7 +245,6 @@ impl LibraryStore {
     }
 
     /// Returns the raw saved playback state for a book.
-    #[frb(sync)]
     pub fn playback_state(&self, book_id: String) -> Result<Option<PlaybackState>, CoreError> {
         let database = self
             .database
@@ -273,7 +254,6 @@ impl LibraryStore {
     }
 
     /// Returns a resume point with the requested smart rewind applied.
-    #[frb(sync)]
     pub fn resume_playback(
         &self,
         book_id: String,
@@ -294,7 +274,6 @@ impl LibraryStore {
     ///
     /// This exists because the Android shell previously made three sequential
     /// JNI calls (setting → resume → speed) on the tap-to-sound path.
-    #[frb(sync)]
     pub fn prepare_resume(
         &self,
         book_id: String,
@@ -338,7 +317,6 @@ impl LibraryStore {
     }
 
     /// Adds a timestamped bookmark (with optional note) for one audiobook.
-    #[frb(sync)]
     pub fn add_bookmark(
         &self,
         book_id: String,
@@ -353,7 +331,6 @@ impl LibraryStore {
     }
 
     /// Returns all bookmarks for one audiobook ordered by position.
-    #[frb(sync)]
     pub fn list_bookmarks(&self, book_id: String) -> Result<Vec<Bookmark>, CoreError> {
         let database = self
             .database
@@ -367,7 +344,6 @@ impl LibraryStore {
     }
 
     /// Updates the note on an existing bookmark.
-    #[frb(sync)]
     pub fn update_bookmark_note(&self, id: i64, note: Option<String>) -> Result<(), CoreError> {
         let mut database = self
             .database
@@ -378,7 +354,6 @@ impl LibraryStore {
     }
 
     /// Deletes a bookmark by its id.
-    #[frb(sync)]
     pub fn delete_bookmark(&self, id: i64) -> Result<(), CoreError> {
         let mut database = self
             .database
@@ -389,7 +364,6 @@ impl LibraryStore {
     }
 
     /// Persists the playback speed for one audiobook (e.g. 1.5).
-    #[frb(sync)]
     pub fn save_playback_speed(&self, book_id: String, speed: f64) -> Result<(), CoreError> {
         let mut database = self
             .database
@@ -400,7 +374,6 @@ impl LibraryStore {
     }
 
     /// Returns the saved playback speed for one audiobook (default 1.0).
-    #[frb(sync)]
     pub fn playback_speed(&self, book_id: String) -> Result<f64, CoreError> {
         let database = self
             .database
@@ -410,7 +383,6 @@ impl LibraryStore {
     }
 
     /// Stores a global preference value by key.
-    #[frb(sync)]
     pub fn set_setting(&self, key: String, value: String) -> Result<(), CoreError> {
         let mut database = self
             .database
@@ -421,7 +393,6 @@ impl LibraryStore {
     }
 
     /// Reads a global preference value by key, if set.
-    #[frb(sync)]
     pub fn setting(&self, key: String) -> Result<Option<String>, CoreError> {
         let database = self
             .database
@@ -431,7 +402,6 @@ impl LibraryStore {
     }
 
     /// Reads a cached live-catalog payload (JSON) by category key.
-    #[frb(sync)]
     pub fn discovery_cache(&self, category_key: String) -> Result<Option<String>, CoreError> {
         let database = self
             .database
@@ -441,7 +411,6 @@ impl LibraryStore {
     }
 
     /// Stores a live-catalog payload (JSON) by category key.
-    #[frb(sync)]
     pub fn set_discovery_cache(
         &self,
         category_key: String,
@@ -456,7 +425,6 @@ impl LibraryStore {
     }
 
     /// Marks or unmarks a book as favorite. Scan upserts preserve the flag.
-    #[frb(sync)]
     pub fn set_favorite(&self, book_id: String, favorite: bool) -> Result<(), CoreError> {
         let mut database = self
             .database
@@ -477,7 +445,6 @@ impl LibraryStore {
     }
 
     /// Returns the cached waveform peaks for one book, if already extracted.
-    #[frb(sync)]
     pub fn waveform_for_book(&self, book_id: String) -> Result<Option<Vec<f32>>, CoreError> {
         let database = self
             .database
@@ -530,17 +497,6 @@ impl LibraryStore {
             .recv()
             .map_err(|_| CoreError::Waveform("decode thread failed".to_string()))?;
         Ok(peaks)
-    }
-
-    pub fn start_library_watch(
-        &self,
-        folder_path: String,
-        cache_dir: String,
-        sink: crate::frb_generated::StreamSink<LibraryWatchEvent>,
-    ) -> Result<(), CoreError> {
-        self.start_library_watch_generic(folder_path, cache_dir, move |event| {
-            let _ = sink.add(event);
-        })
     }
 
     pub fn start_library_watch_generic<F>(
@@ -597,7 +553,7 @@ impl LibraryStore {
         Ok(())
     }
 
-    fn stop_library_watch(&self) -> Result<(), CoreError> {
+    pub fn stop_library_watch(&self) -> Result<(), CoreError> {
         let watcher = self
             .watcher
             .lock()
@@ -870,12 +826,6 @@ fn chapter_records(
             chapter_index: index,
         })
         .collect()
-}
-
-/// Initializes platform logging when generated bridge code starts the core.
-#[frb(init)]
-pub fn init_core() {
-    flutter_rust_bridge::setup_default_user_utils();
 }
 
 #[cfg(test)]

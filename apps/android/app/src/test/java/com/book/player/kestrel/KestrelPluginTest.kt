@@ -1,7 +1,5 @@
-package com.book.player.discovery
+package com.book.player.kestrel
 
-import com.book.player.discovery.plugins.KestrelPlayheadMath
-import com.book.player.discovery.plugins.KestrelPlugin
 import com.book.player.ui.settings.TestStatus
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient

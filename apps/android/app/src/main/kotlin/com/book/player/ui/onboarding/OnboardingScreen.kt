@@ -26,7 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.book.player.discovery.plugins.KestrelPlugin
+import com.book.player.kestrel.KestrelPlugin
 import com.book.player.ui.components.BookPlayerBackground
 import com.book.player.ui.settings.SettingsViewModel
 import com.book.player.ui.settings.TestStatus

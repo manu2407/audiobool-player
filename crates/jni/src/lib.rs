@@ -1,4 +1,3 @@
-use audiobool_core::api;
 use audiobool_core::{LibraryFolder, LibraryStore, PlaybackState};
 use jni::objects::{JClass, JString, JObject, GlobalRef};
 use jni::sys::{jstring, jint, jboolean, JNI_VERSION_1_6};
@@ -89,7 +88,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_openLibraryStore
             return Ok("already_open".to_string());
         }
 
-        api::open_library_store(path)
+        LibraryStore::open(path)
             .map(|store| {
                 if STORE.set(store).is_err() {
                     // Raced with another opener; the first store wins and is shared.
@@ -109,7 +108,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_listBooks(
     _class: JClass,
 ) -> jstring {
     let result = get_store()
-        .and_then(|store| api::list_books(store).map_err(|e| e.to_string()));
+        .and_then(|store| store.list_books().map_err(|e| e.to_string()));
 
     to_json_jstring(&mut env, result)
 }
@@ -135,7 +134,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_searchBooks(
     let result = get_string(&mut env, &sort).and_then(|sort| {
         let limit = if limit < 0 { None } else { Some(limit as u32) };
         get_store().and_then(|store| {
-            api::search_books(store, query, sort, desc != 0, limit, offset as u32)
+            store.search_books(query, sort, desc != 0, limit, offset as u32)
                 .map_err(|e| e.to_string())
         })
     });
@@ -151,7 +150,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_listChapters(
 ) -> jstring {
     let result = get_string(&mut env, &book_id).and_then(|book_id| {
         get_store()
-            .and_then(|store| api::list_chapters(store, book_id).map_err(|e| e.to_string()))
+            .and_then(|store| store.list_chapters(book_id).map_err(|e| e.to_string()))
     });
 
     to_json_jstring(&mut env, result)
@@ -166,7 +165,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_resumePlayback(
 ) -> jstring {
     let result = get_string(&mut env, &book_id).and_then(|book_id| {
         get_store().and_then(|store| {
-            api::resume_playback(store, book_id, smart_rewind_ms).map_err(|e| e.to_string())
+            store.resume_playback(book_id, smart_rewind_ms).map_err(|e| e.to_string())
         })
     });
 
@@ -184,7 +183,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_preparePlayback(
     let result = get_string(&mut env, &book_id).and_then(|book_id| {
         get_string(&mut env, &rewind_key).and_then(|rewind_key| {
             get_store().and_then(|store| {
-                api::prepare_resume(store, book_id, rewind_key, fallback_rewind_ms)
+                store.prepare_resume(book_id, rewind_key, fallback_rewind_ms)
                     .map_err(|e| e.to_string())
             })
         })
@@ -210,7 +209,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_savePlaybackStat
             updated_at,
         };
         get_store()
-            .and_then(|store| api::save_playback_state(store, state).map_err(|e| e.to_string()))
+            .and_then(|store| store.save_playback_state(state).map_err(|e| e.to_string()))
             .map(|_| "ok".to_string())
     });
 
@@ -226,7 +225,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_savePlaybackSpee
 ) -> jstring {
     let result = get_string(&mut env, &book_id).and_then(|book_id| {
         get_store()
-            .and_then(|store| api::save_playback_speed(store, book_id, speed).map_err(|e| e.to_string()))
+            .and_then(|store| store.save_playback_speed(book_id, speed).map_err(|e| e.to_string()))
             .map(|_| "ok".to_string())
     });
 
@@ -242,7 +241,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_setFavorite(
 ) -> jstring {
     let result = get_string(&mut env, &book_id).and_then(|book_id| {
         get_store()
-            .and_then(|store| api::set_favorite(store, book_id, favorite != 0).map_err(|e| e.to_string()))
+            .and_then(|store| store.set_favorite(book_id, favorite != 0).map_err(|e| e.to_string()))
             .map(|_| "ok".to_string())
     });
 
@@ -257,7 +256,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_playbackSpeed(
 ) -> jstring {
     let result = get_string(&mut env, &book_id).and_then(|book_id| {
         get_store()
-            .and_then(|store| api::playback_speed(store, book_id).map_err(|e| e.to_string()))
+            .and_then(|store| store.playback_speed(book_id).map_err(|e| e.to_string()))
     });
 
     to_json_jstring(&mut env, result)
@@ -281,7 +280,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_addBookmark(
             }
         };
         get_store()
-            .and_then(|store| api::add_bookmark(store, book_id, position_ms, note).map_err(|e| e.to_string()))
+            .and_then(|store| store.add_bookmark(book_id, position_ms, note).map_err(|e| e.to_string()))
     });
 
     to_json_jstring(&mut env, result)
@@ -295,7 +294,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_listBookmarks(
 ) -> jstring {
     let result = get_string(&mut env, &book_id).and_then(|book_id| {
         get_store()
-            .and_then(|store| api::list_bookmarks(store, book_id).map_err(|e| e.to_string()))
+            .and_then(|store| store.list_bookmarks(book_id).map_err(|e| e.to_string()))
     });
 
     to_json_jstring(&mut env, result)
@@ -308,7 +307,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_deleteBookmark(
     id: i64,
 ) -> jstring {
     let result = get_store()
-        .and_then(|store| api::delete_bookmark(store, id).map_err(|e| e.to_string()))
+        .and_then(|store| store.delete_bookmark(id).map_err(|e| e.to_string()))
         .map(|_| "ok".to_string());
 
     to_json_jstring(&mut env, result)
@@ -324,7 +323,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_setSetting(
     let result = get_string(&mut env, &key).and_then(|key| {
         get_string(&mut env, &value).and_then(|value| {
             get_store()
-                .and_then(|store| api::set_setting(store, key, value).map_err(|e| e.to_string()))
+                .and_then(|store| store.set_setting(key, value).map_err(|e| e.to_string()))
                 .map(|_| "ok".to_string())
         })
     });
@@ -339,7 +338,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_setting(
     key: JString,
 ) -> jstring {
     let result = get_string(&mut env, &key).and_then(|key| {
-        get_store().and_then(|store| api::setting(store, key).map_err(|e| e.to_string()))
+        get_store().and_then(|store| store.setting(key).map_err(|e| e.to_string()))
     });
 
     to_json_jstring(&mut env, result)
@@ -351,7 +350,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_libraryFolder(
     _class: JClass,
 ) -> jstring {
     let result = get_store()
-        .and_then(|store| api::library_folder(store).map_err(|e| e.to_string()));
+        .and_then(|store| store.library_folder().map_err(|e| e.to_string()));
 
     to_json_jstring(&mut env, result)
 }
@@ -366,7 +365,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_setLibraryFolder
     let result = get_string(&mut env, &path).and_then(|path| {
         let folder = LibraryFolder { path, last_scan_at };
         get_store()
-            .and_then(|store| api::set_library_folder(store, folder).map_err(|e| e.to_string()))
+            .and_then(|store| store.set_library_folder(folder).map_err(|e| e.to_string()))
             .map(|_| "ok".to_string())
     });
 
@@ -381,7 +380,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_waveformForBook(
 ) -> jstring {
     let result = get_string(&mut env, &book_id).and_then(|book_id| {
         get_store()
-            .and_then(|store| api::waveform_for_book(store, book_id).map_err(|e| e.to_string()))
+            .and_then(|store| store.waveform_for_book(book_id).map_err(|e| e.to_string()))
     });
 
     to_json_jstring(&mut env, result)
@@ -438,7 +437,7 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_stopWatchLibrary
     _class: JClass,
 ) -> jstring {
     let result = get_store()
-        .and_then(|store| api::stop_library_watch(store).map_err(|e| e.to_string()))
+        .and_then(|store| store.stop_library_watch().map_err(|e| e.to_string()))
         .map(|_| "ok".to_string());
 
     // Clear callback ref
@@ -455,236 +454,9 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_generateWaveform
 ) -> jstring {
     let result = get_string(&mut env, &book_id).and_then(|book_id| {
         let store = get_store()?;
-        pollster::block_on(api::generate_waveform(store, book_id))
+        pollster::block_on(store.generate_waveform(book_id))
             .map_err(|e| e.to_string())
     });
-
-    to_json_jstring(&mut env, result)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_getDiscoverFeed(
-    mut env: JNIEnv,
-    _class: JClass,
-    current_book_id: JString,
-    saved_ids_json: JString,
-) -> jstring {
-    let result = (|| -> Result<audiobool_core::discovery::DiscoverFeed, String> {
-        let current_id = get_string(&mut env, &current_book_id)
-            .ok()
-            .filter(|s| !s.trim().is_empty());
-
-        let saved_json = get_string(&mut env, &saved_ids_json).unwrap_or_else(|_| "[]".to_string());
-        let saved_ids: Vec<String> = serde_json::from_str(&saved_json).unwrap_or_default();
-
-        // Dynamically inspect user's real library and suppression settings from SQLite
-        let (lib_authors, lib_narrators, lib_series, lib_titles, dismissed_ids, listened_ids) = if let Ok(store) = get_store() {
-            let (authors, narrators, series, titles) = if let Ok(books) = store.list_books() {
-                let a: Vec<String> = books.iter().filter_map(|b| b.author.clone()).collect();
-                let n: Vec<String> = books.iter().filter_map(|b| b.narrator.clone()).collect();
-                let s: Vec<String> = books.iter().filter_map(|b| b.series.clone()).collect();
-                let t: Vec<String> = books.iter().map(|b| b.title.clone()).collect();
-                (a, n, s, t)
-            } else {
-                (vec![], vec![], vec![], vec![])
-            };
-            let dismissed: Vec<String> = store.setting("discovery_dismissed_ids".to_string()).ok().flatten()
-                .and_then(|str_val| serde_json::from_str(&str_val).ok())
-                .unwrap_or_default();
-            let listened: Vec<String> = store.setting("discovery_listened_ids".to_string()).ok().flatten()
-                .and_then(|str_val| serde_json::from_str(&str_val).ok())
-                .unwrap_or_default();
-            (authors, narrators, series, titles, dismissed, listened)
-        } else {
-            (vec![], vec![], vec![], vec![], vec![], vec![])
-        };
-
-        // Use the last live catalog cached in SQLite. If the app has never
-        // fetched one, the feed is empty (never a built-in seed catalog).
-        let cached_catalog: Option<Vec<audiobool_core::discovery::CatalogBook>> =
-            get_store().ok().and_then(|store| {
-                store
-                    .discovery_cache("discover.catalog".to_string())
-                    .ok()
-                    .flatten()
-                    .and_then(|raw| serde_json::from_str(&raw).ok())
-            });
-
-        Ok(audiobool_core::discovery::generate_dynamic_discover_feed(
-            &lib_authors,
-            &lib_narrators,
-            &lib_series,
-            &lib_titles,
-            current_id.as_deref(),
-            &saved_ids,
-            &dismissed_ids,
-            &listened_ids,
-            cached_catalog,
-        ))
-    })();
-
-    to_json_jstring(&mut env, result)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_getDiscoveryCache(
-    mut env: JNIEnv,
-    _class: JClass,
-    category_key: JString,
-) -> jstring {
-    let result = get_string(&mut env, &category_key).and_then(|key| {
-        get_store()
-            .and_then(|store| {
-                store
-                    .discovery_cache(key)
-                    .map_err(|e| e.to_string())
-            })
-    });
-
-    to_json_jstring(&mut env, result)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_setDiscoveryCache(
-    mut env: JNIEnv,
-    _class: JClass,
-    category_key: JString,
-    json_data: JString,
-) -> jstring {
-    let result = get_string(&mut env, &category_key).and_then(|key| {
-        get_string(&mut env, &json_data).and_then(|data| {
-            get_store()
-                .and_then(|store| {
-                    store
-                        .set_discovery_cache(key, data)
-                        .map_err(|e| e.to_string())
-                })
-                .map(|_| "ok".to_string())
-        })
-    });
-
-    to_json_jstring(&mut env, result)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_updateDiscoverCatalog(
-    mut env: JNIEnv,
-    _class: JClass,
-    catalog_json: JString,
-    current_book_id: JString,
-    saved_ids_json: JString,
-) -> jstring {
-    let result = (|| -> Result<audiobool_core::discovery::DiscoverFeed, String> {
-        let current_id = get_string(&mut env, &current_book_id)
-            .ok()
-            .filter(|s| !s.trim().is_empty());
-
-        let saved_json = get_string(&mut env, &saved_ids_json).unwrap_or_else(|_| "[]".to_string());
-        let saved_ids: Vec<String> = serde_json::from_str(&saved_json).unwrap_or_default();
-
-        let raw_catalog = get_string(&mut env, &catalog_json)?;
-        let catalog_books: Vec<audiobool_core::discovery::CatalogBook> = serde_json::from_str(&raw_catalog)
-            .map_err(|e| format!("Failed to parse catalog books JSON: {e}"))?;
-
-        let (lib_authors, lib_narrators, lib_series, lib_titles, dismissed_ids, listened_ids) = if let Ok(store) = get_store() {
-            let (authors, narrators, series, titles) = if let Ok(books) = store.list_books() {
-                let a: Vec<String> = books.iter().filter_map(|b| b.author.clone()).collect();
-                let n: Vec<String> = books.iter().filter_map(|b| b.narrator.clone()).collect();
-                let s: Vec<String> = books.iter().filter_map(|b| b.series.clone()).collect();
-                let t: Vec<String> = books.iter().map(|b| b.title.clone()).collect();
-                (a, n, s, t)
-            } else {
-                (vec![], vec![], vec![], vec![])
-            };
-            let dismissed: Vec<String> = store.setting("discovery_dismissed_ids".to_string()).ok().flatten()
-                .and_then(|str_val| serde_json::from_str(&str_val).ok())
-                .unwrap_or_default();
-            let listened: Vec<String> = store.setting("discovery_listened_ids".to_string()).ok().flatten()
-                .and_then(|str_val| serde_json::from_str(&str_val).ok())
-                .unwrap_or_default();
-            (authors, narrators, series, titles, dismissed, listened)
-        } else {
-            (vec![], vec![], vec![], vec![], vec![], vec![])
-        };
-
-        let feed = audiobool_core::discovery::generate_dynamic_discover_feed(
-            &lib_authors,
-            &lib_narrators,
-            &lib_series,
-            &lib_titles,
-            current_id.as_deref(),
-            &saved_ids,
-            &dismissed_ids,
-            &listened_ids,
-            Some(catalog_books),
-        );
-
-        // Keep the last successful live catalog in SQLite so the next launch
-        // (and offline mode) can rebuild the feed without any network call.
-        if let Ok(store) = get_store() {
-            let _ = store.set_discovery_cache("discover.catalog".to_string(), raw_catalog);
-        }
-
-        Ok(feed)
-    })();
-
-    to_json_jstring(&mut env, result)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_book_player_bridge_NativeBridge_scoreCandidateRelease(
-    mut env: JNIEnv,
-    _class: JClass,
-    canonical_title: JString,
-    canonical_author: JString,
-    canonical_narrator: JString,
-    canonical_series: JString,
-    canonical_volume: jint,
-    release_id: JString,
-    source_name: JString,
-    raw_title: JString,
-    magnet_url: JString,
-    direct_url: JString,
-    seeders: jint,
-) -> jstring {
-    let result = (|| -> Result<audiobool_core::discovery::ResolvedRelease, String> {
-        let title = get_string(&mut env, &canonical_title)?;
-        let author = get_string(&mut env, &canonical_author)?;
-        let narrator = get_string(&mut env, &canonical_narrator)
-            .ok()
-            .filter(|s| !s.trim().is_empty());
-        let series = get_string(&mut env, &canonical_series)
-            .ok()
-            .filter(|s| !s.trim().is_empty());
-        let volume = if canonical_volume > 0 {
-            Some(canonical_volume as u32)
-        } else {
-            None
-        };
-
-        let rel_id = get_string(&mut env, &release_id).unwrap_or_else(|_| "rel-0".to_string());
-        let src = get_string(&mut env, &source_name).unwrap_or_else(|_| "RaveBSD".to_string());
-        let raw = get_string(&mut env, &raw_title)?;
-        let magnet = get_string(&mut env, &magnet_url).ok().filter(|s| !s.trim().is_empty());
-        let direct = get_string(&mut env, &direct_url).ok().filter(|s| !s.trim().is_empty());
-
-        let seeders_opt = if seeders >= 0 { Some(seeders as u32) } else { None };
-
-        Ok(audiobool_core::discovery::score_candidate_release(
-            &title,
-            &author,
-            narrator.as_deref(),
-            series.as_deref(),
-            volume,
-            &rel_id,
-            &src,
-            &raw,
-            magnet,
-            direct,
-            seeders_opt,
-            None,
-        ))
-    })();
 
     to_json_jstring(&mut env, result)
 }

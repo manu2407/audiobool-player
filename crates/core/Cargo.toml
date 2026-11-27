@@ -5,13 +5,15 @@ edition.workspace = true
 license.workspace = true
 
 [lib]
-crate-type = ["cdylib", "rlib", "staticlib"]
+crate-type = ["rlib"]
+
+[features]
+discovery = []
 
 [dependencies]
 audiobool-db.workspace = true
 audiobool-library.workspace = true
 audiobool-metadata.workspace = true
-flutter_rust_bridge = "=2.12.0"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -21,3 +23,6 @@ audiobool-fingerprinting.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
 
+[[test]]
+name = "discovery_tests"
+required-features = ["discovery"]

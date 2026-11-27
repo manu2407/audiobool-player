@@ -57,10 +57,6 @@ import com.book.player.ui.history.HistoryViewModel
 import com.book.player.ui.library.LibraryCategory
 import com.book.player.ui.library.LibraryScreen
 import com.book.player.ui.library.LibraryViewModel
-import com.book.player.ui.paywall.PaywallScreen
-import com.book.player.ui.paywall.TrialConsentDialog
-import com.book.player.ui.paywall.WhyProNudgeDialog
-import com.book.player.ui.paywall.WhyProScreen
 import com.book.player.ui.player.PlayerScreen
 import com.book.player.ui.repair.RepairScreen
 import com.book.player.ui.repair.RepairViewModel
@@ -113,7 +109,6 @@ class MainActivity : ComponentActivity() {
         val app = application as BookPlayerApp
         val repository = app.repository
         val playbackManager = app.playbackManager
-        val entitlementRepository = app.entitlementRepository
 
         setContent {
             val settingsViewModel: SettingsViewModel = viewModel(
