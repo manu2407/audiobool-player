@@ -91,6 +91,15 @@ impl LibraryStore {
             .collect())
     }
 
+    /// Returns full metadata (including description, publisher, genre, year) for one book.
+    pub fn book_details(&self, book_id: String) -> Result<Option<BookSummary>, CoreError> {
+        let database = self
+            .database
+            .lock()
+            .map_err(|_| CoreError::DatabaseLockPoisoned)?;
+        Ok(database.book_details(&book_id)?.map(BookSummary::from))
+    }
+
     /// Searches the library in SQL with optional filtering, sorting, and
     /// pagination. `sort` is one of `added_at`, `title`, `author`,
     /// `narrator`, `last_played_at`, `duration_ms`, `file_size` (unknown names fall back
@@ -399,6 +408,15 @@ impl LibraryStore {
             .lock()
             .map_err(|_| CoreError::DatabaseLockPoisoned)?;
         Ok(database.setting(&key)?)
+    }
+
+    /// Reads all stored key/value preferences in one native round-trip.
+    pub fn all_settings(&self) -> Result<std::collections::BTreeMap<String, String>, CoreError> {
+        let database = self
+            .database
+            .lock()
+            .map_err(|_| CoreError::DatabaseLockPoisoned)?;
+        Ok(database.all_settings()?)
     }
 
     /// Reads a cached live-catalog payload (JSON) by category key.

@@ -186,7 +186,8 @@ fun LibraryScreen(
             isDownloaded = isBookDownloaded,
             onDownloadClick = downloadManager?.let { mgr -> { mgr.downloadBook(book) } },
             onCancelDownloadClick = downloadManager?.let { mgr -> { mgr.cancelDownload(book.book_id) } },
-            onRemoveDownloadClick = downloadManager?.let { mgr -> { mgr.removeDownload(book) } }
+            onRemoveDownloadClick = downloadManager?.let { mgr -> { mgr.removeDownload(book) } },
+            loadBookDetails = { viewModel.fetchBookDetails(it) }
         )
     }
 

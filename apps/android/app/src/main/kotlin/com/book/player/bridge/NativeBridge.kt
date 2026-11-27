@@ -22,6 +22,7 @@ object NativeBridge {
 
     external fun openLibraryStore(path: String): String
     external fun listBooks(): String
+    external fun bookDetails(bookId: String): String
     external fun searchBooks(query: String?, sort: String, desc: Boolean, limit: Long, offset: Long): String
     external fun listChapters(bookId: String): String
     external fun resumePlayback(bookId: String, smartRewindMs: Long): String
@@ -35,6 +36,7 @@ object NativeBridge {
     external fun setFavorite(bookId: String, favorite: Boolean): String
     external fun setSetting(key: String, value: String): String
     external fun setting(key: String): String
+    external fun allSettings(): String
     external fun libraryFolder(): String
     external fun setLibraryFolder(path: String, lastScanAt: Long): String
     external fun waveformForBook(bookId: String): String

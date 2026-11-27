@@ -11,5 +11,6 @@ interface PlaybackStore {
     suspend fun savePlaybackSpeed(bookId: String, speed: Double)
     suspend fun getPlaybackSpeed(bookId: String): Double
     suspend fun getSetting(key: String): String?
+    suspend fun getAllSettings(): Map<String, String> = emptyMap()
     suspend fun setSetting(key: String, value: String)
 }

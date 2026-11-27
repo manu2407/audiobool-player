@@ -19,6 +19,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,8 +51,15 @@ fun BookDetailsSheet(
     isDownloaded: Boolean = false,
     onDownloadClick: (() -> Unit)? = null,
     onCancelDownloadClick: (() -> Unit)? = null,
-    onRemoveDownloadClick: (() -> Unit)? = null
+    onRemoveDownloadClick: (() -> Unit)? = null,
+    loadBookDetails: (suspend (String) -> BookSummary?)? = null
 ) {
+    var fullBook by remember(book.book_id) { mutableStateOf(book) }
+    LaunchedEffect(book.book_id) {
+        if (loadBookDetails != null && fullBook.description == null && fullBook.publisher == null) {
+            loadBookDetails(book.book_id)?.let { fullBook = it }
+        }
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -63,12 +75,12 @@ fun BookDetailsSheet(
                 .navigationBarsPadding()
         ) {
             Text(
-                text = book.title,
+                text = fullBook.title,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = BookPlayerTheme.colors.textPrimary
             )
-            book.author?.takeIf { it.isNotBlank() }?.let {
+            fullBook.author?.takeIf { it.isNotBlank() }?.let {
                 Text(
                     text = "by $it",
                     style = MaterialTheme.typography.bodyMedium,
@@ -77,22 +89,22 @@ fun BookDetailsSheet(
             }
             Spacer(modifier = Modifier.height(BookPlayerTheme.spacing.medium))
 
-            DetailsRow(label = "Narrator", value = book.narrator?.takeIf { it.isNotBlank() })
-            DetailsRow(label = "Series", value = book.series?.takeIf { it.isNotBlank() })
-            DetailsRow(label = "Publisher", value = book.publisher?.takeIf { it.isNotBlank() })
-            DetailsRow(label = "Genre", value = book.genre?.takeIf { it.isNotBlank() })
-            DetailsRow(label = "Year", value = book.year?.takeIf { it.isNotBlank() })
-            DetailsRow(label = "Description", value = book.description?.takeIf { it.isNotBlank() })
-            DetailsRow(label = "Duration", value = formatDuration(book.duration_ms))
+            DetailsRow(label = "Narrator", value = fullBook.narrator?.takeIf { it.isNotBlank() })
+            DetailsRow(label = "Series", value = fullBook.series?.takeIf { it.isNotBlank() })
+            DetailsRow(label = "Publisher", value = fullBook.publisher?.takeIf { it.isNotBlank() })
+            DetailsRow(label = "Genre", value = fullBook.genre?.takeIf { it.isNotBlank() })
+            DetailsRow(label = "Year", value = fullBook.year?.takeIf { it.isNotBlank() })
+            DetailsRow(label = "Description", value = fullBook.description?.takeIf { it.isNotBlank() })
+            DetailsRow(label = "Duration", value = formatDuration(fullBook.duration_ms))
             DetailsRow(
                 label = "Audio",
-                value = formatAudioSpecs(book.format, book.bitrate_kbps, book.sample_rate_hz)
+                value = formatAudioSpecs(fullBook.format, fullBook.bitrate_kbps, fullBook.sample_rate_hz)
             )
-            DetailsRow(label = "File size", value = formatFileSize(book.file_size))
-            DetailsRow(label = "Added", value = formatAddedDate(book.added_at))
-            DetailsRow(label = "File", value = book.file_path.takeIf { it.isNotBlank() })
+            DetailsRow(label = "File size", value = formatFileSize(fullBook.file_size))
+            DetailsRow(label = "Added", value = formatAddedDate(fullBook.added_at))
+            DetailsRow(label = "File", value = fullBook.file_path.takeIf { it.isNotBlank() })
 
-            if (book.book_id.startsWith("kestrel-") && (onDownloadClick != null || onRemoveDownloadClick != null)) {
+            if (fullBook.book_id.startsWith("kestrel-") && (onDownloadClick != null || onRemoveDownloadClick != null)) {
                 Spacer(modifier = Modifier.height(16.dp))
                 when (downloadState) {
                     is DownloadState.InProgress -> {

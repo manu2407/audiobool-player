@@ -93,7 +93,7 @@ internal fun SortOption.toSql(): Pair<String, Boolean> = when (this) {
 internal fun computeIsLibraryLoading(booksEmpty: Boolean, isScanning: Boolean): Boolean =
     booksEmpty && isScanning
 
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class LibraryViewModel(
     private val repository: BookPlayerRepository
 ) : ViewModel() {
@@ -264,6 +264,9 @@ class LibraryViewModel(
             refreshBooks()
         }
     }
+
+    suspend fun fetchBookDetails(bookId: String): BookSummary? =
+        repository.fetchBookDetails(bookId)
 
     fun onFolderSelected(path: String) {
         viewModelScope.launch {

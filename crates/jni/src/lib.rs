@@ -114,6 +114,19 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_listBooks(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_book_player_bridge_NativeBridge_bookDetails(
+    mut env: JNIEnv,
+    _class: JClass,
+    book_id: JString,
+) -> jstring {
+    let result = get_string(&mut env, &book_id).and_then(|book_id| {
+        get_store().and_then(|store| store.book_details(book_id).map_err(|e| e.to_string()))
+    });
+
+    to_json_jstring(&mut env, result)
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_book_player_bridge_NativeBridge_searchBooks(
     mut env: JNIEnv,
     _class: JClass,
@@ -340,6 +353,17 @@ pub extern "system" fn Java_com_book_player_bridge_NativeBridge_setting(
     let result = get_string(&mut env, &key).and_then(|key| {
         get_store().and_then(|store| store.setting(key).map_err(|e| e.to_string()))
     });
+
+    to_json_jstring(&mut env, result)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_book_player_bridge_NativeBridge_allSettings(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let result = get_store()
+        .and_then(|store| store.all_settings().map_err(|e| e.to_string()));
 
     to_json_jstring(&mut env, result)
 }

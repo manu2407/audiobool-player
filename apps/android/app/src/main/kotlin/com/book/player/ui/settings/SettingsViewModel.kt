@@ -138,28 +138,33 @@ class SettingsViewModel(
 
     private fun loadSettings() {
         viewModelScope.launch {
-            val theme = playbackStore.getSetting("theme_preset")
-            val rewind = playbackStore.getSetting("rewind_ms")?.toLongOrNull() ?: 15000L
-            val marks = playbackStore.getSetting("show_chapter_marks")?.toBooleanStrictOrNull() ?: false
-            val speed = playbackStore.getSetting("playback_speed")?.toFloatOrNull()
-                ?: playbackStore.getSetting("default_speed")?.toFloatOrNull()
+            // Single batched JNI round-trip instead of N individual getSetting calls.
+            val all = playbackStore.getAllSettings()
+            suspend fun readKey(key: String): String? =
+                if (all.isNotEmpty() || key in all) all[key] else playbackStore.getSetting(key)
+
+            val theme = readKey("theme_preset")
+            val rewind = readKey("rewind_ms")?.toLongOrNull() ?: 15000L
+            val marks = readKey("show_chapter_marks")?.toBooleanStrictOrNull() ?: false
+            val speed = readKey("playback_speed")?.toFloatOrNull()
+                ?: readKey("default_speed")?.toFloatOrNull()
                 ?: 1.0f
-            val skipDefault = playbackStore.getSetting("skip_silence")?.toBooleanStrictOrNull() ?: false
-            val secrets = parseSecretsFound(playbackStore.getSetting(SECRETS_STORE_KEY))
-            val crowned = playbackStore.getSetting(CROWNED_STORE_KEY)?.toBooleanStrictOrNull() ?: false
+            val skipDefault = readKey("skip_silence")?.toBooleanStrictOrNull() ?: false
+            val secrets = parseSecretsFound(readKey(SECRETS_STORE_KEY))
+            val crowned = readKey(CROWNED_STORE_KEY)?.toBooleanStrictOrNull() ?: false
             val kestrelEnabled = KestrelKeys.isEnabled(
-                playbackStore.getSetting(KestrelKeys.pluginKey(KestrelKeys.PLUGIN_KESTREL))
+                readKey(KestrelKeys.pluginKey(KestrelKeys.PLUGIN_KESTREL))
             )
             val enabledPlugins = if (kestrelEnabled) setOf(KestrelKeys.PLUGIN_KESTREL) else emptySet()
-            val kestrelEndpoint = playbackStore.getSetting(KestrelKeys.KESTREL_ENDPOINT_KEY)
+            val kestrelEndpoint = readKey(KestrelKeys.KESTREL_ENDPOINT_KEY)
                 ?: KestrelPlugin.DEFAULT_ENDPOINT
-            val kestrelApiKey = playbackStore.getSetting(KestrelKeys.KESTREL_API_KEY_KEY)
+            val kestrelApiKey = readKey(KestrelKeys.KESTREL_API_KEY_KEY)
                 ?: KestrelPlugin.DEFAULT_API_KEY
-            val kestrelTailscaleShortcut = playbackStore.getSetting(KestrelKeys.KESTREL_TAILSCALE_SHORTCUT_KEY)
+            val kestrelTailscaleShortcut = readKey(KestrelKeys.KESTREL_TAILSCALE_SHORTCUT_KEY)
                 ?.takeIf { it.isNotBlank() }
                 ?: KestrelPlugin.DEFAULT_ENDPOINT
-            val defaultTab = playbackStore.getSetting("default_library_tab") ?: "All"
-            val onboardingDone = playbackStore.getSetting("onboarding_completed") == "true"
+            val defaultTab = readKey("default_library_tab") ?: "All"
+            val onboardingDone = readKey("onboarding_completed") == "true"
 
             _uiState.update { state ->
                 state.copy(

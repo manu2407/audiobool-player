@@ -506,6 +506,16 @@ class BookPlayerRepository(
         return@withContext parseResponse<String>(result)
     }
 
+    override suspend fun getAllSettings(): Map<String, String> = withContext(Dispatchers.IO) {
+        val result = NativeBridge.allSettings()
+        return@withContext parseResponse<Map<String, String>>(result) ?: emptyMap()
+    }
+
+    suspend fun fetchBookDetails(bookId: String): BookSummary? = withContext(Dispatchers.IO) {
+        val result = NativeBridge.bookDetails(bookId)
+        return@withContext parseResponse<BookSummary>(result)
+    }
+
     override suspend fun setSetting(key: String, value: String) {
         withContext(Dispatchers.IO) {
             NativeBridge.setSetting(key, value)
