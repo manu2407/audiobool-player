@@ -241,10 +241,54 @@ object KestrelPlugin {
     }
 
     /**
-     * Fetches track list for a multi-file audiobook.
+     * Typed result for track-list fetches so network/auth failures are never
+     * silently confused with a single-track audiobook.
      */
-    fun getTracks(client: OkHttpClient, endpoint: String, token: String = "", bookId: String): List<KestrelTrack> {
+    sealed class KestrelTracksResult {
+        data class Success(val tracks: List<KestrelTrack>) : KestrelTracksResult()
+        data class HttpError(val code: Int, val message: String) : KestrelTracksResult()
+        data class NetworkError(val message: String) : KestrelTracksResult()
+    }
+
+    /**
+     * Probes `/api/v1/health` with a tight timeout and returns round-trip latency
+     * in milliseconds, or `null` if unreachable / non-2xx.
+     */
+    fun probeHealthRttMs(
+        client: OkHttpClient,
+        endpoint: String,
+        timeoutMs: Long = 1_800L
+    ): Long? {
         val base = cleanEndpoint(endpoint)
+        if (base.isBlank()) return null
+        return try {
+            val probeClient = client.newBuilder()
+                .connectTimeout(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+                .readTimeout(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+                .build()
+            val t0 = System.nanoTime()
+            val req = Request.Builder().url("$base/api/v1/health").get().build()
+            probeClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                resp.body?.string()
+                ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Fetches track list for a multi-file audiobook, preserving failure details.
+     */
+    fun fetchTracksResult(
+        client: OkHttpClient,
+        endpoint: String,
+        token: String = "",
+        bookId: String
+    ): KestrelTracksResult {
+        val base = cleanEndpoint(endpoint)
+        if (base.isBlank()) return KestrelTracksResult.NetworkError("No Kestrel server configured")
         val realId = bookId.removePrefix("kestrel-")
         val url = "$base/api/v1/books/$realId/tracks"
         val reqBuilder = Request.Builder().url(url).get()
@@ -254,12 +298,30 @@ object KestrelPlugin {
 
         return try {
             client.newCall(reqBuilder.build()).execute().use { resp ->
-                if (!resp.isSuccessful) return emptyList()
+                if (!resp.isSuccessful) {
+                    val msg = when (resp.code) {
+                        401, 403 -> "Kestrel rejected access (HTTP ${resp.code}). Check API Token in Settings."
+                        404 -> "Book tracks not found on Kestrel server (HTTP 404)."
+                        else -> "Kestrel track lookup failed (HTTP ${resp.code})."
+                    }
+                    return KestrelTracksResult.HttpError(resp.code, msg)
+                }
                 val body = resp.body?.string().orEmpty()
-                json.decodeFromString<KestrelTracksResponse>(body).tracks
+                val tracks = json.decodeFromString<KestrelTracksResponse>(body).tracks
+                KestrelTracksResult.Success(tracks)
             }
-        } catch (_: Exception) {
-            emptyList()
+        } catch (e: Exception) {
+            KestrelTracksResult.NetworkError(e.message ?: "Unable to reach Kestrel server")
+        }
+    }
+
+    /**
+     * Fetches track list for a multi-file audiobook.
+     */
+    fun getTracks(client: OkHttpClient, endpoint: String, token: String = "", bookId: String): List<KestrelTrack> {
+        return when (val res = fetchTracksResult(client, endpoint, token, bookId)) {
+            is KestrelTracksResult.Success -> res.tracks
+            else -> emptyList()
         }
     }
 

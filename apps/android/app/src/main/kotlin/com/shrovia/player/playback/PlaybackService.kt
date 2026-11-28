@@ -15,10 +15,8 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.session.CommandButton
@@ -56,22 +54,21 @@ class PlaybackService : MediaSessionService() {
             BookNotificationProvider(this, listOf(rewindButton(), forwardButton()))
         )
         val httpFactory = DefaultHttpDataSource.Factory()
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(20_000)
+            .setConnectTimeoutMs(8_000)
+            .setReadTimeoutMs(12_000)
+            .setTransferListener(NetworkSpeedometer)
             .setAllowCrossProtocolRedirects(true)
         val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
         val extractorsFactory = DefaultExtractorsFactory()
             .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
-            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(5))
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(30_000, 120_000, 2_500, 5_000)
-            .build()
+            .setLoadErrorHandlingPolicy(AdaptiveLoadErrorPolicy())
+        val loadControl = AdaptiveAudioLoadControl()
 
         val player = ExoPlayer.Builder(this)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)
-            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
@@ -90,6 +87,9 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                val uriStr = mediaItem?.localConfiguration?.uri?.toString().orEmpty()
+                val isStream = uriStr.startsWith("http://") || uriStr.startsWith("https://")
+                player.setWakeMode(if (isStream) C.WAKE_MODE_NETWORK else C.WAKE_MODE_LOCAL)
                 com.shrovia.player.widget.ShroviaWidgetProvider.triggerUpdate(this@PlaybackService)
             }
 

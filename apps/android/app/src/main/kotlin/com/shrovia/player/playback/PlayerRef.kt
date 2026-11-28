@@ -11,6 +11,8 @@ object PlayerRef {
     var onJumpChapter: ((Int) -> Unit)? = null
     var onTrackEnded: (() -> Unit)? = null
     var onNetworkRestored: (() -> Unit)? = null
+    var onEndpointRecoverRequested: (suspend () -> Boolean)? = null
+    var onRangeErrorRecover: (() -> Unit)? = null
 
     fun setSkipSilence(enabled: Boolean) {
         player?.setSkipSilenceEnabled(enabled)

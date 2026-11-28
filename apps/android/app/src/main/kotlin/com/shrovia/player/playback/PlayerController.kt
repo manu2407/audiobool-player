@@ -173,6 +173,8 @@ class PlayerController(
     private var bufferingStalled: Boolean = false
     private var lastAutoRecoveryAtMs: Long = 0L
     private var recoverJob: Job? = null
+    private var cachedArtworkKey: String? = null
+    private var cachedArtworkBytes: ByteArray? = null
 
     init {
         PlayerRef.onJumpChapter = { direction ->
@@ -183,6 +185,12 @@ class PlayerController(
         }
         PlayerRef.onNetworkRestored = {
             onNetworkRestored()
+        }
+        PlayerRef.onEndpointRecoverRequested = {
+            recoverWithAlternateEndpoint()
+        }
+        PlayerRef.onRangeErrorRecover = {
+            recoverFromRangeError()
         }
 
         viewModelScope.launch {
@@ -422,7 +430,9 @@ class PlayerController(
             var effectiveStartPos = initialResume
 
             val isKestrel = book.book_id.startsWith("kestrel-")
-            val kestrelEndpoint = if (isKestrel) resolveKestrelEndpoint() else ""
+            var kestrelEndpoint = if (isKestrel) {
+                repository.resolveFastestKestrelEndpoint() ?: resolveKestrelEndpoint()
+            } else ""
             val kestrelToken = if (isKestrel) {
                 repository.getSetting(KestrelKeys.KESTREL_API_KEY_KEY) ?: KestrelPlugin.DEFAULT_API_KEY
             } else ""
@@ -430,16 +440,36 @@ class PlayerController(
             if (isKestrel) {
                 val realId = book.book_id.removePrefix("kestrel-")
                 val downloadRecord = repository.getBookDownload(book.book_id)
-                val tracks = if (downloadRecord != null && downloadRecord.tracks_json.isNotBlank()) {
+                val tracks: List<KestrelPlugin.KestrelTrack> = if (downloadRecord != null && downloadRecord.tracks_json.isNotBlank()) {
                     try {
-                        kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
-                            .decodeFromString<List<KestrelPlugin.KestrelTrack>>(downloadRecord.tracks_json)
+                        archiveJson.decodeFromString<List<KestrelPlugin.KestrelTrack>>(downloadRecord.tracks_json)
                     } catch (_: Exception) {
                         emptyList()
                     }
                 } else {
-                    withContext(Dispatchers.IO) {
-                        KestrelPlugin.getTracks(kestrelClient, kestrelEndpoint, kestrelToken, realId)
+                    var res = withContext(Dispatchers.IO) {
+                        KestrelPlugin.fetchTracksResult(kestrelClient, kestrelEndpoint, kestrelToken, realId)
+                    }
+                    if (res !is KestrelPlugin.KestrelTracksResult.Success) {
+                        // Re-race endpoints (e.g. LAN <-> Tailscale switched) before failing track resolution.
+                        val alternate = repository.resolveFastestKestrelEndpoint(forceReprobe = true)
+                        if (!alternate.isNullOrBlank()) {
+                            kestrelEndpoint = alternate
+                            res = withContext(Dispatchers.IO) {
+                                KestrelPlugin.fetchTracksResult(kestrelClient, kestrelEndpoint, kestrelToken, realId)
+                            }
+                        }
+                    }
+                    when (res) {
+                        is KestrelPlugin.KestrelTracksResult.Success -> res.tracks
+                        is KestrelPlugin.KestrelTracksResult.HttpError -> {
+                            playbackManager.surfaceExternalError(res.message)
+                            return@launch
+                        }
+                        is KestrelPlugin.KestrelTracksResult.NetworkError -> {
+                            playbackManager.surfaceExternalError(res.message)
+                            return@launch
+                        }
                     }
                 }
                 if (tracks.size > 1) {
@@ -455,6 +485,14 @@ class PlayerController(
                     effectiveUri = resolveKestrelTrackUri(realId, 0, book.format, kestrelEndpoint, kestrelToken)
                 }
             }
+
+            val effectiveSpeed = prepared?.playback_speed?.toFloat()?.takeIf { it > 0f }
+                ?: playbackState.value.speed
+            NetworkSpeedometer.configureStream(
+                isLocalFile = !(effectiveUri.startsWith("http://") || effectiveUri.startsWith("https://")),
+                bitrateKbps = book.bitrate_kbps,
+                speed = effectiveSpeed
+            )
 
             val effectiveArtworkUri = if (isKestrel) {
                 val realId = book.book_id.removePrefix("kestrel-")
@@ -530,40 +568,52 @@ class PlayerController(
         }
     }
 
-    /** Cover art as ≤512px JPEG bytes, or null when missing/unreadable. */
+    /** Cover art as ≤512px JPEG bytes, cached in-memory and fetched over [kestrelClient]. */
     private suspend fun loadArtworkData(coverPath: String?): ByteArray? = withContext(Dispatchers.IO) {
         try {
             if (coverPath.isNullOrBlank()) return@withContext null
-            if (coverPath.startsWith("http://") || coverPath.startsWith("https://")) {
-                return@withContext try {
-                    val conn = (java.net.URL(coverPath).openConnection() as java.net.HttpURLConnection).apply {
-                        connectTimeout = 2500
-                        readTimeout = 3500
-                        instanceFollowRedirects = true
-                    }
-                    conn.inputStream.use { stream ->
-                        val bitmap = BitmapFactory.decodeStream(stream) ?: return@use null
-                        val out = ByteArrayOutputStream()
-                        bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
-                        bitmap.recycle()
-                        out.toByteArray().takeIf { it.isNotEmpty() }
+            if (coverPath == cachedArtworkKey && cachedArtworkBytes != null) {
+                return@withContext cachedArtworkBytes
+            }
+            val decoded = if (coverPath.startsWith("http://") || coverPath.startsWith("https://")) {
+                try {
+                    val coverClient = kestrelClient.newBuilder()
+                        .connectTimeout(3, TimeUnit.SECONDS)
+                        .readTimeout(4, TimeUnit.SECONDS)
+                        .build()
+                    val req = Request.Builder().url(coverPath).get().build()
+                    coverClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use null
+                        resp.body?.byteStream()?.use { stream ->
+                            val bitmap = BitmapFactory.decodeStream(stream) ?: return@use null
+                            val out = ByteArrayOutputStream()
+                            bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                            bitmap.recycle()
+                            out.toByteArray().takeIf { it.isNotEmpty() }
+                        }
                     }
                 } catch (_: Exception) {
                     null
                 }
+            } else {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(coverPath, bounds)
+                val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
+                if (maxSide <= 0) return@withContext null
+                var sample = 1
+                while (maxSide / sample > 512) sample *= 2
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                val bitmap = BitmapFactory.decodeFile(coverPath, opts) ?: return@withContext null
+                val out = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                bitmap.recycle()
+                out.toByteArray().takeIf { it.isNotEmpty() }
             }
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(coverPath, bounds)
-            val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
-            if (maxSide <= 0) return@withContext null
-            var sample = 1
-            while (maxSide / sample > 512) sample *= 2
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            val bitmap = BitmapFactory.decodeFile(coverPath, opts) ?: return@withContext null
-            val out = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
-            bitmap.recycle()
-            out.toByteArray().takeIf { it.isNotEmpty() }
+            if (decoded != null) {
+                cachedArtworkKey = coverPath
+                cachedArtworkBytes = decoded
+            }
+            decoded
         } catch (_: Exception) {
             null
         }
@@ -571,11 +621,7 @@ class PlayerController(
 
     private suspend fun resolveKestrelEndpoint(): String {
         val raw = repository.getSetting(KestrelKeys.KESTREL_ENDPOINT_KEY)
-        val effective = repository.getEffectiveKestrelEndpoint(raw)
-        if (raw != null && raw.contains("192.168.1.144")) {
-            repository.setSetting(KestrelKeys.KESTREL_ENDPOINT_KEY, effective)
-        }
-        return effective
+        return repository.getEffectiveKestrelEndpoint(raw)
     }
 
     private fun resolveKestrelTrackUri(realId: String, trackIdx: Int, format: String, endpoint: String, token: String): String {
@@ -717,6 +763,7 @@ class PlayerController(
      */
     fun setSpeedForBook(speed: Float) {
         playbackManager.setSpeed(speed)
+        NetworkSpeedometer.updateSpeed(speed)
         val book = _currentBook.value ?: return
         viewModelScope.launch {
             repository.savePlaybackSpeed(book.book_id, speed.toDouble())
@@ -783,16 +830,40 @@ class PlayerController(
     }
 
     private suspend fun probeKestrelHealth(): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val ep = resolveKestrelEndpoint().trim().trimEnd('/')
-            val probeClient = kestrelClient.newBuilder()
-                .connectTimeout(3, TimeUnit.SECONDS)
-                .readTimeout(3, TimeUnit.SECONDS)
-                .build()
-            val req = Request.Builder().url("$ep/api/v1/health").get().build()
-            probeClient.newCall(req).execute().use { it.isSuccessful }
-        } catch (_: Exception) {
-            false
+        val winner = repository.resolveFastestKestrelEndpoint()
+        winner != null
+    }
+
+    private suspend fun recoverWithAlternateEndpoint(): Boolean {
+        val book = _currentBook.value ?: return false
+        if (!isStreamingKestrelBook(book)) return false
+        if (loadJob?.isActive == true) return false
+        val currentEp = resolveKestrelEndpoint()
+        val better = repository.resolveFastestKestrelEndpoint(forceReprobe = true) ?: return false
+        if (better == currentEp) return false
+        val currentPos = playbackState.value.positionMs
+        val effectiveDuration = _totalBookDurationMs.value
+            .takeIf { it > 0L }
+            ?: playbackState.value.durationMs.coerceAtLeast(book.duration_ms)
+        if (currentPos > 0L) {
+            repository.savePlaybackState(book.book_id, currentPos, effectiveDuration)
+            PlaybackPrepCache.invalidate(book.book_id)
+        }
+        val latest = repository.books.value.find { it.book_id == book.book_id } ?: book
+        loadBook(latest, smartRewindOverrideMs = STALL_REWIND_MS, autoPlay = true)
+        return true
+    }
+
+    private fun recoverFromRangeError() {
+        val book = _currentBook.value ?: return
+        val dur = _totalBookDurationMs.value.takeIf { it > 0L } ?: book.duration_ms
+        val curPos = playbackState.value.positionMs
+        val safePos = if (dur > 5_000L) curPos.coerceIn(0L, dur - 5_000L) else 0L
+        viewModelScope.launch {
+            repository.savePlaybackState(book.book_id, safePos, dur)
+            PlaybackPrepCache.invalidate(book.book_id)
+            val latest = repository.books.value.find { it.book_id == book.book_id } ?: book
+            loadBook(latest, smartRewindOverrideMs = 0L, autoPlay = true)
         }
     }
 
@@ -982,6 +1053,8 @@ class PlayerController(
         recoverJob?.cancel()
         PlayerRef.onJumpChapter = null
         PlayerRef.onNetworkRestored = null
+        PlayerRef.onEndpointRecoverRequested = null
+        PlayerRef.onRangeErrorRecover = null
     }
 }
 

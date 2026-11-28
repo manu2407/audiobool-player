@@ -630,6 +630,9 @@ class ShroviaWidgetProvider : AppWidgetProvider() {
 
         fun triggerUpdate(context: Context) {
             try {
+                val manager = AppWidgetManager.getInstance(context)
+                val ids = manager.getAppWidgetIds(ComponentName(context, ShroviaWidgetProvider::class.java))
+                if (ids.isEmpty()) return
                 val intent = Intent(context, ShroviaWidgetProvider::class.java).setAction(ACTION_UPDATE_ALL)
                 context.sendBroadcast(intent)
             } catch (_: Exception) {

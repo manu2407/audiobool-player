@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.shrovia.player.model.Chapter
+import com.shrovia.player.playback.NetworkSpeedometer
 import com.shrovia.player.playback.PlayerController
 import com.shrovia.player.playback.PlaybackState
 import com.shrovia.player.playback.SleepTimerMode
@@ -267,6 +268,9 @@ fun PlayerScreen(
                                     color = ShroviaTheme.colors.accentPrimary,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
+                            }
+                            if (isStream) {
+                                StreamSpeedBadge()
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1092,6 +1096,32 @@ private fun ChapterMarksMenuItem(controller: PlayerController) {
 }
 
 @Composable
+private fun StreamSpeedBadge() {
+    val snap by NetworkSpeedometer.snapshot.collectAsStateWithLifecycle()
+    if (snap.isLocalSource) return
+    val speedLabel = when {
+        snap.throughputBps >= 1_048_576L -> String.format(java.util.Locale.US, "%.1f MB/s", snap.throughputBps / 1_048_576.0)
+        snap.throughputBps >= 1_024L -> "${snap.throughputBps / 1_024L} KB/s"
+        else -> snap.tier.label
+    }
+    val bufMins = snap.plan.maxBufferMs / 60_000
+    val bufLabel = if (bufMins >= 1) "${bufMins}m buf" else "${snap.plan.maxBufferMs / 1000}s buf"
+    val rttPart = if (snap.latencyMs > 0L) " · ${snap.latencyMs}ms" else ""
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = ShroviaTheme.colors.bgCard.copy(alpha = 0.78f),
+        border = BorderStroke(1.dp, ShroviaTheme.colors.borderColor)
+    ) {
+        Text(
+            text = "$speedLabel$rttPart · $bufLabel",
+            style = MaterialTheme.typography.labelSmall,
+            color = ShroviaTheme.colors.textSecondary,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+        )
+    }
+}
+
+@Composable
 private fun ErrorBanner(controller: PlayerController) {
     val state by controller.playbackState.collectAsStateWithLifecycle()
     state.error?.let { error ->
@@ -1114,7 +1144,7 @@ private fun ErrorBanner(controller: PlayerController) {
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Playback error: ${error.lowercase().replace('_', ' ')}",
+                    text = error,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.weight(1f)

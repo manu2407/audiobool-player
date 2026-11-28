@@ -6,9 +6,13 @@ import com.shrovia.player.bridge.JsonResponse
 import com.shrovia.player.kestrel.KestrelKeys
 import com.shrovia.player.kestrel.KestrelPlugin
 import com.shrovia.player.model.*
+import com.shrovia.player.playback.NetworkSpeedometer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -85,13 +89,50 @@ class ShroviaRepository(
     private var activeKestrelEndpoint: String? = null
 
     fun getEffectiveKestrelEndpoint(fallback: String?): String {
-        val raw = activeKestrelEndpoint?.takeIf { it.isNotBlank() }
+        return activeKestrelEndpoint?.takeIf { it.isNotBlank() }
             ?: fallback?.takeIf { it.isNotBlank() }
             ?: KestrelPlugin.DEFAULT_ENDPOINT
-        return if (raw.contains("192.168.1.144")) {
-            raw.replace("192.168.1.144", "192.168.1.170")
+    }
+
+    /**
+     * Races configured + LAN + Tailscale Kestrel endpoints in parallel with a tight
+     * 1.8s probe timeout, picks the lowest-latency healthy route, and seeds [NetworkSpeedometer].
+     */
+    suspend fun resolveFastestKestrelEndpoint(forceReprobe: Boolean = false): String? = withContext(Dispatchers.IO) {
+        if (!forceReprobe) {
+            activeKestrelEndpoint?.takeIf { it.isNotBlank() }?.let { cached ->
+                val cachedRtt = KestrelPlugin.probeHealthRttMs(httpClient, cached, 1_500L)
+                if (cachedRtt != null) {
+                    NetworkSpeedometer.recordRtt(cachedRtt)
+                    return@withContext cached
+                }
+            }
+        }
+        val candidates = linkedSetOf<String>()
+        getSetting(KestrelKeys.KESTREL_ENDPOINT_KEY)?.trim()?.takeIf { it.isNotBlank() }?.let(candidates::add)
+        getSetting(KestrelKeys.KESTREL_TAILSCALE_SHORTCUT_KEY)?.trim()?.takeIf { it.isNotBlank() }?.let(candidates::add)
+        candidates.add("http://192.168.1.58:8000")
+        candidates.add("http://192.168.1.58:8484")
+        candidates.add(KestrelPlugin.DEFAULT_ENDPOINT)
+
+        val winner = coroutineScope {
+            candidates.map { ep ->
+                async {
+                    val rtt = KestrelPlugin.probeHealthRttMs(httpClient, ep, 1_800L)
+                    if (rtt != null) ep to rtt else null
+                }
+            }.awaitAll().filterNotNull().minByOrNull { it.second }
+        }
+        if (winner != null) {
+            val previous = activeKestrelEndpoint
+            activeKestrelEndpoint = winner.first
+            if (previous != null && previous != winner.first) {
+                NetworkSpeedometer.resetForEndpointChange()
+            }
+            NetworkSpeedometer.recordRtt(winner.second)
+            winner.first
         } else {
-            raw
+            null
         }
     }
 
@@ -136,26 +177,19 @@ class ShroviaRepository(
             // 2. Sync Kestrel books in background if enabled
             if (kestrelEnabled) {
                 val rawStoredEndpoint = getSetting(KestrelKeys.KESTREL_ENDPOINT_KEY)
-                val tailscaleShortcut = getSetting(KestrelKeys.KESTREL_TAILSCALE_SHORTCUT_KEY)
-                    ?.takeIf { it.isNotBlank() }
-                    ?: KestrelPlugin.DEFAULT_ENDPOINT
-                val storedEndpoint = (rawStoredEndpoint?.takeIf { it.isNotBlank() } ?: tailscaleShortcut)
-                    .let { if (it.contains("192.168.1.144")) it.replace("192.168.1.144", "192.168.1.170") else it }
                 val token = getSetting(KestrelKeys.KESTREL_API_KEY_KEY)
                     ?: KestrelPlugin.DEFAULT_API_KEY
 
-                // Dynamic endpoints to try: user's saved endpoint first, then user's Tailscale shortcut, then host LAN IPs
-                val endpointsToTry = linkedSetOf(
-                    storedEndpoint,
-                    tailscaleShortcut,
-                    "http://192.168.1.58:8000",
-                    "http://192.168.1.58:8484"
-                )
-
+                val probedEndpoint = resolveFastestKestrelEndpoint()
                 var remoteBooks: List<BookSummary> = emptyList()
                 var workingEndpoint: String? = null
 
-                for (candidate in endpointsToTry) {
+                val tryList = linkedSetOf<String>()
+                if (!probedEndpoint.isNullOrBlank()) tryList.add(probedEndpoint)
+                rawStoredEndpoint?.trim()?.takeIf { it.isNotBlank() }?.let(tryList::add)
+                tryList.add(KestrelPlugin.DEFAULT_ENDPOINT)
+
+                for (candidate in tryList) {
                     try {
                         val fetched = KestrelPlugin.fetchBooks(httpClient, candidate, token)
                         if (fetched.isNotEmpty()) {
@@ -307,7 +341,9 @@ class ShroviaRepository(
         if (bookId.startsWith("kestrel-")) {
             val token = getSetting(KestrelKeys.KESTREL_API_KEY_KEY)
                 ?: KestrelPlugin.DEFAULT_API_KEY
+            val bestEndpoint = resolveFastestKestrelEndpoint()
             val candidates = linkedSetOf(
+                bestEndpoint,
                 activeKestrelEndpoint,
                 getSetting(KestrelKeys.KESTREL_ENDPOINT_KEY),
                 getSetting(KestrelKeys.KESTREL_TAILSCALE_SHORTCUT_KEY),

@@ -66,6 +66,9 @@ class PlaybackManager(context: Context) {
     private var prepareStartMs = 0L
 
     @Volatile
+    private var currentUri: String? = null
+
+    @Volatile
     private var uiVisible = true
 
     private val _state = MutableStateFlow(PlaybackState())
@@ -147,13 +150,24 @@ class PlaybackManager(context: Context) {
                     ?: _state.value.positionMs.takeIf { it > 0L }
                     ?: pendingSeekMs
                     ?: 0L
+                val classified = StreamingErrorPolicy.classify(error, currentUri)
+
+                if (classified.isRangeError && PlayerRef.onRangeErrorRecover != null) {
+                    autoRetryCount++
+                    if (autoRetryCount <= 2) {
+                        _state.value = _state.value.copy(isPlaying = false, isBuffering = true, error = null)
+                        scope.launch { PlayerRef.onRangeErrorRecover?.invoke() }
+                        return
+                    }
+                }
+
                 // Preserve exact resume position across transient network/IO hiccups;
                 // never call seekToDefaultPosition() which resets to Chapter 1 (0:00).
-                if (autoRetryCount < 3) {
+                if (classified.shouldAutoRetry && autoRetryCount < 3) {
                     autoRetryCount++
                     val attempt = autoRetryCount
                     val ctrl = controller ?: run {
-                        surfaceError(error)
+                        surfaceErrorMessage(classified.userMessage, resumePos)
                         return
                     }
                     _state.value = _state.value.copy(
@@ -163,6 +177,14 @@ class PlaybackManager(context: Context) {
                         error = null
                     )
                     scope.launch {
+                        if (classified.shouldReprobeEndpoints) {
+                            val switched = try {
+                                PlayerRef.onEndpointRecoverRequested?.invoke() ?: false
+                            } catch (_: Exception) {
+                                false
+                            }
+                            if (switched) return@launch
+                        }
                         delay(1000L * attempt)
                         pendingSeekMs = resumePos
                         if (resumePos > 0L) ctrl.seekTo(resumePos)
@@ -171,17 +193,17 @@ class PlaybackManager(context: Context) {
                     }
                     return
                 }
-                surfaceError(error, resumePos)
+                surfaceErrorMessage(classified.userMessage, resumePos)
             }
 
-            private fun surfaceError(error: PlaybackException, preservedPosMs: Long = _state.value.positionMs) {
+            private fun surfaceErrorMessage(message: String, preservedPosMs: Long = _state.value.positionMs) {
                 stopPositionTicker()
                 _state.value = _state.value.copy(
                     isPlaying = false,
                     isBuffering = false,
                     playerState = controller?.playbackState ?: Player.STATE_IDLE,
                     positionMs = preservedPosMs.coerceAtLeast(0L),
-                    error = error.errorCodeName.removePrefix("ERROR_CODE_").replace('_', ' ')
+                    error = message
                 )
             }
         })
@@ -272,6 +294,7 @@ class PlaybackManager(context: Context) {
             .setMediaMetadata(metadata)
             .build()
         _state.value = _state.value.copy(error = null)
+        currentUri = uri
         pendingSeekMs = startPositionMs
         autoRetryCount = 0
         player.setMediaItem(mediaItem)
@@ -305,6 +328,15 @@ class PlaybackManager(context: Context) {
 
     fun clearError() {
         _state.value = _state.value.copy(error = null)
+    }
+
+    fun surfaceExternalError(message: String) {
+        stopPositionTicker()
+        _state.value = _state.value.copy(
+            isPlaying = false,
+            isBuffering = false,
+            error = message
+        )
     }
 
     fun release() {
