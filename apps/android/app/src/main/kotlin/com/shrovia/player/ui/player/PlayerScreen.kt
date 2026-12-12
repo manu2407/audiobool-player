@@ -39,7 +39,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.shrovia.player.model.Chapter
-import com.shrovia.player.playback.NetworkSpeedometer
 import com.shrovia.player.playback.PlayerController
 import com.shrovia.player.playback.PlaybackState
 import com.shrovia.player.playback.SleepTimerMode
@@ -50,6 +49,7 @@ import com.shrovia.player.ui.player.components.ChapterSelectionSheet
 import com.shrovia.player.ui.player.components.SleepTimerSheet
 import com.shrovia.player.ui.player.components.SlimSeekBar
 import com.shrovia.player.ui.player.components.SpeedSheet
+import com.shrovia.player.ui.player.components.StreamStatusStrip
 import com.shrovia.player.ui.player.fluid.AmbientEngine
 import com.shrovia.player.ui.player.fluid.AmbientFluidBackdrop
 import com.shrovia.player.ui.player.fluid.CoverPalette
@@ -81,9 +81,6 @@ fun PlayerScreen(
     val currentChapter by controller.currentChapter.collectAsStateWithLifecycle()
     val bookmarks by controller.bookmarks.collectAsStateWithLifecycle()
     val completedBook by controller.completedBook.collectAsStateWithLifecycle()
-    val sleepTimerMode by controller.sleepTimerMode.collectAsStateWithLifecycle()
-    val sleepTimerRemaining by controller.sleepTimerRemaining.collectAsStateWithLifecycle()
-    val shakeToSnoozeEnabled by controller.shakeToSnoozeEnabled.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -180,7 +177,7 @@ fun PlayerScreen(
             if (book?.cover_art_path != null && coverFileExists(book?.cover_art_path)) {
                 val coverModel = remember(book?.cover_art_path) {
                     val p = book?.cover_art_path!!
-                    if (p.startsWith("http://") || p.startsWith("https://")) p else File(p)
+                    com.shrovia.player.kestrel.KestrelPlugin.resolveUiCoverModel(p)
                 }
                 AsyncImage(
                     model = coverModel,
@@ -218,6 +215,15 @@ fun PlayerScreen(
                     )
             )
 
+            // Shade the status-bar inset too, so the cover glow does not form a bright band above the player bar.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsTopHeight(WindowInsets.statusBars)
+                    .align(Alignment.TopCenter)
+                    .background(ShroviaTheme.colors.bgBase.copy(alpha = 0.92f))
+            )
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -241,22 +247,32 @@ fun PlayerScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = ShroviaTheme.spacing.large, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(ShroviaTheme.spacing.small),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         PillIconButton(onClick = onBackClick) {
                             Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close", tint = ShroviaTheme.colors.textPrimary)
                         }
                         Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = ShroviaTheme.spacing.xsmall),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.Center
                         ) {
                             Text(
                                 text = "Now Playing",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = ShroviaTheme.colors.textSecondary
+                                color = ShroviaTheme.colors.textSecondary,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .padding(end = ShroviaTheme.spacing.small),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            val isStream = book?.file_path?.let { it.startsWith("http://") || it.startsWith("https://") } == true
+                            val isStream = book?.file_path?.let {
+                                com.shrovia.player.kestrel.KestrelPlugin.isStreamingUri(it)
+                            } == true
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = ShroviaTheme.colors.bgCard,
@@ -268,9 +284,6 @@ fun PlayerScreen(
                                     color = ShroviaTheme.colors.accentPrimary,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
-                            }
-                            if (isStream) {
-                                StreamSpeedBadge()
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -393,6 +406,14 @@ fun PlayerScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
+                    val isStream = book?.file_path?.let {
+                        com.shrovia.player.kestrel.KestrelPlugin.isStreamingUri(it)
+                    } == true
+                    if (isStream) {
+                        StreamStatusStrip()
+                        Spacer(modifier = Modifier.height(ShroviaTheme.spacing.small))
+                    }
+
                     // Chapter card (single entry point to the chapter sheet)
                     if (chapters.isNotEmpty()) {
                         GlassCard(
@@ -508,8 +529,7 @@ fun PlayerScreen(
                     // Stats glass panel (self-collecting: position-driven values only)
                     StatsPanel(
                         controller = controller,
-                        totalMs = book?.duration_ms ?: 0L,
-                        currentChapter = currentChapter
+                        totalMs = book?.duration_ms ?: 0L
                     )
                 }
             }
@@ -555,14 +575,8 @@ fun PlayerScreen(
         }
 
         if (showSleepSheet) {
-            SleepTimerSheet(
-                onSelectCountdown = { controller.setSleepTimer(it) },
-                onSelectEndOfChapter = { controller.setSleepTimerEndOfChapter() },
-                onTurnOff = { controller.cancelSleepTimer() },
-                shakeToSnoozeEnabled = shakeToSnoozeEnabled,
-                onToggleShakeToSnooze = { controller.setShakeToSnooze(it) },
-                isTimerActive = sleepTimerMode != SleepTimerMode.Off && sleepTimerRemaining > 0,
-                onSnoozeClick = { controller.snoozeSleepTimer() },
+            SleepTimerSheetHost(
+                controller = controller,
                 onDismiss = { showSleepSheet = false }
             )
         }
@@ -933,7 +947,7 @@ private fun PlayerArtwork(
     ) {
         if (coverFileExists(coverArtPath)) {
             val coverModel = remember(coverArtPath) {
-                if (coverArtPath!!.startsWith("http://") || coverArtPath.startsWith("https://")) coverArtPath else File(coverArtPath)
+                com.shrovia.player.kestrel.KestrelPlugin.resolveUiCoverModel(coverArtPath)
             }
             AsyncImage(
                 model = coverModel,
@@ -1057,11 +1071,30 @@ private fun SleepChip(controller: PlayerController, onChipClick: () -> Unit) {
                 text = formatSleepTime(remaining),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = ShroviaTheme.colors.accentPrimary
+                color = ShroviaTheme.colors.accentPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
     Spacer(modifier = Modifier.width(8.dp))
+}
+
+@Composable
+private fun SleepTimerSheetHost(controller: PlayerController, onDismiss: () -> Unit) {
+    val mode by controller.sleepTimerMode.collectAsStateWithLifecycle()
+    val remaining by controller.sleepTimerRemaining.collectAsStateWithLifecycle()
+    val shakeToSnoozeEnabled by controller.shakeToSnoozeEnabled.collectAsStateWithLifecycle()
+    SleepTimerSheet(
+        onSelectCountdown = { controller.setSleepTimer(it) },
+        onSelectEndOfChapter = { controller.setSleepTimerEndOfChapter() },
+        onTurnOff = { controller.cancelSleepTimer() },
+        shakeToSnoozeEnabled = shakeToSnoozeEnabled,
+        onToggleShakeToSnooze = { controller.setShakeToSnooze(it) },
+        isTimerActive = mode != SleepTimerMode.Off && remaining > 0,
+        onSnoozeClick = { controller.snoozeSleepTimer() },
+        onDismiss = onDismiss
+    )
 }
 
 @Composable
@@ -1093,32 +1126,6 @@ private fun ChapterMarksMenuItem(controller: PlayerController) {
         leadingIcon = { Icon(Icons.Default.Bookmarks, contentDescription = null) },
         onClick = { controller.setShowChapterMarks(!showMarks) }
     )
-}
-
-@Composable
-private fun StreamSpeedBadge() {
-    val snap by NetworkSpeedometer.snapshot.collectAsStateWithLifecycle()
-    if (snap.isLocalSource) return
-    val speedLabel = when {
-        snap.throughputBps >= 1_048_576L -> String.format(java.util.Locale.US, "%.1f MB/s", snap.throughputBps / 1_048_576.0)
-        snap.throughputBps >= 1_024L -> "${snap.throughputBps / 1_024L} KB/s"
-        else -> snap.tier.label
-    }
-    val bufMins = snap.plan.maxBufferMs / 60_000
-    val bufLabel = if (bufMins >= 1) "${bufMins}m buf" else "${snap.plan.maxBufferMs / 1000}s buf"
-    val rttPart = if (snap.latencyMs > 0L) " · ${snap.latencyMs}ms" else ""
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = ShroviaTheme.colors.bgCard.copy(alpha = 0.78f),
-        border = BorderStroke(1.dp, ShroviaTheme.colors.borderColor)
-    ) {
-        Text(
-            text = "$speedLabel$rttPart · $bufLabel",
-            style = MaterialTheme.typography.labelSmall,
-            color = ShroviaTheme.colors.textSecondary,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-        )
-    }
 }
 
 @Composable
@@ -1238,8 +1245,7 @@ private fun SleepPanelAction(
 @Composable
 private fun StatsPanel(
     controller: PlayerController,
-    totalMs: Long,
-    currentChapter: com.shrovia.player.model.Chapter?
+    totalMs: Long
 ) {
     val state by controller.playbackState.collectAsStateWithLifecycle()
     val effectiveTotalMs = if (state.durationMs > 0L) state.durationMs else totalMs
@@ -1266,15 +1272,6 @@ private fun StatsPanel(
                 modifier = Modifier.weight(1f)
             )
             PanelDivider()
-            if (currentChapter != null) {
-                StatSegment(
-                    icon = Icons.Default.BookmarkBorder,
-                    value = formatTotal(maxOf(0L, currentChapter.end_ms - state.positionMs)),
-                    label = "Left in Ch.",
-                    modifier = Modifier.weight(1f)
-                )
-                PanelDivider()
-            }
             StatSegment(
                 icon = Icons.Default.Headphones,
                 value = formatTotal(maxOf(0L, effectiveTotalMs - state.positionMs)),
@@ -1293,7 +1290,7 @@ private fun formatSpeed(speed: Float): String {
 @Composable
 private fun coverFileExists(path: String?): Boolean =
     path != null && androidx.compose.runtime.remember(path) {
-        if (path.startsWith("http://") || path.startsWith("https://")) true else File(path).exists()
+        if (com.shrovia.player.kestrel.KestrelPlugin.isStreamingUri(path)) true else File(path).exists()
     }
 
 private fun formatSleepTime(ms: Long): String {

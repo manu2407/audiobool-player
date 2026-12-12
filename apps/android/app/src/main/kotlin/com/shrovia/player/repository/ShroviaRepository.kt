@@ -1,18 +1,19 @@
 package com.shrovia.player.repository
 
+import android.content.Context
 import android.util.Log
-import com.shrovia.player.bridge.NativeBridge
 import com.shrovia.player.bridge.JsonResponse
+import com.shrovia.player.bridge.NativeBridge
+import com.shrovia.player.kestrel.ActiveRouteSnapshot
 import com.shrovia.player.kestrel.KestrelKeys
 import com.shrovia.player.kestrel.KestrelPlugin
+import com.shrovia.player.kestrel.KestrelRouteResolver
 import com.shrovia.player.model.*
 import com.shrovia.player.playback.NetworkSpeedometer
+import com.shrovia.player.playback.PlaybackPrepCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,10 +22,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
 @Serializable
@@ -53,7 +57,8 @@ data class PlaybackProgress(
 class ShroviaRepository(
     private val dbPath: String,
     private val cacheDir: String,
-    baseHttpClient: OkHttpClient = com.shrovia.player.ShroviaApp.getOrCreateHttpClient()
+    baseHttpClient: OkHttpClient = com.shrovia.player.ShroviaApp.getOrCreateHttpClient(),
+    private val applicationContext: Context? = null
 ) : LibraryRepository, PlaybackStore {
 
     private val httpClient = baseHttpClient.newBuilder()
@@ -86,54 +91,283 @@ class ShroviaRepository(
     override val scanStatus: StateFlow<ScanStatus> = _scanStatus.asStateFlow()
 
     @Volatile
+    var onRouteRecoveredListener: (() -> Unit)? = null
+
+    @Volatile
+    var onConnectivitySignalListener: (() -> Unit)? = null
+
+    @Volatile
+    private var lastEvictionAtMs: Long = 0L
+
+    private val routeResolver: KestrelRouteResolver = KestrelRouteResolver(
+        context = applicationContext,
+        httpClient = baseHttpClient,
+        readSetting = { key -> getSetting(key) },
+        writeSetting = { key, value -> setSetting(key, value) },
+        onRouteChanged = {
+            activeKestrelEndpoint = routeResolver.currentEndpointOrFallback(activeKestrelEndpoint)
+        },
+        onDefaultNetworkChanged = {
+            evictHttpConnectionsThrottled(force = true)
+            NetworkSpeedometer.resetForEndpointChange()
+        },
+        onRouteRecovered = {
+            activeKestrelEndpoint = routeResolver.currentEndpointOrFallback(activeKestrelEndpoint)
+            onRouteRecoveredListener?.invoke()
+        },
+        onConnectivityEvent = {
+            onConnectivitySignalListener?.invoke()
+        }
+    )
+
+    private fun evictHttpConnectionsThrottled(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastEvictionAtMs < 2_500L) return
+        lastEvictionAtMs = now
+        com.shrovia.player.ShroviaApp.evictHttpConnections()
+    }
+
+    val activeRouteSnapshot: StateFlow<ActiveRouteSnapshot>
+        get() = routeResolver.snapshot
+
+    @Volatile
     private var activeKestrelEndpoint: String? = null
 
+    private val trackMetaCache = java.util.concurrent.ConcurrentHashMap<String, KestrelPlugin.KestrelTrack>()
+    @Volatile
+    private var cachedApiToken: String? = null
+
+    fun hasActiveKestrelEndpoint(): Boolean = routeResolver.hasActiveEndpoint()
+
+    fun setScreenInteractive(interactive: Boolean) {
+        routeResolver.isScreenInteractive = interactive
+    }
+
+    fun triggerAsyncKestrelReprobe(reason: String = "stream") {
+        routeResolver.triggerAsyncReprobe(reason)
+    }
+
+    fun markKestrelUrlFailed(failedUrl: String?, invalidateRoute: Boolean = true) {
+        if (!invalidateRoute) return
+        evictHttpConnectionsThrottled()
+        routeResolver.invalidateEndpoint(failedUrl)
+        NetworkSpeedometer.resetForEndpointChange()
+        routeResolver.triggerAsyncReprobe("upstream_io_failure")
+    }
+
+    fun resolveFastestKestrelEndpointBlocking(timeoutMs: Long = 2_000L): String? {
+        return kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+                resolveFastestKestrelEndpoint(forceReprobe = true)
+            }
+        }
+    }
+
     fun getEffectiveKestrelEndpoint(fallback: String?): String {
-        return activeKestrelEndpoint?.takeIf { it.isNotBlank() }
-            ?: fallback?.takeIf { it.isNotBlank() }
-            ?: KestrelPlugin.DEFAULT_ENDPOINT
+        val resolved = routeResolver.currentEndpointOrFallback(
+            activeKestrelEndpoint?.takeIf { it.isNotBlank() } ?: fallback
+        )
+        return resolved.takeIf { it.isNotBlank() } ?: KestrelPlugin.DEFAULT_ENDPOINT
+    }
+
+    fun isCurrentRouteDirectLan(): Boolean = routeResolver.isCurrentRouteDirectLan()
+
+    suspend fun probeAllKestrelRoutes() = routeResolver.probeAllRoutes()
+
+    suspend fun warmSpeedProbe(bytes: Long = 1_048_576L): Pair<Long, Long>? = withContext(Dispatchers.IO) {
+        val ep = resolveFastestKestrelEndpoint() ?: getEffectiveKestrelEndpoint(null)
+        val token = getSetting(KestrelKeys.KESTREL_API_KEY_KEY)?.takeIf { it.isNotBlank() }
+        val url = "${KestrelPlugin.cleanEndpoint(ep)}/api/v1/probe?bytes=$bytes"
+        val reqBuilder = Request.Builder().url(url).get()
+        if (!token.isNullOrBlank()) {
+            reqBuilder.header("Authorization", "Bearer $token")
+        }
+        try {
+            val t0 = System.nanoTime()
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext null
+                val received = resp.body?.bytes()?.size?.toLong() ?: 0L
+                val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+                if (received <= 0L) return@withContext null
+                val bps = (received * 1000L) / elapsedMs
+                NetworkSpeedometer.recordTransferSample(received, elapsedMs)
+                elapsedMs to bps
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun invalidateTrackMetaCache(bookId: String, trackIndex: Int) {
+        val realId = bookId.removePrefix("kestrel-")
+        trackMetaCache.remove("$realId:$trackIndex")
+    }
+
+    suspend fun refreshKestrelTrackMetadata(bookId: String, trackIndex: Int): KestrelPlugin.KestrelTrack? =
+        withContext(Dispatchers.IO) {
+            val realId = bookId.removePrefix("kestrel-")
+            val token = getSetting(KestrelKeys.KESTREL_API_KEY_KEY) ?: KestrelPlugin.DEFAULT_API_KEY
+            val endpoint = resolveFastestKestrelEndpoint(forceReprobe = false)
+                ?: getEffectiveKestrelEndpoint(null)
+            when (val res = KestrelPlugin.fetchTracksResult(httpClient, endpoint, token, realId)) {
+                is KestrelPlugin.KestrelTracksResult.Success -> {
+                    cacheKestrelTracks("kestrel-$realId", res.tracks)
+                    res.tracks.firstOrNull { it.index == trackIndex } ?: res.tracks.firstOrNull()
+                }
+                else -> {
+                    val cond = KestrelPlugin.fetchBooksConditional(
+                        client = httpClient,
+                        endpoint = endpoint,
+                        token = token,
+                        knownLibraryVersion = null,
+                        useLogicalUris = true
+                    )
+                    if (cond is KestrelPlugin.KestrelBooksResult.Success) {
+                        val raw = cond.rawBooks.firstOrNull { it.id == realId } ?: return@withContext null
+                        if (raw.trackCount <= 1) {
+                            val single = KestrelPlugin.KestrelTrack(
+                                index = 0,
+                                path = raw.filePath,
+                                format = raw.format,
+                                sizeBytes = raw.fileSizeBytes,
+                                durationSec = raw.durationSec,
+                                contentEtag = raw.contentEtag
+                            )
+                            cacheKestrelTracks("kestrel-$realId", listOf(single))
+                            return@withContext single
+                        }
+                    }
+                    null
+                }
+            }
+        }
+
+    fun getCachedTrackMetaSync(bookId: String, trackIndex: Int): KestrelPlugin.KestrelTrack? {
+        val realId = bookId.removePrefix("kestrel-")
+        trackMetaCache["$realId:$trackIndex"]?.let { return it }
+        // Cold-start fallback (e.g., lockscreen resume or 304 startup): hydrate from SQLite settings.
+        return try {
+            val raw = parseResponse<String>(
+                NativeBridge.setting(KestrelKeys.kestrelTracksKey("kestrel-$realId"))
+            )?.takeIf { it.isNotBlank() } ?: return null
+            val list = json.decodeFromString<List<KestrelPlugin.KestrelTrack>>(raw)
+            list.forEach { t -> trackMetaCache["$realId:${t.index}"] = t }
+            trackMetaCache["$realId:$trackIndex"]
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun getCachedKestrelTokenSync(): String? {
+        cachedApiToken?.let { return it }
+        return try {
+            val raw = parseResponse<String>(NativeBridge.setting(KestrelKeys.KESTREL_API_KEY_KEY))
+            if (raw != null) {
+                cachedApiToken = raw
+            }
+            raw
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**
-     * Races configured + LAN + Tailscale Kestrel endpoints in parallel with a tight
-     * 1.8s probe timeout, picks the lowest-latency healthy route, and seeds [NetworkSpeedometer].
+     * Local-first auto-download gate: automatically downloads active books across BOTH
+     * home LAN and Tailscale (not just ultra-fast LAN) whenever enabled and disk headroom permits.
      */
-    suspend fun resolveFastestKestrelEndpoint(forceReprobe: Boolean = false): String? = withContext(Dispatchers.IO) {
-        if (!forceReprobe) {
-            activeKestrelEndpoint?.takeIf { it.isNotBlank() }?.let { cached ->
-                val cachedRtt = KestrelPlugin.probeHealthRttMs(httpClient, cached, 1_500L)
-                if (cachedRtt != null) {
-                    NetworkSpeedometer.recordRtt(cachedRtt)
-                    return@withContext cached
-                }
-            }
-        }
-        val candidates = linkedSetOf<String>()
-        getSetting(KestrelKeys.KESTREL_ENDPOINT_KEY)?.trim()?.takeIf { it.isNotBlank() }?.let(candidates::add)
-        getSetting(KestrelKeys.KESTREL_TAILSCALE_SHORTCUT_KEY)?.trim()?.takeIf { it.isNotBlank() }?.let(candidates::add)
-        candidates.add("http://192.168.1.58:8000")
-        candidates.add("http://192.168.1.58:8484")
-        candidates.add(KestrelPlugin.DEFAULT_ENDPOINT)
+    suspend fun isLanAutoCacheEligible(trackSizeBytes: Long): Boolean {
+        val enabled = getSetting(KestrelKeys.AUTO_CACHE_LAN_ENABLED_KEY)?.toBooleanStrictOrNull() ?: true
+        if (!enabled) return false
+        if (trackSizeBytes > 2_500_000_000L) return false
+        val freeBytes = applicationContext?.filesDir?.usableSpace ?: return false
+        val expectedNeed = trackSizeBytes.coerceAtLeast(0L) + 1024L * 1024L * 1024L
+        return freeBytes > expectedNeed
+    }
 
-        val winner = coroutineScope {
-            candidates.map { ep ->
-                async {
-                    val rtt = KestrelPlugin.probeHealthRttMs(httpClient, ep, 1_800L)
-                    if (rtt != null) ep to rtt else null
-                }
-            }.awaitAll().filterNotNull().minByOrNull { it.second }
-        }
-        if (winner != null) {
-            val previous = activeKestrelEndpoint
-            activeKestrelEndpoint = winner.first
-            if (previous != null && previous != winner.first) {
-                NetworkSpeedometer.resetForEndpointChange()
+    suspend fun resolveKestrelUrl(rawUri: String): String {
+        val fallbackEp = getSetting(KestrelKeys.KESTREL_ENDPOINT_KEY)
+        val token = getSetting(KestrelKeys.KESTREL_API_KEY_KEY)?.takeIf { it.isNotBlank() }
+        val endpoint = routeResolver.currentEndpointOrFallback(fallbackEp)
+        return KestrelPlugin.resolveToHttpUrl(rawUri, endpoint, token)
+    }
+
+    fun resolveKestrelUrlSync(rawUri: String, fallbackEndpoint: String?, token: String?): String {
+        val endpoint = routeResolver.currentEndpointOrFallback(fallbackEndpoint)
+        return KestrelPlugin.resolveToHttpUrl(rawUri, endpoint, token)
+    }
+
+    fun getCachedKestrelCoverFile(bookId: String): File {
+        val cleanId = bookId.removePrefix("kestrel-")
+        return File(cacheDir, "kestrel_cover_$cleanId.jpg")
+    }
+
+    /**
+     * Returns the best Coil model for [book]: durable local cover file if cached,
+     * resolved HTTP cover URL for streaming, or raw local path.
+     */
+    fun resolveCoverModel(book: BookSummary, token: String? = null): String? {
+        if (book.book_id.startsWith("kestrel-")) {
+            val cached = getCachedKestrelCoverFile(book.book_id)
+            if (cached.exists() && cached.length() > 0L) {
+                return cached.absolutePath
             }
-            NetworkSpeedometer.recordRtt(winner.second)
-            winner.first
-        } else {
+        }
+        val raw = book.cover_art_path?.takeIf { it.isNotBlank() } ?: return null
+        if (KestrelPlugin.isKestrelLogicalUri(raw) || raw.contains("/api/v1/")) {
+            val ep = routeResolver.currentEndpointOrFallback(activeKestrelEndpoint)
+            return KestrelPlugin.resolveToHttpUrl(raw, ep, token)
+        }
+        return raw
+    }
+
+    fun savePlaybackStateBlocking(bookId: String, positionMs: Long, durationMs: Long) {
+        try {
+            val now = System.currentTimeMillis()
+            NativeBridge.savePlaybackState(bookId, positionMs, durationMs, now)
+            // Every persisted change must drop the prep snapshot, or the next
+            // in-app load resumes from a stale position/speed.
+            PlaybackPrepCache.invalidate(bookId)
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun cacheKestrelTracks(bookId: String, tracks: List<KestrelPlugin.KestrelTrack>) {
+        if (tracks.isEmpty()) return
+        val realId = bookId.removePrefix("kestrel-")
+        tracks.forEach { t ->
+            trackMetaCache["$realId:${t.index}"] = t
+        }
+        try {
+            val raw = json.encodeToString(tracks)
+            setSetting(KestrelKeys.kestrelTracksKey(bookId), raw)
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun getCachedKestrelTracks(bookId: String): List<KestrelPlugin.KestrelTrack>? {
+        val raw = getSetting(KestrelKeys.kestrelTracksKey(bookId))?.takeIf { it.isNotBlank() } ?: return null
+        return try {
+            val list = withContext(Dispatchers.IO) {
+                json.decodeFromString<List<KestrelPlugin.KestrelTrack>>(raw)
+            }
+            val realId = bookId.removePrefix("kestrel-")
+            list.forEach { t -> trackMetaCache["$realId:${t.index}"] = t }
+            list
+        } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * Races mDNS (`MX.local`), NSD `_kestrel._tcp`, saved LAN bookmark, and Tailscale MagicDNS
+     * in parallel with `serverId` verification, updates [activeRouteSnapshot], and seeds [NetworkSpeedometer].
+     */
+    suspend fun resolveFastestKestrelEndpoint(forceReprobe: Boolean = false): String? = withContext(Dispatchers.IO) {
+        val resolved = routeResolver.resolveFastestEndpoint(forceReprobe)
+        if (!resolved.isNullOrBlank()) {
+            activeKestrelEndpoint = resolved
+        }
+        resolved ?: activeKestrelEndpoint
     }
 
     init {
@@ -160,67 +394,131 @@ class ShroviaRepository(
             )
             val downloadedIds = refreshDownloadedBookIds()
 
-            // 1. Instantly load local books from DB without waiting for network
+            // 1. Instantly load local books from DB without waiting for network,
+            // normalizing any legacy hardcoded-IP URLs to route-independent `kestrel://` URIs.
             val localResult = NativeBridge.listBooks()
-            val existingBooks = parseResponse<List<BookSummary>>(localResult) ?: emptyList()
+            val rawExistingBooks = parseResponse<List<BookSummary>>(localResult) ?: emptyList()
+            val existingBooks = normalizeLegacyKestrelRows(rawExistingBooks, downloadedIds)
             val filtered = if (kestrelEnabled) {
                 existingBooks
             } else {
                 existingBooks.filter { !it.book_id.startsWith("kestrel-") || it.book_id in downloadedIds }
             }
-            healMissingCovers(filtered)
             _books.value = filtered
             _libraryRevision.update { it + 1 }
             hasPendingProgressSync = false
+            healMissingCovers(filtered)
             Log.i("Shrovia", "fetchBooks: fast-loaded ${_books.value.size} books into repository state")
 
-            // 2. Sync Kestrel books in background if enabled
+            // 2. Sync Kestrel books in background if enabled (using If-None-Match -> 304 when unchanged)
             if (kestrelEnabled) {
                 val rawStoredEndpoint = getSetting(KestrelKeys.KESTREL_ENDPOINT_KEY)
-                val token = getSetting(KestrelKeys.KESTREL_API_KEY_KEY)
-                    ?: KestrelPlugin.DEFAULT_API_KEY
+                val token = (getSetting(KestrelKeys.KESTREL_API_KEY_KEY)
+                    ?: KestrelPlugin.DEFAULT_API_KEY).also { cachedApiToken = it }
 
                 val probedEndpoint = resolveFastestKestrelEndpoint()
                 var remoteBooks: List<BookSummary> = emptyList()
+                var rawKestrelBooks: List<KestrelPlugin.KestrelBook> = emptyList()
                 var workingEndpoint: String? = null
+                var notModified304 = false
+                var returnedVersion: Long? = null
+
+                val hasCachedRemoteBooks = existingBooks.any { it.book_id.startsWith("kestrel-") }
+                val storedLibVersion = if (hasCachedRemoteBooks) {
+                    getSetting(KestrelKeys.KESTREL_LIBRARY_VERSION_KEY)?.trim()?.toLongOrNull()
+                } else null
 
                 val tryList = linkedSetOf<String>()
                 if (!probedEndpoint.isNullOrBlank()) tryList.add(probedEndpoint)
-                rawStoredEndpoint?.trim()?.takeIf { it.isNotBlank() }?.let(tryList::add)
+                rawStoredEndpoint?.trim()?.takeIf { it.isNotBlank() }?.let { cleanRaw ->
+                    if (!cleanRaw.contains("192.168.1.58") && !cleanRaw.contains("192.168.1.144")) {
+                        tryList.add(cleanRaw)
+                    }
+                }
                 tryList.add(KestrelPlugin.DEFAULT_ENDPOINT)
 
                 for (candidate in tryList) {
-                    try {
-                        val fetched = KestrelPlugin.fetchBooks(httpClient, candidate, token)
-                        if (fetched.isNotEmpty()) {
-                            remoteBooks = fetched
+                    when (
+                        val cond = KestrelPlugin.fetchBooksConditional(
+                            client = httpClient,
+                            endpoint = candidate,
+                            token = token,
+                            knownLibraryVersion = storedLibVersion,
+                            useLogicalUris = true
+                        )
+                    ) {
+                        is KestrelPlugin.KestrelBooksResult.NotModified -> {
                             workingEndpoint = candidate
+                            notModified304 = true
                             break
                         }
-                    } catch (e: Exception) {
-                        Log.d("Shrovia", "Kestrel endpoint candidate $candidate unreachable: ${e.message}")
+                        is KestrelPlugin.KestrelBooksResult.Success -> {
+                            if (cond.books.isNotEmpty() || storedLibVersion != null) {
+                                remoteBooks = cond.books
+                                rawKestrelBooks = cond.rawBooks
+                                workingEndpoint = candidate
+                                returnedVersion = cond.libraryVersion
+                                break
+                            }
+                        }
+                        is KestrelPlugin.KestrelBooksResult.Error -> {
+                            Log.d("Shrovia", "Kestrel endpoint candidate $candidate failed")
+                        }
                     }
                 }
 
                 if (workingEndpoint != null) {
                     activeKestrelEndpoint = workingEndpoint
-                    if (rawStoredEndpoint.isNullOrBlank()) {
-                        Log.i("Shrovia", "Saving initial Kestrel endpoint: $workingEndpoint")
+                    KestrelPlugin.lastResolvedEndpoint = workingEndpoint
+                    if (rawStoredEndpoint.isNullOrBlank() ||
+                        rawStoredEndpoint.contains("192.168.1.58") ||
+                        rawStoredEndpoint.contains("192.168.1.144")
+                    ) {
+                        Log.i("Shrovia", "Updating stored Kestrel endpoint to: $workingEndpoint")
                         setSetting(KestrelKeys.KESTREL_ENDPOINT_KEY, workingEndpoint)
+                    }
+                    if (returnedVersion != null && returnedVersion != storedLibVersion) {
+                        setSetting(KestrelKeys.KESTREL_LIBRARY_VERSION_KEY, returnedVersion.toString())
+                    }
+
+                    if (notModified304) {
+                        Log.i("Shrovia", "fetchBooks: Kestrel returned 304 Not Modified ($workingEndpoint), skipped SQLite upsert")
+                        val currentBooks = _books.value
+                        scope.launch(Dispatchers.IO) {
+                            ensureKestrelCoversCached(currentBooks, workingEndpoint, token)
+                        }
+                        return@withContext
                     }
 
                     Log.i("Shrovia", "fetchBooks: fetched ${remoteBooks.size} remote books from Kestrel ($workingEndpoint)")
                     val remoteBookIds = remoteBooks.map { it.book_id }.toSet()
 
-                    // Prune stale stream books through Rust STORE (never open the WAL DB from Android SQLite)
                     pruneStaleStreamBooks(existingBooks, remoteBookIds, downloadedIds)
 
-                    // Upsert each book with latest server metadata
-                    for (remoteBook in remoteBooks) {
-                        upsertBook(remoteBook)
+                    for (rawBook in rawKestrelBooks) {
+                        if (rawBook.trackCount <= 1) {
+                            val track = KestrelPlugin.KestrelTrack(
+                                index = 0,
+                                path = rawBook.filePath,
+                                format = rawBook.format,
+                                sizeBytes = rawBook.fileSizeBytes,
+                                durationSec = rawBook.durationSec,
+                                contentEtag = rawBook.contentEtag
+                            )
+                            cacheKestrelTracks("kestrel-${rawBook.id}", listOf(track))
+                        }
                     }
 
-                    // Refresh state after upserting remote books
+                    for (remoteBook in remoteBooks) {
+                        val localCover = getCachedKestrelCoverFile(remoteBook.book_id)
+                        val adjusted = if (localCover.exists() && localCover.length() > 0L) {
+                            remoteBook.copy(cover_art_path = localCover.absolutePath)
+                        } else {
+                            remoteBook
+                        }
+                        upsertBook(adjusted)
+                    }
+
                     val refreshedResult = NativeBridge.listBooks()
                     val refreshed = parseResponse<List<BookSummary>>(refreshedResult) ?: emptyList()
                     val merged = if (refreshed.none { it.book_id.startsWith("kestrel-") } && remoteBooks.isNotEmpty()) {
@@ -234,9 +532,112 @@ class ShroviaRepository(
                     _books.value = merged
                     _libraryRevision.update { it + 1 }
                     hasPendingProgressSync = false
+
+                    scope.launch(Dispatchers.IO) {
+                        ensureKestrelCoversCached(merged, workingEndpoint, token)
+                        warmMultiTrackMetadata(rawKestrelBooks, workingEndpoint, token)
+                    }
                 } else {
                     Log.w("Shrovia", "fetchBooks: unable to reach any Kestrel endpoint")
                 }
+            }
+        }
+    }
+
+    private suspend fun normalizeLegacyKestrelRows(
+        books: List<BookSummary>,
+        downloadedIds: Set<String>
+    ): List<BookSummary> {
+        return books.map { book ->
+            if (!book.book_id.startsWith("kestrel-")) return@map book
+            val realId = book.book_id.removePrefix("kestrel-")
+            val localCover = getCachedKestrelCoverFile(book.book_id)
+            val normalizedFilePath = if (book.book_id in downloadedIds && !KestrelPlugin.isStreamingUri(book.file_path)) {
+                book.file_path
+            } else {
+                KestrelPlugin.normalizeStreamUri(book.file_path, realId)
+            }
+            val normalizedCover = when {
+                localCover.exists() && localCover.length() > 0L -> localCover.absolutePath
+                else -> KestrelPlugin.normalizeCoverUri(book.cover_art_path, realId)
+            }
+            if (normalizedFilePath != book.file_path || normalizedCover != book.cover_art_path) {
+                val updated = book.copy(
+                    file_path = normalizedFilePath,
+                    cover_art_path = normalizedCover
+                )
+                try {
+                    upsertBook(updated)
+                } catch (_: Exception) {}
+                updated
+            } else {
+                book
+            }
+        }
+    }
+
+    private suspend fun warmMultiTrackMetadata(
+        rawBooks: List<KestrelPlugin.KestrelBook>,
+        endpoint: String,
+        token: String?
+    ) {
+        for (rawBook in rawBooks) {
+            if (rawBook.trackCount <= 1) continue
+            val bookId = "kestrel-${rawBook.id}"
+            val existing = getCachedKestrelTracks(bookId)
+            if (existing != null && existing.size == rawBook.trackCount && existing.all { it.sizeBytes > 0L && !it.contentEtag.isNullOrBlank() }) {
+                continue
+            }
+            val fetched = KestrelPlugin.getTracks(httpClient, endpoint, token.orEmpty(), rawBook.id)
+            if (fetched.isNotEmpty()) {
+                cacheKestrelTracks(bookId, fetched)
+            }
+        }
+    }
+
+    private suspend fun ensureKestrelCoversCached(
+        books: List<BookSummary>,
+        endpoint: String,
+        token: String?
+    ) {
+        var updatedAny = false
+        for (book in books) {
+            if (!book.book_id.startsWith("kestrel-")) continue
+            val dest = getCachedKestrelCoverFile(book.book_id)
+            if (dest.exists() && dest.length() > 0L) {
+                if (book.cover_art_path != dest.absolutePath) {
+                    try {
+                        upsertBook(book.copy(cover_art_path = dest.absolutePath))
+                        updatedAny = true
+                    } catch (_: Exception) {}
+                }
+                continue
+            }
+            val realId = book.book_id.removePrefix("kestrel-")
+            val coverUrl = KestrelPlugin.buildCoverUrl(endpoint, realId, token)
+            val tmp = File(dest.parentFile, "${dest.name}.part")
+            try {
+                val req = Request.Builder().url(coverUrl).get().build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val bytes = resp.body?.bytes()
+                        if (bytes != null && bytes.isNotEmpty()) {
+                            FileOutputStream(tmp).use { it.write(bytes) }
+                            if (tmp.renameTo(dest)) {
+                                upsertBook(book.copy(cover_art_path = dest.absolutePath))
+                                updatedAny = true
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                tmp.delete()
+            }
+        }
+        if (updatedAny) {
+            val refreshed = parseResponse<List<BookSummary>>(NativeBridge.listBooks())
+            if (!refreshed.isNullOrEmpty()) {
+                _books.value = refreshed
             }
         }
     }
@@ -277,7 +678,10 @@ class ShroviaRepository(
             parseResponse<List<BookSummary>>(result).let { books ->
                 val list = books ?: emptyList()
                 val filtered = if (kestrelEnabled) list else list.filter { !it.book_id.startsWith("kestrel-") }
-                if (query != null) healMissingCovers(filtered)
+                if (query != null) {
+                    // Return results first; cover healing must not delay them.
+                    scope.launch(Dispatchers.IO) { healMissingCovers(filtered) }
+                }
                 filtered
             }
         }
@@ -286,9 +690,9 @@ class ShroviaRepository(
     private fun healMissingCovers(books: List<BookSummary>) {
         val durableDir = File(cacheDir)
         for (book in books) {
-            if (book.file_path.startsWith("http://") || book.file_path.startsWith("https://")) continue
+            if (KestrelPlugin.isStreamingUri(book.file_path)) continue
             val coverPath = book.cover_art_path ?: continue
-            if (coverPath.startsWith("http://") || coverPath.startsWith("https://")) continue
+            if (KestrelPlugin.isStreamingUri(coverPath)) continue
             val coverFile = File(coverPath)
             val backup = File(durableDir, coverFile.name)
             if (coverFile.exists()) {
@@ -482,6 +886,7 @@ class ShroviaRepository(
         withContext(Dispatchers.IO) {
             val now = System.currentTimeMillis()
             NativeBridge.savePlaybackState(bookId, positionMs, durationMs, now)
+            PlaybackPrepCache.invalidate(bookId)
             hasPendingProgressSync = true
             _playbackProgress.update { current ->
                 current + (bookId to PlaybackProgress(bookId, positionMs, durationMs, now))
@@ -555,10 +960,16 @@ class ShroviaRepository(
     override suspend fun setSetting(key: String, value: String) {
         withContext(Dispatchers.IO) {
             NativeBridge.setSetting(key, value)
+            // Rotating the API key must not leave stream/seek paths sending
+            // the old token from cache until the next fetchBooks/restart.
+            if (key == KestrelKeys.KESTREL_API_KEY_KEY) {
+                cachedApiToken = null
+            }
         }
     }
 
     override fun dispose() {
+        routeResolver.dispose()
         NativeBridge.stopWatchLibrary()
     }
 

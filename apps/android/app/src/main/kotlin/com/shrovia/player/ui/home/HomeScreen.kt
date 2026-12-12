@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shrovia.player.model.BookSummary
 import com.shrovia.player.ui.components.ShroviaBackground
+import com.shrovia.player.ui.components.ShroviaLogo
 import com.shrovia.player.ui.library.components.BookCover
 import com.shrovia.player.ui.theme.ShroviaTheme
 import java.util.Calendar
@@ -214,19 +215,26 @@ fun HomeScreen(
                 .padding(top = ShroviaTheme.spacing.xlarge, bottom = ShroviaTheme.glass.playerBar),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Column {
-                Text(
-                    text = sessionLabel.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
-                    color = ShroviaTheme.colors.accentPrimary
-                )
-                Text(
-                    text = "Home",
-                    style = ShroviaTheme.typography.serifHeader,
-                    color = ShroviaTheme.colors.textPrimary
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = sessionLabel.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                        color = ShroviaTheme.colors.accentPrimary
+                    )
+                    Text(
+                        text = "Home",
+                        style = ShroviaTheme.typography.serifHeader,
+                        color = ShroviaTheme.colors.textPrimary
+                    )
+                }
+                ShroviaLogo(size = 40.dp)
             }
 
             // 1. TOP: Artwork-backed Resume Hero Card

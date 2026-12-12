@@ -1,8 +1,11 @@
 package com.shrovia.player.ui.settings
 
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -30,26 +35,35 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.shrovia.player.ShroviaApp
 import com.shrovia.player.kestrel.KestrelKeys
+import com.shrovia.player.kestrel.KestrelPlugin
+import com.shrovia.player.playback.StreamUiSummary
+import com.shrovia.player.ui.components.GlassCard
 import com.shrovia.player.ui.components.TactileSwitch
 import com.shrovia.player.ui.theme.ShroviaTheme
 
 /**
- * Dedicated Kestrel Server configuration & sync screen.
+ * Dedicated Kestrel Server configuration screen.
+ * Standard view prioritizes connection, sliding cache visualization, and 30m downloaded
+ * segment clarity; Advanced toggle progressively reveals route probes, paths, and raw logs.
  */
 @Composable
 fun KestrelServerScreen(
@@ -59,15 +73,19 @@ fun KestrelServerScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val kestrelEnabled = KestrelKeys.PLUGIN_KESTREL in uiState.enabledPluginIds
     var showToken by remember { mutableStateOf(false) }
+    var expandTokenField by rememberSaveable { mutableStateOf(false) }
+    val appContext = LocalContext.current.applicationContext
+    val cacheManager = remember(appContext) { (appContext as? ShroviaApp)?.chapterCacheManager }
 
-    val cardShape = RoundedCornerShape(22.dp)
-    val specularBorder = BorderStroke(
-        width = 1.dp,
-        brush = Brush.verticalGradient(
-            0.00f to Color.White.copy(alpha = 0.85f),
-            0.20f to Color.White.copy(alpha = 0.22f),
-            1.00f to Color.White.copy(alpha = 0.14f)
-        )
+    LaunchedEffect(cacheManager) {
+        viewModel.refreshCacheUsage(cacheManager)
+    }
+
+    val storageModel = StreamUiSummary.buildStorageSummary(
+        diag = uiState.diagnosticsSnapshot,
+        fallbackCapMb = uiState.streamCacheCapMb,
+        fallbackUsedMb = uiState.streamCacheUsedMb,
+        deliveryMode = uiState.streamDeliveryMode
     )
 
     val statusColor = when (uiState.kestrelTestResult.status) {
@@ -82,19 +100,19 @@ fun KestrelServerScreen(
         TestStatus.WARNING -> uiState.kestrelTestResult.message.ifBlank { "Warning" }
         TestStatus.ERROR -> "Offline"
         TestStatus.TESTING -> "Connecting…"
-        TestStatus.IDLE -> if (kestrelEnabled) "Enabled" else "Off"
+        TestStatus.IDLE -> if (kestrelEnabled) {
+            "Active · ${uiState.activeRouteSnapshot.routeKind.label}"
+        } else {
+            "Off"
+        }
     }
 
     Column(
         modifier = modifier.padding(bottom = 64.dp),
         verticalArrangement = Arrangement.spacedBy(ShroviaTheme.spacing.large)
     ) {
-        Surface(
-            shape = cardShape,
-            color = ShroviaTheme.colors.bgCard,
-            border = specularBorder,
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        // 1. Server Connection Card
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(ShroviaTheme.spacing.large),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -134,7 +152,7 @@ fun KestrelServerScreen(
                             )
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = statusColor.copy(alpha = 0.15f),
+                                color = statusColor.copy(alpha = 0.14f),
                                 border = BorderStroke(1.dp, statusColor.copy(alpha = 0.35f)),
                                 modifier = Modifier.padding(top = 4.dp)
                             ) {
@@ -180,8 +198,8 @@ fun KestrelServerScreen(
                 ) {
                     listOf(
                         "Tailscale" to uiState.kestrelTailscaleShortcut,
-                        "Home LAN" to "http://192.168.1.58:8000",
-                        "Localhost" to "http://127.0.0.1:8000"
+                        "Home LAN" to KestrelPlugin.LAN_MDNS_ENDPOINT,
+                        "Local" to KestrelPlugin.LOOPBACK_ENDPOINT
                     ).forEach { (label, url) ->
                         val selected = uiState.kestrelEndpoint.trim().trimEnd('/') == url.trimEnd('/')
                         Surface(
@@ -228,62 +246,117 @@ fun KestrelServerScreen(
                     }
                 }
 
-                OutlinedTextField(
-                    value = uiState.kestrelApiKey,
-                    onValueChange = { viewModel.onKestrelApiKeyChanged(it) },
-                    label = { Text("Auth Token (optional)") },
-                    singleLine = true,
-                    leadingIcon = {
-                        Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
-                    },
-                    trailingIcon = {
-                        IconButton(onClick = { showToken = !showToken }) {
-                            Icon(
-                                imageVector = if (showToken) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    },
-                    visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = ShroviaTheme.colors.accentPrimary,
-                        unfocusedBorderColor = ShroviaTheme.colors.borderColor,
-                        focusedTextColor = ShroviaTheme.colors.textPrimary,
-                        unfocusedTextColor = ShroviaTheme.colors.textPrimary
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Button(
-                        onClick = { viewModel.testKestrelConnection() },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ShroviaTheme.colors.accentPrimary,
-                            contentColor = ShroviaTheme.colors.onAccentPrimary
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
+                // Collapsible Auth Token keeps everyday UI calm while staying 1 tap away
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ShroviaTheme.colors.bgSurface.copy(alpha = 0.45f))
+                            .clickable { expandTokenField = !expandTokenField }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (uiState.kestrelTestResult.status == TestStatus.TESTING) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = ShroviaTheme.colors.onAccentPrimary
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Key,
+                                contentDescription = null,
+                                tint = ShroviaTheme.colors.textSecondary,
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (uiState.kestrelApiKey.isBlank()) "Auth Token · Not set (optional)" else "Auth Token · Configured",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ShroviaTheme.colors.textSecondary
+                            )
                         }
-                        Text(
-                            text = "Test & Sync",
-                            fontWeight = FontWeight.Bold
+                        Icon(
+                            imageVector = if (expandTokenField) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = "Toggle token editor",
+                            tint = ShroviaTheme.colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = expandTokenField,
+                        enter = expandVertically(),
+                        exit = shrinkVertically()
+                    ) {
+                        OutlinedTextField(
+                            value = uiState.kestrelApiKey,
+                            onValueChange = { viewModel.onKestrelApiKeyChanged(it) },
+                            label = { Text("Bearer Token") },
+                            singleLine = true,
+                            trailingIcon = {
+                                IconButton(onClick = { showToken = !showToken }) {
+                                    Icon(
+                                        imageVector = if (showToken) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            },
+                            visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = ShroviaTheme.colors.accentPrimary,
+                                unfocusedBorderColor = ShroviaTheme.colors.borderColor,
+                                focusedTextColor = ShroviaTheme.colors.textPrimary,
+                                unfocusedTextColor = ShroviaTheme.colors.textPrimary
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
+
+                Button(
+                    onClick = { viewModel.testKestrelConnection() },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ShroviaTheme.colors.accentPrimary,
+                        contentColor = ShroviaTheme.colors.onAccentPrimary
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (uiState.kestrelTestResult.status == TestStatus.TESTING) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = ShroviaTheme.colors.onAccentPrimary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = "Test & Sync",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
+
+        // 2. Improved Sliding Audio Cache & Streaming Mode Card
+        SlidingCacheCard(
+            uiState = uiState,
+            storageModel = storageModel,
+            viewModel = viewModel,
+            cacheManager = cacheManager
+        )
+
+        // 3. Lower Section: Downloaded Segments, Audio Structure & Buffer Overview
+        DownloadedSegmentsCard(
+            uiState = uiState,
+            storageModel = storageModel
+        )
+
+        // 4. Advanced Toggle + Technical Network / Telemetry Internals
+        AdvancedInternalsSection(
+            uiState = uiState,
+            viewModel = viewModel
+        )
     }
 }

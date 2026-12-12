@@ -63,9 +63,7 @@ class PlayerController(
         private const val SETTING_REWIND_MS = "rewind_ms"
         private const val SETTING_SHOW_CHAPTER_MARKS = "show_chapter_marks"
         private const val COMPLETION_WINDOW_MS = 2000L
-        private const val STALL_WATCHDOG_MS = 15_000L
         private const val STALL_REWIND_MS = 4_000L
-        private const val STALL_COOLDOWN_MS = 30_000L
         // Per-book EQ keys: "eq_preset_<bookId>" stores EqPreset.name, "eq_bands_<bookId>" stores csv int levels.
         // Global keys remain "audio_eq_preset" / "audio_eq_bands" in AudioEngine; per-book overrides global on load.
         const val EQ_PRESET_PREFIX = "eq_preset_"
@@ -168,37 +166,95 @@ class PlayerController(
     private val kestrelClient = com.shrovia.player.ShroviaApp.getOrCreateHttpClient()
     private var currentKestrelTracks: List<KestrelPlugin.KestrelTrack> = emptyList()
     private var currentTrackIndex: Int = 0
-    private var stallWatchdogJob: Job? = null
-    private var lastProgressSignature: String = ""
-    private var bufferingStalled: Boolean = false
-    private var lastAutoRecoveryAtMs: Long = 0L
-    private var recoverJob: Job? = null
     private var cachedArtworkKey: String? = null
     private var cachedArtworkBytes: ByteArray? = null
 
+    @Volatile
+    private var isScreenInteractive: Boolean = true
+
+    @Volatile
+    private var lastPeriodicFlushElapsedMs: Long = 0L
+
+    @Volatile
+    private var bedtimeGuardMinutes: Int = 0
+
+    @Volatile
+    private var continuousPlayStartedAtMs: Long = 0L
+
+    @Volatile
+    private var wasPlayingLastTick: Boolean = false
+
+    private var autoCacheCheckJob: Job? = null
+
     init {
+        PlayerRef.vmHasCurrentBook = false
         PlayerRef.onJumpChapter = { direction ->
             jumpToChapter(direction)
         }
-        PlayerRef.onTrackEnded = {
-            handleTrackEnded()
+        PlayerRef.onFlushPositionSync = {
+            flushPositionSync()
         }
-        PlayerRef.onNetworkRestored = {
-            onNetworkRestored()
+        PlayerRef.onScreenInteractiveChanged = { interactive ->
+            isScreenInteractive = interactive
         }
-        PlayerRef.onEndpointRecoverRequested = {
-            recoverWithAlternateEndpoint()
+        PlayerRef.onBedtimeGuardChanged = { mins ->
+            bedtimeGuardMinutes = mins
+            if (playbackState.value.isPlaying && mins > 0) {
+                continuousPlayStartedAtMs = android.os.SystemClock.elapsedRealtime()
+            } else if (mins <= 0) {
+                continuousPlayStartedAtMs = 0L
+            }
         }
-        PlayerRef.onRangeErrorRecover = {
-            recoverFromRangeError()
-        }
+
+        // Keep multi-track offset in sync when PlaybackService advances tracks natively.
+        playbackManager.state
+            .onEach { raw ->
+                val tracks = currentKestrelTracks
+                if (tracks.size > 1 && raw.currentItemIndex in tracks.indices && raw.currentItemIndex != currentTrackIndex) {
+                    currentTrackIndex = raw.currentItemIndex
+                    _trackOffsetMs.value = KestrelPlayheadMath.getAccumulatedMs(tracks, raw.currentItemIndex)
+                }
+            }
+            .launchIn(viewModelScope)
 
         viewModelScope.launch {
             val saved = repository.getSetting(SETTING_SHOW_CHAPTER_MARKS)
             _showChapterMarks.value = saved?.toBooleanStrictOrNull() ?: false
+            bedtimeGuardMinutes = repository.getSetting(KestrelKeys.BEDTIME_GUARD_MINUTES_KEY)?.toIntOrNull() ?: 0
         }
 
-        // Periodic persistence while playing and READY (prevents saving 0ms during transient buffering).
+        // Immediate WAL flush whenever playback pauses/drops (becoming-noisy, focus loss, etc.).
+        playbackState
+            .onEach { st ->
+                val nowElapsed = android.os.SystemClock.elapsedRealtime()
+                if (wasPlayingLastTick && !st.isPlaying && st.positionMs > 0L) {
+                    savePosition(st.positionMs)
+                    lastPeriodicFlushElapsedMs = nowElapsed
+                }
+                if (st.isPlaying && !wasPlayingLastTick) {
+                    if (continuousPlayStartedAtMs == 0L) {
+                        continuousPlayStartedAtMs = nowElapsed
+                    }
+                } else if (!st.isPlaying) {
+                    continuousPlayStartedAtMs = 0L
+                }
+                wasPlayingLastTick = st.isPlaying
+
+                // Bedtime continuous-play guard: pause unattended overnight sessions cleanly.
+                val guardMins = bedtimeGuardMinutes
+                if (guardMins > 0 && st.isPlaying && continuousPlayStartedAtMs > 0L) {
+                    val elapsedPlayMs = nowElapsed - continuousPlayStartedAtMs
+                    if (elapsedPlayMs >= guardMins * 60_000L) {
+                        continuousPlayStartedAtMs = 0L
+                        playbackManager.pause()
+                        savePosition(st.positionMs)
+                    }
+                }
+            }
+            .launchIn(viewModelScope)
+
+        // Active WAL flush cadence: 2.5 min while sleeping in hardware offload with screen off;
+        // otherwise keep tight 2s active persistence cadence. (Network recovery lives in PlaybackService.)
         playbackState
             .filter {
                 it.isPlaying &&
@@ -209,53 +265,15 @@ class PlayerController(
             .distinctUntilChanged()
             .sample(2000)
             .onEach { position ->
-                savePosition(position)
-            }
-            .launchIn(viewModelScope)
-
-        // Silent-stall watchdog: only triggers if playback is wanted (playWhenReady),
-        // Media3 stays in STATE_BUFFERING for > 15s with zero position AND buffer progress,
-        // and respects a 30s cooldown so slow Tailscale seeks are never reload-looped.
-        playbackState
-            .onEach { st ->
-                val book = _currentBook.value
-                val isWantedBuffering = st.playWhenReady &&
-                    st.playerState == androidx.media3.common.Player.STATE_BUFFERING &&
-                    st.error == null
-                val sig = "${st.positionMs}:${st.bufferedPositionMs}"
-                if (!isWantedBuffering || book == null) {
-                    bufferingStalled = false
-                    lastProgressSignature = sig
-                    stallWatchdogJob?.cancel()
-                    stallWatchdogJob = null
-                    return@onEach
+                val nowElapsed = android.os.SystemClock.elapsedRealtime()
+                val minIntervalMs = if (!isScreenInteractive && PlayerRef.isSleepingForOffload) {
+                    150_000L // 2.5 minutes during screen-off hardware offload sleep
+                } else {
+                    0L
                 }
-                if (sig != lastProgressSignature || stallWatchdogJob == null) {
-                    lastProgressSignature = sig
-                    bufferingStalled = false
-                    stallWatchdogJob?.cancel()
-                    stallWatchdogJob = viewModelScope.launch {
-                        delay(STALL_WATCHDOG_MS)
-                        val cur = playbackState.value
-                        val curSig = "${cur.positionMs}:${cur.bufferedPositionMs}"
-                        if (cur.playWhenReady &&
-                            cur.playerState == androidx.media3.common.Player.STATE_BUFFERING &&
-                            curSig == lastProgressSignature &&
-                            cur.error == null
-                        ) {
-                            bufferingStalled = true
-                            val now = android.os.SystemClock.elapsedRealtime()
-                            val activeBook = _currentBook.value
-                            if (activeBook != null &&
-                                now - lastAutoRecoveryAtMs >= STALL_COOLDOWN_MS &&
-                                isStreamingKestrelBook(activeBook) &&
-                                probeKestrelHealth()
-                            ) {
-                                lastAutoRecoveryAtMs = now
-                                recoverFromStall()
-                            }
-                        }
-                    }
+                if (nowElapsed - lastPeriodicFlushElapsedMs >= minIntervalMs) {
+                    lastPeriodicFlushElapsedMs = nowElapsed
+                    savePosition(position)
                 }
             }
             .launchIn(viewModelScope)
@@ -358,6 +376,7 @@ class PlayerController(
             val tapMs = android.os.SystemClock.elapsedRealtime()
             android.util.Log.d("LoadPerf", "tap: loadBook(${book.title})")
             _currentBook.value = book
+            PlayerRef.vmHasCurrentBook = true
             // Per-book EQ: read eq_preset_<bookId> / eq_bands_<bookId> via repository.getSetting and apply to AudioEngine,
             // overriding global preset. If no per-book value, fall back to global. Pro-gated save, but apply reads existing.
             launch {
@@ -401,11 +420,6 @@ class PlayerController(
                 _bookmarks.value = bookmarksDeferred.await()
             }
 
-            // Notification/lockscreen artwork: downscaled JPEG bytes carried inline.
-            // URI-only art never reaches some surfaces (private files), while
-            // artworkData is embedded in the session metadata everywhere.
-            val artworkData = loadArtworkData(book.cover_art_path)
-
             // ONE native round trip replaces three sequential JNI calls
             // (rewind setting → resume lookup → per-book speed). Served from
             // the in-memory cache whenever the library screen prefetched it.
@@ -428,79 +442,183 @@ class PlayerController(
             }
             var effectiveUri = book.file_path
             var effectiveStartPos = initialResume
+            var customCacheKey: String? = null
+            var activeTrackSizeBytes: Long = book.file_size
 
             val isKestrel = book.book_id.startsWith("kestrel-")
-            var kestrelEndpoint = if (isKestrel) {
-                repository.resolveFastestKestrelEndpoint() ?: resolveKestrelEndpoint()
-            } else ""
+            var kestrelEndpoint = ""
             val kestrelToken = if (isKestrel) {
                 repository.getSetting(KestrelKeys.KESTREL_API_KEY_KEY) ?: KestrelPlugin.DEFAULT_API_KEY
             } else ""
 
+            // Start cover fetch/decode now so it overlaps the endpoint/track
+            // resolution below instead of delaying first audio after it.
+            val artworkDeferred = async {
+                loadArtworkData(repository.resolveCoverModel(book, kestrelToken))
+            }
+
             if (isKestrel) {
                 val realId = book.book_id.removePrefix("kestrel-")
                 val downloadRecord = repository.getBookDownload(book.book_id)
-                val tracks: List<KestrelPlugin.KestrelTrack> = if (downloadRecord != null && downloadRecord.tracks_json.isNotBlank()) {
-                    try {
-                        archiveJson.decodeFromString<List<KestrelPlugin.KestrelTrack>>(downloadRecord.tracks_json)
-                    } catch (_: Exception) {
-                        emptyList()
+                val isDownloadedLocally = context?.let { ctx ->
+                    File(ctx.filesDir, "downloads/kestrel/$realId/complete.marker").exists()
+                } == true
+                val cachedTracks = repository.getCachedKestrelTracks(book.book_id)
+
+                val tracks: List<KestrelPlugin.KestrelTrack> = when {
+                    downloadRecord != null && downloadRecord.tracks_json.isNotBlank() -> {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                archiveJson.decodeFromString<List<KestrelPlugin.KestrelTrack>>(downloadRecord.tracks_json)
+                            }
+                        } catch (_: Exception) {
+                            cachedTracks ?: listOf(KestrelPlugin.KestrelTrack(index = 0, format = book.format, sizeBytes = book.file_size, durationSec = (book.duration_ms / 1000L).coerceAtLeast(0L)))
+                        }
                     }
-                } else {
-                    var res = withContext(Dispatchers.IO) {
-                        KestrelPlugin.fetchTracksResult(kestrelClient, kestrelEndpoint, kestrelToken, realId)
+                    isDownloadedLocally -> {
+                        cachedTracks ?: listOf(KestrelPlugin.KestrelTrack(index = 0, format = book.format, sizeBytes = book.file_size, durationSec = (book.duration_ms / 1000L).coerceAtLeast(0L)))
                     }
-                    if (res !is KestrelPlugin.KestrelTracksResult.Success) {
-                        // Re-race endpoints (e.g. LAN <-> Tailscale switched) before failing track resolution.
-                        val alternate = repository.resolveFastestKestrelEndpoint(forceReprobe = true)
-                        if (!alternate.isNullOrBlank()) {
-                            kestrelEndpoint = alternate
-                            res = withContext(Dispatchers.IO) {
-                                KestrelPlugin.fetchTracksResult(kestrelClient, kestrelEndpoint, kestrelToken, realId)
+                    !cachedTracks.isNullOrEmpty() -> {
+                        // Tracks already cached: the logical kestrel:// URIs built
+                        // below don't depend on probing, so skip the live ping
+                        // (up to ~1.4s) and use the in-memory endpoint.
+                        kestrelEndpoint = repository.getEffectiveKestrelEndpoint(null)
+                        cachedTracks
+                    }
+                    else -> {
+                        kestrelEndpoint = repository.resolveFastestKestrelEndpoint() ?: resolveKestrelEndpoint()
+                        var res = withContext(Dispatchers.IO) {
+                            KestrelPlugin.fetchTracksResult(kestrelClient, kestrelEndpoint, kestrelToken, realId)
+                        }
+                        if (res !is KestrelPlugin.KestrelTracksResult.Success) {
+                            val alternate = repository.resolveFastestKestrelEndpoint(forceReprobe = true)
+                            if (!alternate.isNullOrBlank()) {
+                                kestrelEndpoint = alternate
+                                res = withContext(Dispatchers.IO) {
+                                    KestrelPlugin.fetchTracksResult(kestrelClient, kestrelEndpoint, kestrelToken, realId)
+                                }
+                            }
+                        }
+                        when (res) {
+                            is KestrelPlugin.KestrelTracksResult.Success -> {
+                                repository.cacheKestrelTracks(book.book_id, res.tracks)
+                                res.tracks
+                            }
+                            is KestrelPlugin.KestrelTracksResult.HttpError -> {
+                                playbackManager.surfaceExternalError(res.message)
+                                return@launch
+                            }
+                            is KestrelPlugin.KestrelTracksResult.NetworkError -> {
+                                // Offline-first: never block playback on catalog /tracks when offline;
+                                // synthesize track 0 so local cache / downloads / buffered playback proceed.
+                                listOf(KestrelPlugin.KestrelTrack(index = 0, format = book.format, sizeBytes = book.file_size, durationSec = (book.duration_ms / 1000L).coerceAtLeast(0L)))
                             }
                         }
                     }
-                    when (res) {
-                        is KestrelPlugin.KestrelTracksResult.Success -> res.tracks
-                        is KestrelPlugin.KestrelTracksResult.HttpError -> {
-                            playbackManager.surfaceExternalError(res.message)
-                            return@launch
-                        }
-                        is KestrelPlugin.KestrelTracksResult.NetworkError -> {
-                            playbackManager.surfaceExternalError(res.message)
-                            return@launch
-                        }
-                    }
                 }
+                if (!isDownloadedLocally && kestrelEndpoint.isBlank()) {
+                    kestrelEndpoint = repository.resolveFastestKestrelEndpoint() ?: resolveKestrelEndpoint()
+                }
+                val chosenTrack: KestrelPlugin.KestrelTrack?
                 if (tracks.size > 1) {
                     currentKestrelTracks = tracks
                     val (trackIdx, offsetMs) = KestrelPlayheadMath.resolveGlobalPosition(tracks, initialResume)
                     currentTrackIndex = trackIdx
+                    chosenTrack = tracks.getOrNull(trackIdx)
                     _trackOffsetMs.value = KestrelPlayheadMath.getAccumulatedMs(tracks, trackIdx)
                     _totalBookDurationMs.value = KestrelPlayheadMath.getTotalDurationMs(tracks).takeIf { it > 0L } ?: book.duration_ms
                     effectiveStartPos = offsetMs
-                    effectiveUri = resolveKestrelTrackUri(realId, trackIdx, book.format, kestrelEndpoint, kestrelToken)
+                    effectiveUri = resolveKestrelTrackUri(realId, trackIdx, book.format)
                 } else {
                     currentTrackIndex = 0
-                    effectiveUri = resolveKestrelTrackUri(realId, 0, book.format, kestrelEndpoint, kestrelToken)
+                    chosenTrack = tracks.firstOrNull()
+                    effectiveUri = resolveKestrelTrackUri(realId, 0, book.format)
                 }
+                activeTrackSizeBytes = chosenTrack?.sizeBytes?.takeIf { it > 0L } ?: book.file_size
+                if (KestrelPlugin.isStreamingUri(effectiveUri)) {
+                    customCacheKey = KestrelKeys.kestrelCacheKey(book.book_id, currentTrackIndex, chosenTrack?.contentEtag)
+                }
+            } else {
+                autoCacheCheckJob?.cancel()
             }
 
             val effectiveSpeed = prepared?.playback_speed?.toFloat()?.takeIf { it > 0f }
                 ?: playbackState.value.speed
+            updateStreamCacheTarget(
+                book = if (KestrelPlugin.isStreamingUri(effectiveUri)) book else null,
+                trackIndex = currentTrackIndex,
+                contentEtag = if (isKestrel) repository.getCachedTrackMetaSync(book.book_id, currentTrackIndex)?.contentEtag else null,
+                fileSizeBytes = activeTrackSizeBytes,
+                speed = effectiveSpeed
+            )
             NetworkSpeedometer.configureStream(
-                isLocalFile = !(effectiveUri.startsWith("http://") || effectiveUri.startsWith("https://")),
+                isLocalFile = !KestrelPlugin.isStreamingUri(effectiveUri),
                 bitrateKbps = book.bitrate_kbps,
                 speed = effectiveSpeed
             )
 
-            val effectiveArtworkUri = if (isKestrel) {
-                val realId = book.book_id.removePrefix("kestrel-")
-                Uri.parse(KestrelPlugin.buildCoverUrl(kestrelEndpoint, realId, kestrelToken))
-            } else {
-                book.cover_art_path?.let {
-                    if (it.startsWith("http://") || it.startsWith("https://")) Uri.parse(it) else Uri.fromFile(File(it))
+            bedtimeGuardMinutes = repository.getSetting(KestrelKeys.BEDTIME_GUARD_MINUTES_KEY)?.toIntOrNull() ?: 0
+            continuousPlayStartedAtMs = if (autoPlay) android.os.SystemClock.elapsedRealtime() else 0L
+
+            val artworkData = artworkDeferred.await()
+            val effectiveArtworkUri = resolveArtworkUri(book, kestrelToken)
+
+            fun buildTrackRequests(startPosMs: Long): Pair<List<MediaTrackRequest>, Long> {
+                if (!isKestrel) {
+                    return listOf(
+                        MediaTrackRequest(
+                            uri = effectiveUri,
+                            title = book.title,
+                            artist = book.author,
+                            album = book.album,
+                            artworkUri = effectiveArtworkUri,
+                            artworkData = artworkData,
+                            bookId = book.book_id,
+                            trackIndex = 0,
+                            fileSizeBytes = book.file_size,
+                            bitrateKbps = book.bitrate_kbps?.takeIf { it > 0L } ?: 128L,
+                            trackDurationMs = book.duration_ms,
+                            totalBookDurationMs = book.duration_ms
+                        )
+                    ) to startPosMs
                 }
+                val realId = book.book_id.removePrefix("kestrel-")
+                val tracks = if (currentKestrelTracks.size > 1) {
+                    currentKestrelTracks
+                } else {
+                    val single = repository.getCachedTrackMetaSync(book.book_id, 0)
+                        ?: KestrelPlugin.KestrelTrack(
+                            index = 0,
+                            format = book.format,
+                            sizeBytes = activeTrackSizeBytes,
+                            durationSec = (book.duration_ms / 1000L).coerceAtLeast(0L)
+                        )
+                    listOf(single)
+                }
+                val totalDur = KestrelPlayheadMath.getTotalDurationMs(tracks).takeIf { it > 0L } ?: book.duration_ms
+                val reqs = tracks.mapIndexed { idx, t ->
+                    val uriForTrack = resolveKestrelTrackUri(realId, idx, book.format)
+                    val keyForTrack = if (KestrelPlugin.isStreamingUri(uriForTrack)) {
+                        KestrelKeys.kestrelCacheKey(book.book_id, idx, t.contentEtag)
+                    } else null
+                    MediaTrackRequest(
+                        uri = uriForTrack,
+                        title = book.title,
+                        artist = book.author,
+                        album = book.album,
+                        artworkUri = effectiveArtworkUri,
+                        artworkData = artworkData,
+                        customCacheKey = keyForTrack,
+                        bookId = book.book_id,
+                        trackIndex = idx,
+                        fileSizeBytes = t.sizeBytes.takeIf { it > 0L } ?: if (idx == 0) activeTrackSizeBytes else 0L,
+                        bitrateKbps = book.bitrate_kbps?.takeIf { it > 0L } ?: 128L,
+                        contentEtag = t.contentEtag,
+                        trackDurationMs = (t.durationSec * 1000L).coerceAtLeast(0L),
+                        totalBookDurationMs = totalDur
+                    )
+                }
+                return reqs to startPosMs
             }
 
             if (prepared != null) {
@@ -526,18 +644,23 @@ class PlayerController(
                         playbackManager.setSkipSilence(effective)
                     }
                 }
-                playbackManager.loadMediaItem(
-                    uri = effectiveUri,
-                    title = book.title,
-                    artist = book.author,
-                    startPositionMs = effectiveStartPos,
-                    artworkUri = effectiveArtworkUri,
-                    artworkData = artworkData,
-                    album = book.album,
+                val (requests, itemStartPos) = buildTrackRequests(effectiveStartPos)
+                playbackManager.loadMediaItems(
+                    tracks = requests,
+                    startIndex = currentTrackIndex,
+                    startPositionMs = itemStartPos,
                     autoPlay = autoPlay
                 )
                 launch {
-                    repository.savePlaybackState(book.book_id, initialResume, book.duration_ms)
+                    // Persist the pre-rewind saved position, not the rewound
+                    // resume point: saving the rewound value here would creep
+                    // the resume point backward by the rewind on every open.
+                    val positionToPersist = if (smartRewindOverrideMs != null) {
+                        initialResume
+                    } else {
+                        prepared.saved_position_ms ?: initialResume
+                    }
+                    repository.savePlaybackState(book.book_id, positionToPersist, book.duration_ms)
                 }
             } else {
                 // Native path unavailable: legacy fallback so playback never blocks.
@@ -550,38 +673,104 @@ class PlayerController(
                     "metadata+resume(fallback) done in ${android.os.SystemClock.elapsedRealtime() - tapMs} ms"
                 )
                 val initialPos = if (smartRewindOverrideMs != null) effectiveStartPos else (resume?.resume_position_ms ?: effectiveStartPos)
-                playbackManager.loadMediaItem(
-                    uri = effectiveUri,
-                    title = book.title,
-                    artist = book.author,
-                    startPositionMs = initialPos,
-                    artworkUri = effectiveArtworkUri,
-                    artworkData = artworkData,
-                    album = book.album,
+                val (requests, itemStartPos) = buildTrackRequests(initialPos)
+                playbackManager.loadMediaItems(
+                    tracks = requests,
+                    startIndex = currentTrackIndex,
+                    startPositionMs = itemStartPos,
                     autoPlay = autoPlay
                 )
                 launch {
-                    repository.savePlaybackState(book.book_id, initialPos, book.duration_ms)
+                    // As in the prepared branch: persist the pre-rewind saved
+                    // position so open→close cannot creep the resume point.
+                    val positionToPersist = if (smartRewindOverrideMs != null) {
+                        initialPos
+                    } else {
+                        resume?.saved_position_ms ?: initialPos
+                    }
+                    repository.savePlaybackState(book.book_id, positionToPersist, book.duration_ms)
                 }
             }
             context?.let { com.shrovia.player.widget.ShroviaWidgetProvider.triggerUpdate(it) }
         }
     }
 
+    /**
+     * Adopts the book already loaded in the service player (e.g. after the
+     * activity/VM was recreated while playback continued) without reloading
+     * it. Returns true when the player has a current item for a known book.
+     */
+    fun adoptPlayingBookIfPresent(): Boolean {
+        val mediaId = playbackManager.currentMediaId() ?: return false
+        val bookId = mediaId.substringBeforeLast(":").takeIf { it.isNotBlank() } ?: return false
+        if (_currentBook.value?.book_id == bookId) {
+            PlayerRef.vmHasCurrentBook = true
+            return true
+        }
+        val book = repository.books.value.firstOrNull { it.book_id == bookId } ?: return false
+        _currentBook.value = book
+        PlayerRef.vmHasCurrentBook = true
+        _totalBookDurationMs.value = book.duration_ms
+        _chapters.value = emptyList()
+        _bookmarks.value = emptyList()
+        viewModelScope.launch {
+            val chaptersDeferred = async { repository.fetchChapters(book.book_id) }
+            val bookmarksDeferred = async { repository.fetchBookmarks(book.book_id) }
+            _chapters.value = chaptersDeferred.await()
+            _bookmarks.value = bookmarksDeferred.await()
+        }
+        return true
+    }
+
+    private fun resolveArtworkUri(book: BookSummary, token: String?): Uri? {
+        val model = repository.resolveCoverModel(book, token) ?: return null
+        // SystemUI/MediaSession surfaces cannot open app-private file:// URIs and rely
+        // on inline artworkData bytes; only expose HTTP(S) URIs when uncached.
+        return if (model.startsWith("http://") || model.startsWith("https://")) {
+            Uri.parse(model)
+        } else {
+            null
+        }
+    }
+
+    private fun flushPositionSync(): Boolean {
+        val book = _currentBook.value ?: return false
+        // Only save when the VM's book is the one actually loaded in the player
+        // (mediaId is "<bookId>:<trackIndex>"); otherwise return false so the
+        // service persists from the active item's extras instead of this VM
+        // overwriting the wrong book's timestamp with a stale position.
+        val mediaId = playbackManager.currentMediaId()
+        if (mediaId == null || !mediaId.startsWith("${book.book_id}:")) return false
+        val state = playbackState.value
+        val pos = state.positionMs
+        val dur = _totalBookDurationMs.value.takeIf { it > 0L }
+            ?: state.durationMs.coerceAtLeast(book.duration_ms)
+        if (pos > 0L) {
+            repository.savePlaybackStateBlocking(book.book_id, pos, dur)
+            return true
+        }
+        return false
+    }
+
     /** Cover art as ≤512px JPEG bytes, cached in-memory and fetched over [kestrelClient]. */
     private suspend fun loadArtworkData(coverPath: String?): ByteArray? = withContext(Dispatchers.IO) {
         try {
             if (coverPath.isNullOrBlank()) return@withContext null
-            if (coverPath == cachedArtworkKey && cachedArtworkBytes != null) {
+            val resolvedCover = if (KestrelPlugin.isKestrelLogicalUri(coverPath)) {
+                repository.resolveKestrelUrl(coverPath)
+            } else {
+                coverPath
+            }
+            if (resolvedCover == cachedArtworkKey && cachedArtworkBytes != null) {
                 return@withContext cachedArtworkBytes
             }
-            val decoded = if (coverPath.startsWith("http://") || coverPath.startsWith("https://")) {
+            val decoded = if (KestrelPlugin.isStreamingUri(resolvedCover)) {
                 try {
                     val coverClient = kestrelClient.newBuilder()
                         .connectTimeout(3, TimeUnit.SECONDS)
                         .readTimeout(4, TimeUnit.SECONDS)
                         .build()
-                    val req = Request.Builder().url(coverPath).get().build()
+                    val req = Request.Builder().url(resolvedCover).get().build()
                     coverClient.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) return@use null
                         resp.body?.byteStream()?.use { stream ->
@@ -610,7 +799,7 @@ class PlayerController(
                 out.toByteArray().takeIf { it.isNotEmpty() }
             }
             if (decoded != null) {
-                cachedArtworkKey = coverPath
+                cachedArtworkKey = resolvedCover
                 cachedArtworkBytes = decoded
             }
             decoded
@@ -624,7 +813,45 @@ class PlayerController(
         return repository.getEffectiveKestrelEndpoint(raw)
     }
 
-    private fun resolveKestrelTrackUri(realId: String, trackIdx: Int, format: String, endpoint: String, token: String): String {
+    private fun updateStreamCacheTarget(
+        book: BookSummary?,
+        trackIndex: Int,
+        contentEtag: String?,
+        fileSizeBytes: Long,
+        speed: Float
+    ) {
+        val cacheMgr = (context?.applicationContext as? com.shrovia.player.ShroviaApp)?.chapterCacheManager ?: return
+        cacheMgr.updateActiveStreamTarget(
+            bookId = book?.book_id,
+            trackIndex = trackIndex,
+            contentEtag = contentEtag,
+            fileSizeBytes = fileSizeBytes,
+            bitrateKbps = book?.bitrate_kbps ?: 128L,
+            speed = speed,
+            durationMs = book?.duration_ms ?: 0L,
+            format = book?.format ?: "m4b",
+            bookTitle = book?.title.orEmpty()
+        )
+    }
+
+    private fun scheduleLanAutoCacheCheck(book: BookSummary, totalBookBytes: Long) {
+        autoCacheCheckJob?.cancel()
+        autoCacheCheckJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(3_000L)
+            if (_currentBook.value?.book_id != book.book_id) return@launch
+            val st = playbackState.value
+            if (!st.isPlaying && !st.playWhenReady) return@launch
+            if (repository.isLanAutoCacheEligible(totalBookBytes)) {
+                val app = context?.applicationContext as? com.shrovia.player.ShroviaApp ?: return@launch
+                if (!app.downloadManager.isBookDownloaded(book.book_id)) {
+                    android.util.Log.i("Shrovia", "Local-first auto-download started for ${book.title} (${totalBookBytes / (1024 * 1024)} MB)")
+                    app.downloadManager.downloadBook(book)
+                }
+            }
+        }
+    }
+
+    private fun resolveKestrelTrackUri(realId: String, trackIdx: Int, format: String): String {
         val localTrack = context?.let { ctx ->
             val downloadDir = File(ctx.filesDir, "downloads/kestrel/$realId")
             if (File(downloadDir, "complete.marker").exists()) {
@@ -632,39 +859,7 @@ class PlayerController(
                 if (f.exists()) f.absolutePath else null
             } else null
         }
-        return localTrack ?: KestrelPlugin.buildStreamUrl(endpoint, realId, trackIdx, token)
-    }
-
-    private fun handleTrackEnded() {
-        val book = _currentBook.value ?: return
-        if (currentKestrelTracks.size > 1 && currentTrackIndex + 1 < currentKestrelTracks.size) {
-            currentTrackIndex++
-            val globalPos = KestrelPlayheadMath.getAccumulatedMs(currentKestrelTracks, currentTrackIndex)
-            _trackOffsetMs.value = globalPos
-            viewModelScope.launch {
-                val endpoint = resolveKestrelEndpoint()
-                val token = repository.getSetting(KestrelKeys.KESTREL_API_KEY_KEY)
-                    ?: KestrelPlugin.DEFAULT_API_KEY
-                val realId = book.book_id.removePrefix("kestrel-")
-                val trackUri = resolveKestrelTrackUri(realId, currentTrackIndex, book.format, endpoint, token)
-                val artworkData = loadArtworkData(book.cover_art_path)
-                playbackManager.loadMediaItem(
-                    uri = trackUri,
-                    title = book.title,
-                    artist = book.author,
-                    startPositionMs = 0L,
-                    artworkUri = book.cover_art_path?.let {
-                        if (it.startsWith("http://") || it.startsWith("https://")) Uri.parse(it) else Uri.fromFile(File(it))
-                    },
-                    artworkData = artworkData,
-                    album = book.album,
-                    autoPlay = true
-                )
-                savePosition(globalPos)
-            }
-        } else {
-            _completedBook.value = book
-        }
+        return localTrack ?: KestrelPlugin.buildLogicalStreamUri(realId, trackIdx)
     }
 
     private fun savePosition(positionMs: Long) {
@@ -683,8 +878,7 @@ class PlayerController(
     fun onPlayPauseTapped() {
         val state = playbackState.value
         val stalled = state.error != null ||
-            state.playerState == androidx.media3.common.Player.STATE_IDLE ||
-            bufferingStalled
+            state.playerState == androidx.media3.common.Player.STATE_IDLE
         if (stalled && _currentBook.value != null) {
             recoverFromStall()
         } else {
@@ -703,6 +897,9 @@ class PlayerController(
     }
 
     fun seek(positionMs: Long) {
+        if (playbackState.value.isPlaying) {
+            continuousPlayStartedAtMs = android.os.SystemClock.elapsedRealtime()
+        }
         val book = _currentBook.value
         if (book?.book_id?.startsWith("kestrel-") == true && currentKestrelTracks.size > 1) {
             val (targetTrack, targetOffset) = KestrelPlayheadMath.resolveGlobalPosition(currentKestrelTracks, positionMs)
@@ -711,30 +908,12 @@ class PlayerController(
             } else {
                 currentTrackIndex = targetTrack
                 _trackOffsetMs.value = KestrelPlayheadMath.getAccumulatedMs(currentKestrelTracks, targetTrack)
-                viewModelScope.launch {
-                    val endpoint = resolveKestrelEndpoint()
-                    val token = repository.getSetting(KestrelKeys.KESTREL_API_KEY_KEY)
-                        ?: KestrelPlugin.DEFAULT_API_KEY
-                    val realId = book.book_id.removePrefix("kestrel-")
-                    val trackUri = resolveKestrelTrackUri(realId, targetTrack, book.format, endpoint, token)
-                    val artworkData = loadArtworkData(book.cover_art_path)
-                    playbackManager.loadMediaItem(
-                        uri = trackUri,
-                        title = book.title,
-                        artist = book.author,
-                        startPositionMs = targetOffset,
-                        artworkUri = book.cover_art_path?.let {
-                            if (it.startsWith("http://") || it.startsWith("https://")) Uri.parse(it) else Uri.fromFile(File(it))
-                        },
-                        artworkData = artworkData,
-                        album = book.album,
-                        autoPlay = playbackState.value.isPlaying
-                    )
-                }
+                playbackManager.seekTo(targetTrack, targetOffset)
             }
         } else {
             playbackManager.seekTo(positionMs)
         }
+        savePosition(positionMs)
     }
 
     fun skipBy(seconds: Int) {
@@ -820,74 +999,15 @@ class PlayerController(
         playbackManager.clearError()
     }
 
-    private fun isStreamingKestrelBook(book: BookSummary): Boolean {
-        if (!book.book_id.startsWith("kestrel-")) return false
-        val realId = book.book_id.removePrefix("kestrel-")
-        val downloaded = context?.let { ctx ->
-            File(ctx.filesDir, "downloads/kestrel/$realId/complete.marker").exists()
-        } ?: false
-        return !downloaded
-    }
-
-    private suspend fun probeKestrelHealth(): Boolean = withContext(Dispatchers.IO) {
-        val winner = repository.resolveFastestKestrelEndpoint()
-        winner != null
-    }
-
-    private suspend fun recoverWithAlternateEndpoint(): Boolean {
-        val book = _currentBook.value ?: return false
-        if (!isStreamingKestrelBook(book)) return false
-        if (loadJob?.isActive == true) return false
-        val currentEp = resolveKestrelEndpoint()
-        val better = repository.resolveFastestKestrelEndpoint(forceReprobe = true) ?: return false
-        if (better == currentEp) return false
-        val currentPos = playbackState.value.positionMs
-        val effectiveDuration = _totalBookDurationMs.value
-            .takeIf { it > 0L }
-            ?: playbackState.value.durationMs.coerceAtLeast(book.duration_ms)
-        if (currentPos > 0L) {
-            repository.savePlaybackState(book.book_id, currentPos, effectiveDuration)
-            PlaybackPrepCache.invalidate(book.book_id)
-        }
-        val latest = repository.books.value.find { it.book_id == book.book_id } ?: book
-        loadBook(latest, smartRewindOverrideMs = STALL_REWIND_MS, autoPlay = true)
-        return true
-    }
-
-    private fun recoverFromRangeError() {
-        val book = _currentBook.value ?: return
-        val dur = _totalBookDurationMs.value.takeIf { it > 0L } ?: book.duration_ms
-        val curPos = playbackState.value.positionMs
-        val safePos = if (dur > 5_000L) curPos.coerceIn(0L, dur - 5_000L) else 0L
-        viewModelScope.launch {
-            repository.savePlaybackState(book.book_id, safePos, dur)
-            PlaybackPrepCache.invalidate(book.book_id)
-            val latest = repository.books.value.find { it.book_id == book.book_id } ?: book
-            loadBook(latest, smartRewindOverrideMs = 0L, autoPlay = true)
-        }
-    }
-
-    private fun onNetworkRestored() {
-        val book = _currentBook.value ?: return
-        if (!isStreamingKestrelBook(book)) return
-        val state = playbackState.value
-        val needsRecovery = state.error != null ||
-            state.playerState == androidx.media3.common.Player.STATE_IDLE ||
-            bufferingStalled
-        if (!needsRecovery) return
-        if (recoverJob?.isActive == true) return
-        recoverJob = viewModelScope.launch {
-            if (probeKestrelHealth()) {
-                recoverFromStall()
-            }
-        }
-    }
-
     fun recoverFromStall() {
         val book = _currentBook.value ?: return
         if (loadJob?.isActive == true) return
-        bufferingStalled = false
         playbackManager.clearError()
+        val hasLoadedPlaylist = (PlayerRef.player?.mediaItemCount ?: 0) > 0
+        if (hasLoadedPlaylist && PlayerRef.onRecoverPlayback != null) {
+            PlayerRef.onRecoverPlayback?.invoke()
+            return
+        }
         val currentPos = playbackState.value.positionMs
         val effectiveDuration = _totalBookDurationMs.value
             .takeIf { it > 0L }
@@ -1049,12 +1169,16 @@ class PlayerController(
 
     override fun onCleared() {
         super.onCleared()
-        stallWatchdogJob?.cancel()
-        recoverJob?.cancel()
+        autoCacheCheckJob?.cancel()
+        // Never let an armed sleep timer outlive this VM: its scope is not
+        // tied to viewModelScope, so without this it would later fade/pause
+        // whatever is playing while the UI shows the timer as Off.
+        sleepTimer.cancelTimer()
+        PlayerRef.vmHasCurrentBook = false
         PlayerRef.onJumpChapter = null
-        PlayerRef.onNetworkRestored = null
-        PlayerRef.onEndpointRecoverRequested = null
-        PlayerRef.onRangeErrorRecover = null
+        PlayerRef.onFlushPositionSync = null
+        PlayerRef.onScreenInteractiveChanged = null
+        PlayerRef.onBedtimeGuardChanged = null
     }
 }
 

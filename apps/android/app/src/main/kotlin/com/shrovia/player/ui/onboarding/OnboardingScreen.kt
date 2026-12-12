@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shrovia.player.kestrel.KestrelPlugin
 import com.shrovia.player.ui.components.ShroviaBackground
+import com.shrovia.player.ui.components.ShroviaLogo
 import com.shrovia.player.ui.settings.SettingsViewModel
 import com.shrovia.player.ui.settings.TestStatus
 import com.shrovia.player.ui.theme.ShroviaTheme
@@ -209,11 +210,26 @@ private fun StepChooseMode(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            text = "How do you listen?",
-            style = ShroviaTheme.typography.serifHeader,
-            color = ShroviaTheme.colors.textPrimary
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            ShroviaLogo(size = 48.dp)
+            Column {
+                Text(
+                    text = "SHROVIA",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.4.sp,
+                    color = ShroviaTheme.colors.accentPrimary
+                )
+                Text(
+                    text = "How do you listen?",
+                    style = ShroviaTheme.typography.serifHeader,
+                    color = ShroviaTheme.colors.textPrimary
+                )
+            }
+        }
         Text(
             text = "Choose how your audiobooks are stored. You can change this anytime.",
             style = MaterialTheme.typography.bodyMedium,
@@ -356,8 +372,8 @@ private fun StepLiveSetup(
                     ) {
                         listOf(
                             "Tailscale" to tailscaleShortcut,
-                            "Home LAN" to "http://192.168.1.58:8000",
-                            "Localhost" to "http://127.0.0.1:8000"
+                            "Home LAN" to KestrelPlugin.LAN_MDNS_ENDPOINT,
+                            "Local" to KestrelPlugin.LOOPBACK_ENDPOINT
                         ).forEach { (label, url) ->
                             val selected = kestrelEndpoint.trim().trimEnd('/') == url.trimEnd('/')
                             Surface(
@@ -462,11 +478,17 @@ private fun StepAppTour(border: BorderStroke) {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            text = "How it works",
-            style = ShroviaTheme.typography.serifHeader,
-            color = ShroviaTheme.colors.textPrimary
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ShroviaLogo(size = 36.dp)
+            Text(
+                text = "How it works",
+                style = ShroviaTheme.typography.serifHeader,
+                color = ShroviaTheme.colors.textPrimary
+            )
+        }
         Text(
             text = "Four simple tabs at the bottom — everything within one tap.",
             style = MaterialTheme.typography.bodyMedium,

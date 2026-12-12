@@ -6,6 +6,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
+import com.shrovia.player.kestrel.StreamDeliveryMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,10 +15,8 @@ import kotlin.math.roundToLong
 
 enum class SpeedometerTier(val label: String) {
     LOCAL("Local"),
-    LAN_FAST("LAN Fast"),
-    WAN_GOOD("Stream Good"),
-    CONSTRAINED("Low Bandwidth"),
-    MEASURING("Measuring")
+    SEGMENTED_30M("30m Segments"),
+    LIVE_STREAM("Live Stream")
 }
 
 /**
@@ -92,22 +91,22 @@ object NetworkSpeedometer : TransferListener {
     @Volatile
     private var activePlaybackSpeed: Float = 1f
 
+    @Volatile
+    private var activeDeliveryMode: StreamDeliveryMode = StreamDeliveryMode.SEGMENTED_30M
+
     private val _snapshot = MutableStateFlow(SpeedometerSnapshot())
     val snapshot: StateFlow<SpeedometerSnapshot> = _snapshot.asStateFlow()
 
     /**
-     * Pure mathematical buffer allocator:
-     * - Effective audio drain byte rate R_eff = (bitrate_kbps * 1000 / 8) * max(1, speed)
-     * - Strict RAM ceiling T_ram = floor((M_cap / R_eff) * 1000) ms
-     * - Burst-to-sleep window on LAN_FAST: fills up to 180s (3 min) then sleeps radio
-     *   until ~60s remains (after ~2 min played) before scheduling the next burst.
+     * Two clean, deterministic buffer plans:
+     * - [StreamDeliveryMode.SEGMENTED_30M]: reads from installed 30-min disk segments (compact RAM window).
+     * - [StreamDeliveryMode.LIVE_STREAM]: direct HTTP streaming (generous RAM cushion up to 12 MiB cap).
      */
     fun computeBufferPlan(
-        latencyMs: Long,
-        throughputBps: Long,
         streamBitrateKbps: Long = 128L,
         playbackSpeed: Float = 1f,
-        isLocalFile: Boolean = false
+        isLocalFile: Boolean = false,
+        deliveryMode: StreamDeliveryMode = StreamDeliveryMode.SEGMENTED_30M
     ): AdaptiveBufferPlan {
         if (isLocalFile) return LOCAL_PLAN
 
@@ -116,70 +115,43 @@ object NetworkSpeedometer : TransferListener {
         val effectiveAudioBps = ((safeBitrateKbps * 1000.0) / 8.0 * effectiveSpeed).coerceAtLeast(4_000.0)
         val ramMaxMs = ((STREAM_RAM_CAP_BYTES.toDouble() / effectiveAudioBps) * 1000.0)
             .roundToLong()
-            .coerceIn(25_000L, 240_000L)
+            .coerceIn(25_000L, 780_000L)
             .toInt()
 
-        // Cold start before first measured transfer: conservative WAN default capped by RAM
-        if (throughputBps <= 0L) {
-            val maxBuf = minOf(120_000, ramMaxMs)
-            val minBuf = (maxBuf / 3).coerceIn(25_000, 45_000)
-            return AdaptiveBufferPlan(
-                tier = SpeedometerTier.MEASURING,
-                minBufferMs = minBuf,
-                maxBufferMs = maxBuf,
-                bufferForPlaybackMs = 2_000,
-                bufferForPlaybackAfterRebufferMs = 4_000,
-                targetBufferBytes = STREAM_RAM_CAP_BYTES,
-                backBufferDurationMs = 15_000
-            )
-        }
-
-        val safetyRatio = throughputBps.toDouble() / effectiveAudioBps
-        val safeRtt = latencyMs.coerceAtLeast(0L)
-
-        return when {
-            safetyRatio >= 8.0 && (safeRtt == 0L || safeRtt <= 90L) -> {
-                // Fast LAN / local Wi-Fi: fill 3-minute burst fast, let radio sleep ~2 minutes, refill at 1 min left
-                val maxBuf = minOf(180_000, ramMaxMs)
-                val minBuf = (maxBuf / 3).coerceIn(30_000, 60_000)
+        return when (deliveryMode) {
+            StreamDeliveryMode.SEGMENTED_30M -> {
+                val maxBuf = minOf(120_000, ramMaxMs)
+                val minBuf = (maxBuf / 4).coerceIn(20_000, 30_000)
                 AdaptiveBufferPlan(
-                    tier = SpeedometerTier.LAN_FAST,
+                    tier = SpeedometerTier.SEGMENTED_30M,
                     minBufferMs = minBuf,
                     maxBufferMs = maxBuf,
                     bufferForPlaybackMs = 1_500,
-                    bufferForPlaybackAfterRebufferMs = 3_000,
+                    bufferForPlaybackAfterRebufferMs = 4_000,
                     targetBufferBytes = STREAM_RAM_CAP_BYTES,
                     backBufferDurationMs = 15_000
                 )
             }
-            safetyRatio >= 2.5 && (safeRtt == 0L || safeRtt <= 300L) -> {
-                val maxBuf = minOf(120_000, ramMaxMs)
-                val minBuf = (maxBuf / 3).coerceIn(25_000, 45_000)
+            StreamDeliveryMode.LIVE_STREAM -> {
+                val maxBuf = minOf(480_000, ramMaxMs)
+                val minBuf = (maxBuf / 2).coerceIn(45_000, 180_000)
                 AdaptiveBufferPlan(
-                    tier = SpeedometerTier.WAN_GOOD,
+                    tier = SpeedometerTier.LIVE_STREAM,
                     minBufferMs = minBuf,
                     maxBufferMs = maxBuf,
-                    bufferForPlaybackMs = 2_500,
-                    bufferForPlaybackAfterRebufferMs = 4_500,
+                    bufferForPlaybackMs = 2_000,
+                    bufferForPlaybackAfterRebufferMs = 10_000,
                     targetBufferBytes = STREAM_RAM_CAP_BYTES,
                     backBufferDurationMs = 15_000
-                )
-            }
-            else -> {
-                val jitterBudgetMs = (safeRtt * 15L).coerceIn(4_000L, 18_000L).toInt()
-                val maxBuf = minOf(60_000, ramMaxMs)
-                val minBuf = (maxBuf / 3).coerceIn(15_000, 25_000)
-                AdaptiveBufferPlan(
-                    tier = SpeedometerTier.CONSTRAINED,
-                    minBufferMs = minBuf,
-                    maxBufferMs = maxBuf,
-                    bufferForPlaybackMs = 3_500,
-                    bufferForPlaybackAfterRebufferMs = maxOf(5_000, jitterBudgetMs),
-                    targetBufferBytes = STREAM_RAM_CAP_BYTES,
-                    backBufferDurationMs = 10_000
                 )
             }
         }
+    }
+
+    fun setDeliveryMode(mode: StreamDeliveryMode) {
+        if (activeDeliveryMode == mode) return
+        activeDeliveryMode = mode
+        recomputeSnapshot()
     }
 
     fun configureStream(isLocalFile: Boolean, bitrateKbps: Long?, speed: Float) {
@@ -203,18 +175,24 @@ object NetworkSpeedometer : TransferListener {
         recomputeSnapshot()
     }
 
+    private fun nowElapsedMs(): Long = try {
+        SystemClock.elapsedRealtime()
+    } catch (_: RuntimeException) {
+        System.currentTimeMillis()
+    }
+
     fun recordRtt(rttMs: Long) {
         if (rttMs <= 0L) return
         val clamped = rttMs.coerceIn(1L, 15_000L).toDouble()
         smoothedRttMs = if (smoothedRttMs <= 0.0) clamped else {
             (EMA_RTT_ALPHA * clamped) + ((1.0 - EMA_RTT_ALPHA) * smoothedRttMs)
         }
-        lastRttSampleAtMs = SystemClock.elapsedRealtime()
+        lastRttSampleAtMs = nowElapsedMs()
         recomputeSnapshot()
     }
 
     internal fun recordTransferSample(bytes: Long, durationMs: Long, ttfbMs: Long? = null) {
-        if (ttfbMs != null && ttfbMs in 1L..15_000L && SystemClock.elapsedRealtime() - lastRttSampleAtMs > 5_000L) {
+        if (ttfbMs != null && ttfbMs in 1L..15_000L && nowElapsedMs() - lastRttSampleAtMs > 5_000L) {
             smoothedRttMs = if (smoothedRttMs <= 0.0) ttfbMs.toDouble() else {
                 (EMA_RTT_ALPHA * ttfbMs) + ((1.0 - EMA_RTT_ALPHA) * smoothedRttMs)
             }
@@ -236,11 +214,10 @@ object NetworkSpeedometer : TransferListener {
         val rtt = smoothedRttMs.roundToLong()
         val bps = smoothedThroughputBps.roundToLong()
         val plan = computeBufferPlan(
-            latencyMs = rtt,
-            throughputBps = bps,
             streamBitrateKbps = activeBitrateKbps,
             playbackSpeed = activePlaybackSpeed,
-            isLocalFile = activeIsLocal
+            isLocalFile = activeIsLocal,
+            deliveryMode = activeDeliveryMode
         )
         _snapshot.value = SpeedometerSnapshot(
             latencyMs = rtt,
@@ -255,21 +232,22 @@ object NetworkSpeedometer : TransferListener {
 
     override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
         if (!isNetwork) return
-        transfers[dataSpec] = ActiveTransfer(initElapsedMs = SystemClock.elapsedRealtime())
+        transfers[dataSpec] = ActiveTransfer(initElapsedMs = nowElapsedMs())
     }
 
     override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
         if (!isNetwork) return
-        val now = SystemClock.elapsedRealtime()
+        val now = nowElapsedMs()
         val tr = transfers.getOrPut(dataSpec) { ActiveTransfer(initElapsedMs = now) }
         tr.startElapsedMs = now
     }
 
     override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
         if (!isNetwork || bytesTransferred <= 0) return
+        StreamingDiagnostics.recordCacheMissBytes(bytesTransferred.toLong())
         val tr = transfers[dataSpec] ?: return
         tr.bytes += bytesTransferred.toLong()
-        val now = SystemClock.elapsedRealtime()
+        val now = nowElapsedMs()
         val dt = now - tr.startElapsedMs
         // Update live throughput every >= 128 KB or >= 1s so speedometer updates mid-stream
         if (tr.bytes >= 131_072L && dt >= 250L) {
@@ -284,7 +262,7 @@ object NetworkSpeedometer : TransferListener {
         if (!isNetwork) return
         val tr = transfers.remove(dataSpec) ?: return
         if (tr.startElapsedMs <= 0L) return
-        val dt = (SystemClock.elapsedRealtime() - tr.startElapsedMs).coerceAtLeast(1L)
+        val dt = (nowElapsedMs() - tr.startElapsedMs).coerceAtLeast(1L)
         val ttfb = (tr.startElapsedMs - tr.initElapsedMs).takeIf { it > 0L }
         if (tr.bytes > 0L) {
             recordTransferSample(tr.bytes, dt, ttfb)

@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.shrovia.player.model.BookSummary
 import com.shrovia.player.playback.PlayerController
 import com.shrovia.player.ui.components.ShroviaBackground
+import com.shrovia.player.ui.components.ShroviaLogo
 import com.shrovia.player.ui.components.GlassCard
 import com.shrovia.player.ui.components.SegmentItem
 import com.shrovia.player.ui.components.TactileSegmentedPillRow
@@ -1850,12 +1851,7 @@ private fun EmptyLibraryView(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            imageVector = Icons.Default.LibraryMusic,
-            contentDescription = null,
-            modifier = Modifier.size(80.dp),
-            tint = ShroviaTheme.colors.bgElevated
-        )
+        ShroviaLogo(size = 96.dp)
         Spacer(modifier = Modifier.height(ShroviaTheme.spacing.large))
         Text(
             text = "Your library is empty",

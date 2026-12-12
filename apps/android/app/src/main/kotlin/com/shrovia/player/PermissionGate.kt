@@ -33,11 +33,9 @@ fun rememberFolderPickerAction(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri: Uri? ->
         uri?.let {
-            activity.contentResolver.takePersistableUriPermission(
-                it,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
-            scope.launch { repository.setSetting("library_tree_uri", it.toString()) }
+            // Resolve first: only persist the grant/setting once the pick is a
+            // readable directory, so a bad re-pick can't clobber a previously
+            // working library_tree_uri.
             val resolvedPath = StoragePathResolver.resolveTreeUri(activity, it)
             when {
                 resolvedPath == null -> scope.launch {
@@ -45,7 +43,22 @@ fun rememberFolderPickerAction(
                         "That folder type isn't supported yet. Pick a folder on phone storage or your SD card."
                     )
                 }
-                File(resolvedPath).isDirectory -> libraryViewModel.onFolderSelected(resolvedPath)
+                File(resolvedPath).isDirectory -> {
+                    val granted = runCatching {
+                        activity.contentResolver.takePersistableUriPermission(
+                            it,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        )
+                    }.isSuccess
+                    if (granted) {
+                        scope.launch { repository.setSetting("library_tree_uri", it.toString()) }
+                        libraryViewModel.onFolderSelected(resolvedPath)
+                    } else {
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Android refused persistent access to that folder. Try picking it again.")
+                        }
+                    }
+                }
                 else -> scope.launch {
                     snackbarHostState.showSnackbar("Found the folder but Android won't let us read it. Try picking it again.")
                 }

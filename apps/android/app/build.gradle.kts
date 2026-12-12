@@ -34,8 +34,8 @@ android {
         applicationId = "com.SHROVIA.player"
         minSdk = 24
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.5.2"
+        versionCode = 27
+        versionName = "0.6.0-alpha.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -107,6 +107,7 @@ dependencies {
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)
+    implementation(libs.androidx.media3.datasource.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
     implementation(libs.coil.compose)

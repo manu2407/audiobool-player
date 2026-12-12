@@ -269,15 +269,12 @@ window.__KESTREL_APP_PAGE__ = function (React, jsxRuntime, icons) {
           ])
         ]),
         h("div", { className: "sv-orbit-center" }, [
-          h("div", { className: "sv-disc" }, [
-            h("div", { className: "sv-disc-inner" }, [
-              h("svg", {
-                viewBox: "0 0 24 24",
-                fill: "currentColor",
-                className: "h-5 w-5",
-                "aria-hidden": "true"
-              }, h("polygon", { points: "7 5 19 12 7 19 7 5" }))
-            ])
+          h("div", { className: "sv-logo-wrap" }, [
+            h("img", {
+              src: "/assets/shrovia-logo.svg",
+              alt: "Shrovia Player logo",
+              className: "sv-logo-img"
+            })
           ]),
           h("div", { className: "sv-orbit-meta" }, [
             h("div", { className: "sv-orbit-name" }, "Shrovia Player"),

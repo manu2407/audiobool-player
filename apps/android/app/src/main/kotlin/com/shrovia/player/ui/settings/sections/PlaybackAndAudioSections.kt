@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatterySaver
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.FastForward
@@ -104,6 +106,31 @@ internal fun PlaybackSection(
                         )
                     }
                 )
+                SettingsDivider()
+                val guardLabel = if (uiState.bedtimeGuardMinutes <= 0) "Off" else "${uiState.bedtimeGuardMinutes}m"
+                SettingsItem(
+                    title = "Continuous Play Guard",
+                    subtitle = "Pause automatically if left unattended",
+                    value = guardLabel,
+                    icon = Icons.Default.Bedtime,
+                    onClick = { }
+                )
+                val guardItems = remember {
+                    listOf(
+                        SegmentItem(0, "Off"),
+                        SegmentItem(30, "30m"),
+                        SegmentItem(45, "45m"),
+                        SegmentItem(60, "60m")
+                    )
+                }
+                TactileSegmentedPillRow(
+                    items = guardItems,
+                    selectedItem = uiState.bedtimeGuardMinutes,
+                    onItemSelected = { viewModel.onBedtimeGuardChanged(it) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 58.dp, bottom = 12.dp)
+                )
             }
         }
     }
@@ -160,6 +187,25 @@ internal fun AudioSection(
                                 viewModel.onSkipSilenceDefaultChanged(it)
                                 onSkipSilenceDefaultChanged?.invoke(it)
                             }
+                        )
+                    }
+                )
+                SettingsDivider()
+                val offloadStatus = when {
+                    !uiState.audioOffloadEnabled -> "Disabled — CPU software pipeline"
+                    uiState.offloadSnapshot.isOffloadedPlayback -> "Active · Hardware DSP low-power offload"
+                    uiState.offloadSnapshot.policyAllowsOffload -> "Ready for 1.0x un-effected playback"
+                    else -> "Bypassed (${uiState.offloadSnapshot.bypassReason ?: "effects/speed active"})"
+                }
+                SettingsItem(
+                    title = "Hardware Audio Offload",
+                    subtitle = offloadStatus,
+                    icon = Icons.Default.BatterySaver,
+                    onClick = { viewModel.onAudioOffloadChanged(!uiState.audioOffloadEnabled) },
+                    trailing = {
+                        TactileSwitch(
+                            checked = uiState.audioOffloadEnabled,
+                            onCheckedChange = { viewModel.onAudioOffloadChanged(it) }
                         )
                     }
                 )

@@ -1,0 +1,619 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="81 80 837 831" width="100%" height="100%">
+  <defs>
+    <!-- App Icon Squircle Clip Path -->
+    <clipPath id="squircle-clip">
+      <path d="M 336.5,80.5 L 662.5,80.5 C 835.9,80.5 917.5,162.1 917.5,335.5 L 917.5,655.0 C 917.5,828.4 835.9,910.0 662.5,910.0 L 336.5,910.0 C 163.1,910.0 81.5,828.4 81.5,655.0 L 81.5,335.5 C 81.5,162.1 163.1,80.5 336.5,80.5 Z" />
+    </clipPath>
+
+    <!-- Inner Headphone Arch Clip Path for Fantasy Landscape -->
+    <clipPath id="arch-clip">
+      <path d="M 255,480 C 250,330 330,185 500,185 C 670,185 745,330 740,480 L 600,520 L 400,520 Z" />
+    </clipPath>
+
+    <!-- Soft Multi-Layer Drop Shadow for App Icon -->
+    <filter id="app-shadow" x="-15%" y="-10%" width="130%" height="135%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="24" result="blur1" />
+      <feOffset in="blur1" dx="6" dy="26" result="offset1" />
+      <feColorMatrix in="offset1" type="matrix" values="0 0 0 0 0.08  0 0 0 0 0.08  0 0 0 0 0.12  0 0 0 0.48 0" result="shadow1" />
+      <feGaussianBlur in="SourceAlpha" stdDeviation="10" result="blur2" />
+      <feOffset in="blur2" dx="0" dy="8" result="offset2" />
+      <feColorMatrix in="offset2" type="matrix" values="0 0 0 0 0.05  0 0 0 0 0.05  0 0 0 0 0.08  0 0 0 0.32 0" result="shadow2" />
+      <feMerge>
+        <feMergeNode in="shadow1" />
+        <feMergeNode in="shadow2" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <!-- Luminous Glow & Atmospheric Blur Filters -->
+    <filter id="glow-soft" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="7" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <filter id="glow-strong" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="16" result="blur1" />
+      <feGaussianBlur stdDeviation="6" result="blur2" />
+      <feMerge>
+        <feMergeNode in="blur1" />
+        <feMergeNode in="blur2" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <filter id="blur-mist" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14" />
+    </filter>
+
+    <filter id="blur-sm" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" />
+    </filter>
+
+    <!-- Icon Base & Ambient Background Gradients -->
+    <linearGradient id="bg-base" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#282B56" />
+      <stop offset="28%" stop-color="#111635" />
+      <stop offset="65%" stop-color="#0C102B" />
+      <stop offset="100%" stop-color="#070C22" />
+    </linearGradient>
+
+    <radialGradient id="bg-tl-sheen" cx="12%" cy="10%" r="48%">
+      <stop offset="0%" stop-color="#585B94" stop-opacity="0.55" />
+      <stop offset="45%" stop-color="#282B58" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#111530" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="bg-left-warm" cx="18%" cy="54%" r="36%">
+      <stop offset="0%" stop-color="#8A391B" stop-opacity="0.55" />
+      <stop offset="55%" stop-color="#351924" stop-opacity="0.25" />
+      <stop offset="100%" stop-color="#0E0E1E" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="bg-right-blue" cx="82%" cy="46%" r="42%">
+      <stop offset="0%" stop-color="#173CD3" stop-opacity="0.6" />
+      <stop offset="50%" stop-color="#0A1868" stop-opacity="0.3" />
+      <stop offset="100%" stop-color="#080E26" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="bg-bot-left-rim" cx="25%" cy="95%" r="35%">
+      <stop offset="0%" stop-color="#D4653B" stop-opacity="0.45" />
+      <stop offset="50%" stop-color="#6A2C24" stop-opacity="0.15" />
+      <stop offset="100%" stop-color="#100E1C" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="bg-bot-right-rim" cx="72%" cy="94%" r="38%">
+      <stop offset="0%" stop-color="#2664F5" stop-opacity="0.5" />
+      <stop offset="55%" stop-color="#10297E" stop-opacity="0.2" />
+      <stop offset="100%" stop-color="#080E26" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Night Sky & Sunset Landscape Gradients -->
+    <linearGradient id="sky-grad" x1="45%" y1="18%" x2="48%" y2="50%">
+      <stop offset="0%" stop-color="#070B24" />
+      <stop offset="32%" stop-color="#13173E" />
+      <stop offset="58%" stop-color="#482F68" />
+      <stop offset="78%" stop-color="#B96E73" />
+      <stop offset="92%" stop-color="#FFBA70" />
+      <stop offset="100%" stop-color="#FFE39E" />
+    </linearGradient>
+
+    <radialGradient id="moon-grad" cx="35%" cy="72%" r="70%">
+      <stop offset="0%" stop-color="#FFE6E0" />
+      <stop offset="30%" stop-color="#9BB8FF" />
+      <stop offset="65%" stop-color="#3552D4" />
+      <stop offset="100%" stop-color="#14237A" />
+    </radialGradient>
+
+    <linearGradient id="cloud-gold-grad" x1="20%" y1="100%" x2="65%" y2="0%">
+      <stop offset="0%" stop-color="#FFE6A3" />
+      <stop offset="35%" stop-color="#FCA253" />
+      <stop offset="70%" stop-color="#9B5278" />
+      <stop offset="100%" stop-color="#452754" />
+    </linearGradient>
+
+    <linearGradient id="cloud-lit-rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFF2C2" />
+      <stop offset="50%" stop-color="#FFAE5C" />
+      <stop offset="100%" stop-color="#C8635A" />
+    </linearGradient>
+
+    <!-- Upper Right Blue Magic Wave Gradients -->
+    <linearGradient id="upper-blue-wave1" x1="15%" y1="80%" x2="85%" y2="15%">
+      <stop offset="0%" stop-color="#8FD4FF" stop-opacity="0.95" />
+      <stop offset="35%" stop-color="#3E78F8" stop-opacity="0.9" />
+      <stop offset="75%" stop-color="#1A3CB8" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#0B1B68" stop-opacity="0.4" />
+    </linearGradient>
+
+    <linearGradient id="upper-blue-wave2" x1="0%" y1="60%" x2="100%" y2="30%">
+      <stop offset="0%" stop-color="#E5F6FF" stop-opacity="0.95" />
+      <stop offset="25%" stop-color="#60A8FF" stop-opacity="0.9" />
+      <stop offset="65%" stop-color="#2554E8" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#112585" stop-opacity="0.3" />
+    </linearGradient>
+
+    <!-- Right Aura Behind Headphone Arm -->
+    <radialGradient id="right-aura-grad" cx="42%" cy="48%" r="58%">
+      <stop offset="0%" stop-color="#58A6FF" stop-opacity="0.95" />
+      <stop offset="40%" stop-color="#2260F2" stop-opacity="0.85" />
+      <stop offset="75%" stop-color="#0E2896" stop-opacity="0.55" />
+      <stop offset="100%" stop-color="#081248" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Headphone Metallic Gold & Leather Gradients -->
+    <linearGradient id="headband-gold-rim" x1="0%" y1="40%" x2="100%" y2="40%">
+      <stop offset="0%" stop-color="#FFF5D6" />
+      <stop offset="18%" stop-color="#F9E3A6" />
+      <stop offset="42%" stop-color="#F2B880" />
+      <stop offset="65%" stop-color="#D48B5E" />
+      <stop offset="85%" stop-color="#F8CF8E" />
+      <stop offset="100%" stop-color="#C87A48" />
+    </linearGradient>
+
+    <linearGradient id="headband-leather" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#282E58" />
+      <stop offset="35%" stop-color="#0F1432" />
+      <stop offset="80%" stop-color="#070A1E" />
+      <stop offset="100%" stop-color="#2A2F68" />
+    </linearGradient>
+
+    <linearGradient id="left-arm-gold" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#FFF8DF" />
+      <stop offset="25%" stop-color="#FCE39C" />
+      <stop offset="55%" stop-color="#D48450" />
+      <stop offset="85%" stop-color="#7A3E24" />
+      <stop offset="100%" stop-color="#3E1E16" />
+    </linearGradient>
+
+    <linearGradient id="right-arm-gold" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#FCE4A6" />
+      <stop offset="35%" stop-color="#D98B56" />
+      <stop offset="70%" stop-color="#9A563A" />
+      <stop offset="100%" stop-color="#48251C" />
+    </linearGradient>
+
+    <!-- Earcup Shell & Cushion Gradients -->
+    <linearGradient id="left-shell-outer" x1="0%" y1="15%" x2="100%" y2="80%">
+      <stop offset="0%" stop-color="#FFF4C8" />
+      <stop offset="18%" stop-color="#F4B266" />
+      <stop offset="45%" stop-color="#7D3E2D" />
+      <stop offset="75%" stop-color="#261B32" />
+      <stop offset="100%" stop-color="#131228" />
+    </linearGradient>
+
+    <linearGradient id="left-shell-mid" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#ECC28E" />
+      <stop offset="22%" stop-color="#9A685E" />
+      <stop offset="55%" stop-color="#33263E" />
+      <stop offset="100%" stop-color="#141126" />
+    </linearGradient>
+
+    <radialGradient id="left-pad-grad" cx="35%" cy="28%" r="72%">
+      <stop offset="0%" stop-color="#755666" />
+      <stop offset="35%" stop-color="#3C3152" />
+      <stop offset="75%" stop-color="#191632" />
+      <stop offset="100%" stop-color="#0B0A1C" />
+    </radialGradient>
+
+    <radialGradient id="right-pad-grad" cx="32%" cy="22%" r="75%">
+      <stop offset="0%" stop-color="#8A76A6" />
+      <stop offset="30%" stop-color="#343868" />
+      <stop offset="70%" stop-color="#16193C" />
+      <stop offset="100%" stop-color="#080B20" />
+    </radialGradient>
+
+    <linearGradient id="right-shell-mid" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#F7CC94" />
+      <stop offset="28%" stop-color="#A6746A" />
+      <stop offset="60%" stop-color="#25264A" />
+      <stop offset="100%" stop-color="#0E122C" />
+    </linearGradient>
+
+    <linearGradient id="right-shell-outer" x1="100%" y1="20%" x2="0%" y2="80%">
+      <stop offset="0%" stop-color="#78A8FF" />
+      <stop offset="30%" stop-color="#384D98" />
+      <stop offset="70%" stop-color="#171C3E" />
+      <stop offset="100%" stop-color="#0B0E24" />
+    </linearGradient>
+
+    <!-- Book Covers & Illuminated Pages Gradients -->
+    <linearGradient id="book-cover-left" x1="20%" y1="10%" x2="80%" y2="95%">
+      <stop offset="0%" stop-color="#1E1836" />
+      <stop offset="50%" stop-color="#110E24" />
+      <stop offset="100%" stop-color="#070818" />
+    </linearGradient>
+
+    <linearGradient id="book-cover-right" x1="15%" y1="5%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#1B1D42" />
+      <stop offset="45%" stop-color="#0A0E28" />
+      <stop offset="100%" stop-color="#040616" />
+    </linearGradient>
+
+    <linearGradient id="page-cream-1" x1="0%" y1="100%" x2="90%" y2="0%">
+      <stop offset="0%" stop-color="#FFF8D6" />
+      <stop offset="45%" stop-color="#FDE9B8" />
+      <stop offset="85%" stop-color="#F6C886" />
+      <stop offset="100%" stop-color="#E59B58" />
+    </linearGradient>
+
+    <linearGradient id="page-cream-2" x1="0%" y1="80%" x2="100%" y2="20%">
+      <stop offset="0%" stop-color="#FFFDF0" />
+      <stop offset="50%" stop-color="#FEEEBD" />
+      <stop offset="100%" stop-color="#ECA45C" />
+    </linearGradient>
+
+    <linearGradient id="page-edge-amber" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#FFE8A3" />
+      <stop offset="45%" stop-color="#E87E35" />
+      <stop offset="100%" stop-color="#B84B1C" />
+    </linearGradient>
+
+    <!-- Left Golden Silk Flowing Wave Gradients -->
+    <linearGradient id="gold-wave-top" x1="15%" y1="60%" x2="95%" y2="40%">
+      <stop offset="0%" stop-color="#FFF6C4" />
+      <stop offset="25%" stop-color="#FCC16E" />
+      <stop offset="60%" stop-color="#E68648" />
+      <stop offset="85%" stop-color="#FCE0A2" />
+      <stop offset="100%" stop-color="#FFF9D6" />
+    </linearGradient>
+
+    <linearGradient id="gold-wave-mid" x1="5%" y1="45%" x2="95%" y2="55%">
+      <stop offset="0%" stop-color="#FFF7B8" />
+      <stop offset="22%" stop-color="#FA982E" />
+      <stop offset="52%" stop-color="#B4543C" />
+      <stop offset="80%" stop-color="#F5A65B" />
+      <stop offset="100%" stop-color="#FFF5C0" />
+    </linearGradient>
+
+    <linearGradient id="gold-wave-belly" x1="15%" y1="15%" x2="75%" y2="95%">
+      <stop offset="0%" stop-color="#FFE89E" />
+      <stop offset="25%" stop-color="#D46B38" />
+      <stop offset="55%" stop-color="#483862" />
+      <stop offset="82%" stop-color="#353464" />
+      <stop offset="100%" stop-color="#F8B868" />
+    </linearGradient>
+
+    <!-- Play Button Gradient -->
+    <linearGradient id="play-grad" x1="0%" y1="15%" x2="95%" y2="85%">
+      <stop offset="0%" stop-color="#FFF8B8" />
+      <stop offset="45%" stop-color="#FDE292" />
+      <stop offset="80%" stop-color="#F8C46E" />
+      <stop offset="100%" stop-color="#FFF3B8" />
+    </linearGradient>
+
+    <!-- Lower Swirling Blue/Gold/Cyan Ribbon Gradients -->
+    <linearGradient id="swirl-blue-main" x1="0%" y1="30%" x2="100%" y2="70%">
+      <stop offset="0%" stop-color="#5898FF" />
+      <stop offset="30%" stop-color="#1838C8" />
+      <stop offset="65%" stop-color="#3A42D4" />
+      <stop offset="100%" stop-color="#60B8FF" />
+    </linearGradient>
+
+    <linearGradient id="swirl-gold-inner" x1="15%" y1="90%" x2="85%" y2="10%">
+      <stop offset="0%" stop-color="#F8A860" />
+      <stop offset="40%" stop-color="#C87A72" />
+      <stop offset="75%" stop-color="#FAD48C" />
+      <stop offset="100%" stop-color="#FFF8C8" />
+    </linearGradient>
+
+    <linearGradient id="swirl-bottom-loop" x1="10%" y1="20%" x2="90%" y2="90%">
+      <stop offset="0%" stop-color="#3868F0" stop-opacity="0.85" />
+      <stop offset="45%" stop-color="#52A8FA" stop-opacity="0.95" />
+      <stop offset="75%" stop-color="#9EE4FF" stop-opacity="1" />
+      <stop offset="92%" stop-color="#F6D0C8" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#B86B4B" stop-opacity="0.6" />
+    </linearGradient>
+
+    <linearGradient id="left-wisp-gold" x1="0%" y1="30%" x2="100%" y2="70%">
+      <stop offset="0%" stop-color="#E67E45" stop-opacity="0.85" />
+      <stop offset="40%" stop-color="#9A4228" stop-opacity="0.65" />
+      <stop offset="80%" stop-color="#583858" stop-opacity="0.5" />
+      <stop offset="100%" stop-color="#3848A8" stop-opacity="0.7" />
+    </linearGradient>
+
+    <!-- Audio Equalizer Waveform Gradients -->
+    <linearGradient id="eq-left-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FCE882" />
+      <stop offset="50%" stop-color="#F7C85E" />
+      <stop offset="100%" stop-color="#E65C42" />
+    </linearGradient>
+
+    <linearGradient id="eq-right-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#A892F8" />
+      <stop offset="50%" stop-color="#7B82F2" />
+      <stop offset="100%" stop-color="#7A3CF0" />
+    </linearGradient>
+  </defs>
+
+  <!-- 1. Pure White Outer Canvas -->
+  
+
+  <!-- 2. App Icon Squircle Base with Soft Drop Shadow -->
+  <g>
+    <path d="M 336.5,80.5 L 662.5,80.5 C 835.9,80.5 917.5,162.1 917.5,335.5 L 917.5,655.0 C 917.5,828.4 835.9,910.0 662.5,910.0 L 336.5,910.0 C 163.1,910.0 81.5,828.4 81.5,655.0 L 81.5,335.5 C 81.5,162.1 163.1,80.5 336.5,80.5 Z" fill="url(#bg-base)" />
+  </g>
+
+  <!-- 3. Clipped Interior App Icon Artwork -->
+  <g clip-path="url(#squircle-clip)">
+    <!-- Ambient Interior Lighting Overlays -->
+    <rect x="80" y="80" width="840" height="835" fill="url(#bg-tl-sheen)" />
+    <rect x="80" y="80" width="840" height="835" fill="url(#bg-left-warm)" />
+    <rect x="80" y="80" width="840" height="835" fill="url(#bg-right-blue)" />
+    <rect x="80" y="80" width="840" height="835" fill="url(#bg-bot-left-rim)" />
+    <rect x="80" y="80" width="840" height="835" fill="url(#bg-bot-right-rim)" />
+
+    <!-- Right Electric-Blue Aura Behind Headphone Arm & Earcup -->
+    <g id="right-blue-aura">
+      <ellipse cx="765" cy="390" rx="115" ry="185" fill="url(#right-aura-grad)" filter="url(#blur-mist)" />
+      <path d="M 690,224 C 765,228 818,275 814,355 C 811,412 785,445 755,465 C 725,410 735,285 690,224 Z" fill="url(#upper-blue-wave1)" opacity="0.92" />
+      <path d="M 695,225 C 765,230 815,278 812,352 C 810,385 798,415 782,438" fill="none" stroke="#82D2FF" stroke-width="3.5" opacity="0.85" filter="url(#glow-soft)" />
+      <path d="M 808,300 C 858,325 872,385 842,442 C 824,475 802,485 785,492 C 805,435 816,355 808,300 Z" fill="#1742C8" opacity="0.55" />
+      <path d="M 810,304 C 852,328 864,385 836,440 C 822,465 808,478 795,488" fill="none" stroke="#4888FF" stroke-width="2" opacity="0.65" />
+    </g>
+
+    <!-- 4. Magical Night Sky & Fantasy Landscape (Framed Inside Headphone Arch) -->
+    <g id="fantasy-landscape" clip-path="url(#arch-clip)">
+      <!-- Night Sky to Sunset Horizon Base -->
+      <rect x="245" y="180" width="510" height="330" fill="url(#sky-grad)" />
+
+      <!-- Deep Blue Glow Behind Right Castle -->
+      <circle cx="635" cy="300" r="120" fill="#1B42D0" opacity="0.55" filter="url(#blur-mist)" />
+
+      <!-- Glowing Crescent/Full Moon -->
+      <g id="moon">
+        <circle cx="562" cy="257" r="34" fill="#4B7BFF" opacity="0.28" filter="url(#blur-sm)" />
+        <circle cx="562" cy="257" r="29" fill="url(#moon-grad)" />
+        <path d="M 536,245 A 29,29 0 0,0 578,281 A 27,26 0 0,1 536,245 Z" fill="#FFE8EE" opacity="0.85" filter="url(#glow-soft)" />
+      </g>
+
+      <!-- Twinkling Stars & 4-Point Sparkles -->
+      <g id="sky-stars" fill="#FFF6E5">
+        <path d="M 449.5,238 L 451.5,244 L 457.5,246 L 451.5,248 L 449.5,254 L 447.5,248 L 441.5,246 L 447.5,244 Z" fill="#FFF9E6" />
+        <path d="M 517,271 L 518.5,275.5 L 523,277 L 518.5,278.5 L 517,283 L 515.5,278.5 L 511,277 L 515.5,275.5 Z" fill="#FFF5D6" />
+        <path d="M 509,301 L 510.2,304.8 L 514,306 L 510.2,307.2 L 509,311 L 507.8,307.2 L 504,306 L 507.8,304.8 Z" fill="#FFECC4" />
+        <circle cx="436" cy="259" r="2.2" />
+        <circle cx="414" cy="269" r="2.0" />
+        <circle cx="481" cy="257" r="1.6" />
+        <circle cx="504" cy="234" r="2.0" />
+        <circle cx="512" cy="249" r="2.2" />
+        <circle cx="468" cy="285" r="1.5" />
+        <circle cx="385" cy="260" r="1.5" opacity="0.7" />
+        <circle cx="534" cy="296" r="1.4" opacity="0.8" />
+      </g>
+
+      <!-- Billowy Sunset Clouds (Left-Center) -->
+      <g id="sunset-clouds">
+        <path d="M 285,325 C 305,295 340,282 372,292 C 392,298 404,315 405,332 C 418,325 438,324 452,336 C 462,344 466,354 468,360 C 480,356 495,360 505,372 L 505,405 L 280,405 Z" fill="url(#cloud-lit-rim)" />
+        <path d="M 282,332 C 305,302 338,290 368,298 C 388,304 398,320 400,336 C 414,330 434,329 448,340 C 458,348 462,358 464,365 C 476,361 490,365 500,376 L 500,405 L 280,405 Z" fill="url(#cloud-gold-grad)" />
+        <path d="M 382,356 C 396,342 422,340 438,354 C 450,348 468,352 478,365 C 490,365 502,372 510,382 L 370,388 Z" fill="#FFB86C" opacity="0.75" />
+        <ellipse cx="465" cy="382" rx="55" ry="10" fill="#FFE8A3" opacity="0.8" filter="url(#blur-sm)" />
+      </g>
+
+      <!-- Two Soaring Birds -->
+      <g id="birds" fill="#FFF2C6">
+        <path d="M 402,288 C 408,286 413,288 416,291 C 420,287 425,286 430,287 C 424,290 420,293 416,296 C 412,293 408,290 402,288 Z" />
+        <path d="M 510,324 C 517,322 523,323 527,326 C 532,320 539,317 546,317 C 539,321 533,326 527,331 C 522,327 516,325 510,324 Z" />
+      </g>
+
+      <!-- Distant Mountains, Spires & Gothic Fantasy Castles -->
+      <g id="castles-and-mountains">
+        <!-- Far Hazy Purple Mountain Slope -->
+        <path d="M 455,405 L 535,355 L 615,315 L 685,315 L 685,435 L 455,435 Z" fill="#3B2B68" opacity="0.85" />
+
+        <!-- Right Multi-Spired Gothic Castle Silhouette -->
+        <path d="M 548,358 L 556,332 L 560,315 L 564,332 L 568,325 L 573,302 L 577,325 L 581,286 L 586,320 L 591,310 L 595,326 L 601,310 L 607,285 L 612,252 L 617,285 L 621,298 L 626,265 L 631,295 L 636,272 L 641,298 L 646,282 L 650,305 L 655,292 L 660,320 L 668,335 L 668,385 L 548,385 Z" fill="#07113A" />
+        <path d="M 612,252 L 617,285 L 626,265 L 631,295 L 636,272 L 641,298" fill="none" stroke="#4D88FF" stroke-width="1.2" opacity="0.6" />
+
+        <!-- Left Mountain Ridge & Hilltop Spire Castle -->
+        <path d="M 295,395 L 330,350 L 335,335 L 338,345 L 346,332 L 351,310 L 355,332 L 362,338 L 368,358 L 378,365 L 385,342 L 392,368 L 404,362 L 415,378 L 430,378 L 448,395 L 468,405 L 485,412 L 489,396 L 493,408 L 496,401 L 500,415 L 520,425 L 520,455 L 295,455 Z" fill="#23183C" />
+        <path d="M 385,342 L 392,368 L 404,362 L 415,378 L 430,378 L 448,395 L 468,405" fill="none" stroke="#EAA068" stroke-width="1.5" opacity="0.65" />
+
+        <!-- Shimmering Sunset Lake Reflections -->
+        <rect x="420" y="422" width="165" height="75" fill="#2A204E" />
+        <line x1="455" y1="432" x2="520" y2="432" stroke="#D89878" stroke-width="1.8" opacity="0.65" />
+        <line x1="465" y1="440" x2="515" y2="440" stroke="#B87872" stroke-width="1.5" opacity="0.55" />
+        <line x1="450" y1="450" x2="535" y2="450" stroke="#986878" stroke-width="1.5" opacity="0.5" />
+        <line x1="475" y1="464" x2="565" y2="464" stroke="#FCC278" stroke-width="3.5" opacity="0.85" filter="url(#blur-sm)" />
+        <line x1="480" y1="465" x2="555" y2="465" stroke="#FFE8A8" stroke-width="2" opacity="0.9" />
+      </g>
+    </g>
+
+    <!-- 5. Upper-Right Luminous Blue Magic Waves -->
+    <g id="upper-right-blue-waves">
+      <path d="M 485,435 C 525,420 532,340 585,332 C 632,325 668,358 688,388 L 675,475 L 485,465 Z" fill="url(#upper-blue-wave1)" />
+      <path d="M 475,455 C 525,442 532,342 588,333 C 630,327 662,352 685,380" fill="none" stroke="#7AD0FF" stroke-width="4" opacity="0.9" filter="url(#glow-soft)" />
+      <path d="M 472,462 C 518,465 552,442 572,412 C 594,380 638,382 668,410 L 665,495 L 555,495 C 568,478 552,462 472,462 Z" fill="url(#upper-blue-wave2)" />
+      <path d="M 472,460 C 518,462 552,440 572,412 C 594,382 636,384 666,408" fill="none" stroke="#AEECFF" stroke-width="3.5" opacity="0.95" filter="url(#glow-soft)" />
+      <path d="M 505,488 C 538,498 575,496 588,472 C 598,452 618,440 658,445" fill="none" stroke="#8CE0FF" stroke-width="3" opacity="0.9" filter="url(#glow-soft)" />
+      <circle cx="550" cy="451" r="2.2" fill="#FFF2D6" filter="url(#glow-soft)" />
+    </g>
+
+    <!-- 6. Over-Ear Headphones (Headband, Metallic Yokes, Earcups & Plush Cushions) -->
+    <g id="headphones">
+      <!-- Left Metallic Arm / Yoke -->
+      <path d="M 284,252 C 242,288 218,342 212,402 L 245,395 C 250,345 272,296 306,264 Z" fill="url(#left-arm-gold)" />
+      <path d="M 284,254 C 244,290 220,342 214,398" fill="none" stroke="#FFF6D6" stroke-width="4.5" stroke-linecap="round" filter="url(#glow-soft)" />
+      <path d="M 304,266 C 272,298 252,342 246,388" fill="none" stroke="#F8C882" stroke-width="2.5" stroke-linecap="round" />
+
+      <!-- Right Metallic Arm / Yoke -->
+      <path d="M 714,252 C 756,288 780,342 786,402 L 754,395 C 748,345 726,296 692,264 Z" fill="url(#right-arm-gold)" />
+      <path d="M 714,254 C 754,290 778,342 784,398" fill="none" stroke="#FCE5A8" stroke-width="4" stroke-linecap="round" />
+      <path d="M 694,266 C 726,298 746,342 752,388" fill="none" stroke="#F6C886" stroke-width="2.5" stroke-linecap="round" />
+
+      <!-- Headband Arch -->
+      <path d="M 284,255 C 335,172 412,142 500,142 C 588,142 665,172 714,255 C 718,263 708,272 696,268 C 646,198 576,188 500,188 C 424,188 354,198 302,268 C 290,272 280,263 284,255 Z" fill="url(#headband-leather)" />
+      <path d="M 304,266 C 356,200 424,189 500,189 C 576,189 644,200 694,266" fill="none" stroke="#4D5498" stroke-width="2.5" opacity="0.8" />
+      <path d="M 284,255 C 335,170 412,141 500,141 C 588,141 665,170 714,255 C 712,260 705,258 700,250 C 652,175 582,152 500,152 C 418,152 348,175 298,250 C 293,258 286,260 284,255 Z" fill="url(#headband-gold-rim)" />
+      <path d="M 286,253 C 336,170 412,142 500,142 C 588,142 664,170 712,253" fill="none" stroke="#FFF9E2" stroke-width="2.5" opacity="0.9" />
+      <path d="M 282,256 C 288,266 298,270 306,265" fill="none" stroke="#080A1C" stroke-width="4.5" stroke-linecap="round" />
+      <path d="M 716,256 C 710,266 700,270 692,265" fill="none" stroke="#080A1C" stroke-width="4.5" stroke-linecap="round" />
+
+      <!-- Left Earcup -->
+      <g id="left-earcup">
+        <path d="M 225,382 C 185,405 176,465 186,515 L 216,522 L 225,382 Z" fill="url(#left-shell-outer)" />
+        <path d="M 222,384 C 187,406 178,462 187,508" fill="none" stroke="#FFF2C2" stroke-width="4" filter="url(#glow-soft)" />
+        <path d="M 268,360 C 232,368 214,415 214,475 C 214,502 218,522 224,532 L 258,530 L 268,360 Z" fill="url(#left-shell-mid)" />
+        <path d="M 226,380 C 212,418 210,475 215,522" fill="none" stroke="#F8C678" stroke-width="2.5" />
+        <path d="M 266,360 C 248,402 244,468 248,526" fill="none" stroke="#FCD892" stroke-width="3" />
+        <path d="M 262,360 C 244,402 240,468 244,526" fill="none" stroke="#0B0B1E" stroke-width="3.5" />
+        <path d="M 266,360 C 282,348 318,348 332,372 C 344,395 342,465 332,515 L 252,526 C 246,472 248,402 266,360 Z" fill="url(#left-pad-grad)" />
+        <path d="M 267,362 C 282,350 316,350 330,372" fill="none" stroke="#C89E9A" stroke-width="2" opacity="0.8" />
+      </g>
+
+      <!-- Right Earcup -->
+      <g id="right-earcup">
+        <path d="M 772,388 C 808,408 820,465 810,535 C 802,575 786,602 768,612 L 752,605 L 772,388 Z" fill="url(#right-shell-outer)" />
+        <path d="M 776,390 C 808,410 818,465 808,535 C 800,572 785,598 768,610" fill="none" stroke="#8EC2FF" stroke-width="3.5" opacity="0.9" />
+        <path d="M 730,362 C 765,372 786,415 784,488 C 782,542 768,588 748,612 L 725,595 L 730,362 Z" fill="url(#right-shell-mid)" />
+        <path d="M 730,362 C 752,402 758,475 750,552 C 746,578 738,598 730,610" fill="none" stroke="#FCE2A6" stroke-width="3.5" />
+        <path d="M 735,363 C 757,403 763,475 755,552 C 751,578 743,598 735,610" fill="none" stroke="#080A1C" stroke-width="3.5" />
+        <path d="M 770,386 C 788,425 790,495 776,565 C 770,588 762,602 754,612" fill="none" stroke="#090C22" stroke-width="3.5" />
+        <path d="M 767,385 C 785,425 787,495 773,565" fill="none" stroke="#D89E78" stroke-width="1.8" opacity="0.8" />
+        <path d="M 730,362 C 712,348 678,348 666,374 C 656,398 660,468 668,515 L 742,562 C 754,492 750,405 730,362 Z" fill="url(#right-pad-grad)" />
+        <path d="M 728,362 C 710,349 678,350 667,375 C 660,392 660,425 662,455" fill="none" stroke="#B6A8D8" stroke-width="2.2" opacity="0.85" />
+      </g>
+    </g>
+
+    <!-- 7. Open Illuminated Book, Flowing Golden Silk Wave & Play Button -->
+    <g id="open-book">
+      <!-- Right Fanned Cream/Gold Pages -->
+      <g id="right-book-pages">
+        <path d="M 572,532 C 584,475 612,444 667,440 L 686,464 C 632,468 594,492 572,532 Z" fill="url(#page-cream-1)" />
+        <path d="M 574,528 C 586,475 612,445 667,441" fill="none" stroke="#FFFDF0" stroke-width="2" />
+
+        <path d="M 572,535 C 588,482 626,462 695,464 L 712,498 C 646,492 598,505 572,535 Z" fill="url(#page-cream-2)" />
+        <path d="M 574,532 C 590,483 626,463 695,465" fill="none" stroke="#9E5224" stroke-width="1.8" />
+        <path d="M 575,534 C 591,485 627,465 695,467" fill="none" stroke="#FFFDF2" stroke-width="2" />
+
+        <path d="M 572,540 C 596,496 648,492 718,502 L 732,520 C 662,508 605,515 572,540 Z" fill="url(#page-cream-1)" />
+        <path d="M 574,538 C 598,496 648,492 718,502" fill="none" stroke="#B25A28" stroke-width="1.8" />
+        <path d="M 575,540 C 599,498 649,494 718,504" fill="none" stroke="#FFF9DC" stroke-width="2" />
+
+        <path d="M 572,545 C 605,508 668,508 738,524 L 746,535 C 675,516 610,520 572,545 Z" fill="url(#page-edge-amber)" />
+        <path d="M 574,544 C 606,509 668,509 738,524" fill="none" stroke="#FFEAA8" stroke-width="1.6" />
+
+        <path d="M 572,550 C 612,516 682,518 758,538 L 760,548 C 685,524 615,524 572,550 Z" fill="url(#page-edge-amber)" />
+        <path d="M 574,548 C 613,517 682,519 758,538" fill="none" stroke="#FFE6A3" stroke-width="1.6" />
+        <path d="M 575,552 C 615,522 684,524 759,544" fill="none" stroke="#FFD685" stroke-width="1.4" />
+      </g>
+
+      <!-- Left Dark Book Cover Face -->
+      <path d="M 296,652 C 335,610 356,515 398,494 C 442,472 522,505 562,548 C 566,578 560,625 535,652 C 495,682 375,705 296,652 Z" fill="url(#book-cover-left)" />
+
+      <!-- Right Dark Book Cover Face & Glowing Cyan Rim -->
+      <path d="M 572,555 C 602,522 668,524 765,554 C 768,560 764,570 755,584 C 738,612 715,652 692,682 C 645,672 595,675 552,665 C 572,632 574,588 572,555 Z" fill="url(#book-cover-right)" />
+      <path d="M 576,554 C 605,523 668,524 764,553 C 767,556 766,562 762,568" fill="none" stroke="#8CE8FF" stroke-width="3.5" stroke-linecap="round" filter="url(#glow-soft)" />
+      <path d="M 578,553 C 606,523 668,524 764,553" fill="none" stroke="#E8FCFF" stroke-width="1.8" stroke-linecap="round" />
+      <path d="M 764,556 C 750,582 732,612 716,635" fill="none" stroke="#4878C8" stroke-width="2" opacity="0.7" />
+
+      <!-- Left Golden Flowing Silk Wave -->
+      <g id="left-golden-silk-wave">
+        <path d="M 168,496 C 182,535 198,618 258,648 C 308,668 352,625 366,562 C 378,505 402,482 448,488 C 498,495 545,522 566,554 C 542,508 468,455 395,455 C 325,455 292,545 232,535 C 198,528 182,508 168,496 Z" fill="url(#gold-wave-belly)" />
+        <path d="M 302,442 C 302,402 315,384 345,386 C 405,392 498,468 566,548 C 522,495 435,438 365,432 C 328,429 310,435 302,442 Z" fill="url(#gold-wave-top)" />
+        <path d="M 168,496 C 205,522 252,526 286,472 C 312,430 335,422 375,428 C 445,438 525,495 568,552 C 528,505 445,465 385,465 C 335,465 305,535 252,555 C 212,568 185,532 168,496 Z" fill="url(#gold-wave-mid)" />
+
+        <!-- Luminous Golden Crest Lines -->
+        <path d="M 303,438 C 303,400 316,385 346,387 C 406,393 498,468 566,548" fill="none" stroke="#FFF7CE" stroke-width="4" stroke-linecap="round" filter="url(#glow-soft)" />
+        <path d="M 306,446 C 320,425 345,420 382,428 C 448,442 522,495 566,548" fill="none" stroke="#FFE6A3" stroke-width="2.5" opacity="0.9" />
+        <path d="M 168,496 C 210,524 256,522 292,475 C 318,442 346,444 395,454 C 462,468 528,505 566,550" fill="none" stroke="#FFF2B2" stroke-width="3.2" stroke-linecap="round" filter="url(#glow-soft)" />
+        <path d="M 174,504 C 212,548 265,556 308,504 C 336,470 368,462 422,474 C 482,487 535,515 566,552" fill="none" stroke="#FFC870" stroke-width="2.5" opacity="0.9" />
+        <path d="M 185,525 C 222,575 276,576 322,522 C 350,488 382,474 435,484" fill="none" stroke="#FFA84C" stroke-width="2.2" opacity="0.85" />
+        <path d="M 168,496 C 184,545 202,625 262,649 C 312,666 352,624 366,560 C 378,504 402,482 448,488 C 498,495 545,522 566,554" fill="none" stroke="#FFF3B8" stroke-width="3.5" stroke-linecap="round" filter="url(#glow-soft)" />
+      </g>
+
+      <!-- Glowing Golden Play Button Triangle -->
+      <g id="play-button">
+        <path d="M 467,544 C 467,532 477,527 487,534 L 537,569 C 546,575 546,585 537,591 L 487,627 C 477,634 467,629 467,617 Z" fill="#F8B858" opacity="0.45" filter="url(#glow-strong)" />
+        <path d="M 467,544 C 467,532 477,527 487,534 L 537,569 C 546,575 546,585 537,591 L 487,627 C 477,634 467,629 467,617 Z" fill="url(#play-grad)" />
+        <path d="M 468,615 L 468,545 C 468,534 477,529 486,535 L 536,570 C 544,576 544,584 536,590" fill="none" stroke="#FFFDF0" stroke-width="2" opacity="0.9" />
+      </g>
+    </g>
+
+    <!-- 8. Lower Swirling Blue, Violet, Gold & Cyan Magic Ribbons -->
+    <g id="lower-magic-ribbons">
+      <!-- Bottom-Left Warm Golden Wispy Loop -->
+      <g id="bottom-left-gold-loop">
+        <path d="M 155,565 C 185,578 212,612 245,642 C 212,622 152,598 132,632 C 115,662 148,712 212,715 C 265,718 312,695 355,698 L 352,706 C 305,702 258,722 205,718 C 138,712 108,658 128,624 C 148,592 205,610 245,642" fill="url(#left-wisp-gold)" opacity="0.75" />
+        <path d="M 156,566 C 188,580 212,618 258,648" fill="none" stroke="#F8A858" stroke-width="2.2" opacity="0.85" />
+        <path d="M 262,649 C 220,635 162,598 136,628 C 116,652 145,708 210,713 C 268,718 315,694 358,698" fill="none" stroke="#E88E5A" stroke-width="2" opacity="0.8" />
+        <path d="M 248,645 C 205,624 165,612 152,638 C 140,662 172,704 225,708 C 275,712 318,694 355,696" fill="none" stroke="#C87458" stroke-width="1.5" opacity="0.7" />
+      </g>
+
+      <!-- Bottom-Right Translucent Blue Wispy Loops -->
+      <g id="bottom-right-blue-wisps">
+        <path d="M 655,692 C 745,695 835,665 855,595 C 865,560 845,525 816,508 C 835,535 842,572 822,608 C 798,652 732,678 655,692 Z" fill="#1535A8" opacity="0.6" />
+        <path d="M 665,692 C 752,692 835,662 854,595 C 862,562 845,528 818,510" fill="none" stroke="#4884F8" stroke-width="2" opacity="0.75" />
+        <path d="M 638,818 C 618,782 635,755 688,754 C 742,753 798,778 820,752 C 838,732 812,696 742,698 C 685,700 625,725 572,755 C 635,715 705,692 758,696 C 825,700 845,738 822,762 C 798,786 740,762 688,763 C 645,764 628,785 638,818 Z" fill="#183EC8" opacity="0.65" />
+        <path d="M 636,815 C 620,782 638,756 688,755 C 742,754 796,776 818,752 C 835,734 812,698 745,698" fill="none" stroke="#4C8CFF" stroke-width="2" opacity="0.8" />
+      </g>
+
+      <!-- Central Swirling Energy Stream -->
+      <g id="central-energy-swirl">
+        <path d="M 566,552 C 574,598 564,638 525,655 C 485,672 415,632 372,662 C 335,688 345,745 415,768 C 488,792 585,752 678,708 C 722,688 765,690 792,702 C 745,682 688,688 625,718 C 545,755 462,765 422,732 C 392,708 408,676 455,672 C 505,668 552,668 572,625 C 584,598 578,568 566,552 Z" fill="url(#swirl-blue-main)" opacity="0.92" />
+        <path d="M 568,554 C 582,602 576,652 532,672 C 492,688 432,668 415,696 C 398,722 438,754 488,742 C 528,732 542,685 595,685 C 632,685 662,698 692,686 C 655,692 625,676 588,678 C 535,680 518,728 478,734 C 445,739 422,718 435,696 C 448,674 502,682 542,662 C 578,644 584,596 568,554 Z" fill="url(#swirl-gold-inner)" opacity="0.9" />
+        <path d="M 358,722 C 385,768 465,775 538,788 C 595,798 628,828 615,854 C 598,885 512,872 428,842 C 352,815 298,772 270,732 C 295,778 355,826 435,856 C 522,888 612,895 636,858 C 654,830 618,792 545,780 C 472,768 388,760 358,722 Z" fill="url(#swirl-bottom-loop)" />
+
+        <!-- Glowing Molten Spine & Energy Ridge Lines -->
+        <path d="M 566,548 C 576,592 568,638 532,658 C 495,678 435,658 415,688" fill="none" stroke="#FFF9D2" stroke-width="5" stroke-linecap="round" filter="url(#glow-soft)" />
+        <path d="M 558,555 C 562,598 552,635 512,650 C 468,666 402,632 365,664 C 334,692 346,748 415,770 C 492,794 595,752 688,708 C 728,690 765,692 795,702" fill="none" stroke="#78C8FF" stroke-width="3.5" stroke-linecap="round" filter="url(#glow-soft)" />
+        <path d="M 570,554 C 584,605 576,655 532,674 C 492,690 432,672 418,698 C 404,724 442,752 488,742 C 528,732 542,685 595,685 C 632,685 662,698 695,685" fill="none" stroke="#FAD288" stroke-width="3" stroke-linecap="round" filter="url(#glow-soft)" />
+        <path d="M 355,716 C 382,765 465,772 542,785 C 608,796 646,828 634,858 C 618,892 525,886 435,854 C 358,826 302,778 270,732" fill="none" stroke="#9EE8FF" stroke-width="3.5" stroke-linecap="round" filter="url(#glow-soft)" />
+        <path d="M 515,782 C 588,794 628,825 616,854 C 600,884 522,876 445,848" fill="none" stroke="#FFF4F0" stroke-width="2.5" stroke-linecap="round" />
+      </g>
+    </g>
+
+    <!-- 9. Floating Illuminated Paper Pages -->
+    <g id="floating-pages">
+      <path d="M 705,660 C 715,642 722,628 728,622 C 738,618 750,616 762,616 C 752,628 745,640 742,653 C 728,651 716,653 705,660 Z" fill="url(#page-cream-2)" filter="url(#glow-soft)" />
+      <path d="M 770,626 C 778,616 784,610 788,606 C 795,603 802,601 808,600 C 802,608 798,615 795,621 C 786,621 778,623 770,626 Z" fill="url(#page-cream-2)" filter="url(#glow-soft)" />
+      <path d="M 304,718 C 316,728 330,734 345,736 C 344,748 346,758 355,770 C 338,762 324,756 312,752 C 308,740 306,728 304,718 Z" fill="url(#page-cream-1)" opacity="0.9" />
+    </g>
+
+    <!-- 10. Side Audio Waveform Equalizer Bars -->
+    <!-- Left Warm Gold/Orange Waveform Bars -->
+    <g id="left-waveform" fill="url(#eq-left-grad)">
+      <rect x="88" y="500" width="4.5" height="21" rx="2.25" />
+      <rect x="98.5" y="477" width="4.8" height="62" rx="2.4" />
+      <rect x="109.6" y="435" width="5.0" height="136" rx="2.5" />
+      <rect x="122.4" y="466" width="5.2" height="83" rx="2.6" />
+      <rect x="134.5" y="486" width="5.2" height="55" rx="2.6" />
+      <rect x="147.0" y="497" width="4.8" height="37" rx="2.4" />
+      <rect x="158.5" y="504" width="4.8" height="28" rx="2.4" />
+    </g>
+
+    <!-- Right Electric Blue/Violet Waveform Bars -->
+    <g id="right-waveform" fill="url(#eq-right-grad)">
+      <circle cx="825.5" cy="513.5" r="3.5" fill="#78A2FF" filter="url(#glow-soft)" />
+      <rect x="835.5" y="504" width="4.8" height="24" rx="2.4" />
+      <rect x="847.3" y="502" width="4.8" height="26" rx="2.4" />
+      <rect x="860.0" y="491" width="5.2" height="48" rx="2.6" />
+      <rect x="872.0" y="470" width="5.2" height="81" rx="2.6" />
+      <rect x="885.5" y="433" width="5.0" height="144" rx="2.5" />
+      <rect x="896.7" y="471" width="4.8" height="75" rx="2.4" />
+      <rect x="907.1" y="497" width="4.8" height="30" rx="2.4" />
+    </g>
+
+    <!-- 11. Foreground Sparkles & Magical Dust Motes -->
+    <g id="foreground-sparkles" fill="#FFF3C8">
+      <circle cx="728" cy="206" r="1.8" />
+      <circle cx="171" cy="445" r="1.6" />
+      <circle cx="160" cy="463" r="1.5" />
+      <circle cx="152" cy="590" r="1.3" opacity="0.7" />
+      <circle cx="206" cy="668" r="2.0" />
+      <circle cx="248" cy="671" r="1.8" />
+      <circle cx="572" cy="706" r="2.0" />
+      <circle cx="536" cy="836" r="1.5" fill="#9EE8FF" />
+      <circle cx="833" cy="468" r="1.6" fill="#A8C4FF" />
+      <circle cx="854" cy="458" r="1.8" fill="#A8C4FF" />
+      <circle cx="838" cy="552" r="1.4" fill="#88A4FF" opacity="0.8" />
+    </g>
+
+    <!-- 12. Subtle Squircle Rim Lighting -->
+    <path d="M 336.5,80.5 L 662.5,80.5 C 835.9,80.5 917.5,162.1 917.5,335.5 L 917.5,655.0 C 917.5,828.4 835.9,910.0 662.5,910.0 L 336.5,910.0 C 163.1,910.0 81.5,828.4 81.5,655.0 L 81.5,335.5 C 81.5,162.1 163.1,80.5 336.5,80.5 Z" fill="none" stroke="#7A82B8" stroke-width="2" opacity="0.3" />
+    <path d="M 81.5,600 L 81.5,655.0 C 81.5,828.4 163.1,910.0 336.5,910.0 L 450,910.0" fill="none" stroke="#E06C40" stroke-width="3" opacity="0.55" />
+    <path d="M 550,910.0 L 662.5,910.0 C 835.9,910.0 917.5,828.4 917.5,655.0 L 917.5,600" fill="none" stroke="#2868F8" stroke-width="3" opacity="0.6" />
+  </g>
+</svg>

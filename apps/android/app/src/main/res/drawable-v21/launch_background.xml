@@ -9,4 +9,7 @@
                 android:type="linear" />
         </shape>
     </item>
+    <item android:width="136dp" android:height="136dp" android:gravity="center">
+        <bitmap android:src="@drawable/shrovia_brand_logo" />
+    </item>
 </layer-list>

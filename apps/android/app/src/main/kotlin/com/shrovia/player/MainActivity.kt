@@ -1,8 +1,11 @@
 package com.shrovia.player
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -68,9 +72,22 @@ class MainActivity : ComponentActivity() {
             ShroviaTheme(preset = settingsState.themePreset) {
                 val scope = rememberCoroutineScope()
                 val snackbarHostState = remember { SnackbarHostState() }
+                var notificationPrompted by remember { mutableStateOf(false) }
+                val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { _ -> }
 
                 LaunchedEffect(settingsState.onboardingLoaded, settingsState.onboardingCompleted) {
                     if (settingsState.onboardingLoaded && settingsState.onboardingCompleted) {
+                        if (
+                            !notificationPrompted &&
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                            PackageManager.PERMISSION_GRANTED
+                        ) {
+                            notificationPrompted = true
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
                         settingsViewModel.checkForAppUpdate(ShroviaRelease.VERSION_CODE, manual = false)
                     }
                 }

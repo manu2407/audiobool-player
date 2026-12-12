@@ -213,12 +213,20 @@ pub fn scan_folder(
         }
     }
 
-    // Anything in the prior state that no longer exists on disk is removed.
-    let removed: Vec<String> = prior
-        .iter()
-        .map(|file| path_key(&file.path))
-        .filter(|path| !found_paths.contains(path))
-        .collect();
+    // Anything in the prior state that no longer exists on disk is removed —
+    // unless part of the tree could not be walked or read this scan. In that
+    // case "missing" may mean unreadable (SD unmount, permission-denied
+    // subdir), not deleted, so skip removals entirely; stale rows self-heal
+    // on the next clean scan instead of the library visibly emptying.
+    let removed: Vec<String> = if result.failures.is_empty() {
+        prior
+            .iter()
+            .map(|file| path_key(&file.path))
+            .filter(|path| !found_paths.contains(path))
+            .collect()
+    } else {
+        Vec::new()
+    };
 
     result.removed = removed;
     if let Some(progress) = on_progress {
@@ -336,7 +344,11 @@ fn collect_candidates(folder: &Path) -> Result<(Vec<Candidate>, Vec<ScanFailure>
     let walker = WalkDir::new(folder)
         .follow_links(false)
         .into_iter()
-        .filter_entry(|entry| !(entry.file_type().is_dir() && is_hidden_dir(entry.file_name())));
+        // Depth 0 (the selected root itself) is exempt: picking a hidden
+        // folder as the library root must scan it, not prune the whole tree.
+        .filter_entry(|entry| {
+            !(entry.depth() > 0 && entry.file_type().is_dir() && is_hidden_dir(entry.file_name()))
+        });
     for entry in walker {
         let entry = match entry {
             Ok(entry) => entry,

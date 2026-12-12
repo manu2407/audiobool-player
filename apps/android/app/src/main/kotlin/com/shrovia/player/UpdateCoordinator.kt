@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.shrovia.player.kestrel.KestrelPlugin
 import com.shrovia.player.repository.ShroviaRepository
+import com.shrovia.player.ui.components.ShroviaLogo
 import com.shrovia.player.ui.settings.SettingsViewModel
 import com.shrovia.player.ui.theme.ShroviaTheme
 import kotlinx.coroutines.CoroutineScope
@@ -64,11 +65,17 @@ fun UpdatePromptDialog(
         titleContentColor = ShroviaTheme.colors.textPrimary,
         textContentColor = ShroviaTheme.colors.textSecondary,
         title = {
-            Text(
-                text = "Update Available · v${update.versionName}",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            androidx.compose.foundation.layout.Row(
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ShroviaLogo(size = 28.dp)
+                Text(
+                    text = "Update Available · v${update.versionName}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

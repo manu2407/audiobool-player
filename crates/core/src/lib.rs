@@ -15,6 +15,10 @@ pub use models::{
     PlaybackState, PrepareResume, ScanSummary,
 };
 
+fn is_remote_uri(uri: &str) -> bool {
+    uri.starts_with("http://") || uri.starts_with("https://") || uri.starts_with("kestrel://")
+}
+
 /// Errors exposed by the Rust core to Flutter.
 #[derive(Debug, Error, Serialize, Deserialize)]
 pub enum CoreError {
@@ -494,7 +498,7 @@ impl LibraryStore {
         let Some(file_path) = file_path else {
             return Ok(None);
         };
-        if file_path.starts_with("http://") || file_path.starts_with("https://") {
+        if is_remote_uri(&file_path) {
             return Ok(None);
         }
         let format = match shrovia_metadata::format::from_path(std::path::Path::new(&file_path)) {
@@ -667,7 +671,7 @@ fn scan_and_persist_inner(
         prior_books
             .iter()
             .filter(|book| {
-                if book.file_path.starts_with("http://") || book.file_path.starts_with("https://") {
+                if is_remote_uri(&book.file_path) {
                     return false;
                 }
                 let p = std::path::Path::new(&book.file_path);
@@ -691,9 +695,7 @@ fn scan_and_persist_inner(
     // parsing cannot stall cached library reads while a watch scan runs.
     let repaired_chapters = chapterless_books
         .into_iter()
-        .filter(|book| {
-            !book.file_path.starts_with("http://") && !book.file_path.starts_with("https://")
-        })
+        .filter(|book| !is_remote_uri(&book.file_path))
         .filter_map(|book| {
             parse_file(
                 std::path::Path::new(&book.file_path),
@@ -800,7 +802,7 @@ fn scan_and_persist_inner(
         database.save_chapters(&book_id, &chapters)?;
     }
     for removed_path in removed_paths {
-        if removed_path.starts_with("http://") || removed_path.starts_with("https://") {
+        if is_remote_uri(&removed_path) {
             continue;
         }
         let p = std::path::Path::new(&removed_path);

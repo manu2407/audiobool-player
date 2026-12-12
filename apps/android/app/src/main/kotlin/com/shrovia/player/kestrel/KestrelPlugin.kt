@@ -22,10 +22,26 @@ import okhttp3.Request
 object KestrelPlugin {
 
     const val SOURCE_ID = KestrelKeys.PLUGIN_KESTREL
-    const val DEFAULT_ENDPOINT = "http://100.126.177.17:8484"
+    const val DEFAULT_ENDPOINT = "http://kestrel-server.tailedf685.ts.net:8484"
+    const val FALLBACK_TAILSCALE_ENDPOINT = "http://100.96.216.112:8484"
+    const val LAN_MDNS_ENDPOINT = "http://MX.local:8484"
+    const val LAN_MDNS_ALT_ENDPOINT = "http://MX.local:8000"
     const val EMULATOR_ENDPOINT = "http://10.0.2.2:8484"
     const val LOOPBACK_ENDPOINT = "http://127.0.0.1:8484"
     const val DEFAULT_API_KEY = ""
+    const val LOGICAL_SCHEME = "kestrel://"
+
+    @Volatile
+    var lastResolvedEndpoint: String = DEFAULT_ENDPOINT
+
+    fun resolveUiCoverModel(rawPath: String?): Any? {
+        if (rawPath.isNullOrBlank()) return null
+        return when {
+            isKestrelLogicalUri(rawPath) -> resolveToHttpUrl(rawPath, lastResolvedEndpoint, null)
+            rawPath.startsWith("http://") || rawPath.startsWith("https://") -> rawPath
+            else -> java.io.File(rawPath)
+        }
+    }
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -80,7 +96,24 @@ object KestrelPlugin {
         val bookCount: Int = 0,
         val rssMb: Double? = null,
         val mode: String? = null,
-        val authEnabled: Boolean = false
+        val authEnabled: Boolean = false,
+        val serverId: String? = null,
+        val libraryVersion: Long? = null
+    )
+
+    @Serializable
+    data class KestrelPing(
+        val status: String = "ok",
+        val serverId: String? = null,
+        val libraryVersion: Long? = null,
+        val tsMs: Long = 0L
+    )
+
+    data class KestrelPingResult(
+        val endpoint: String,
+        val rttMs: Long,
+        val serverId: String?,
+        val libraryVersion: Long?
     )
 
     @Serializable
@@ -102,13 +135,25 @@ object KestrelPlugin {
         val coverUrl: String? = null,
         val description: String? = null,
         val addedAt: String = "",
-        val trackCount: Int = 1
+        val trackCount: Int = 1,
+        val contentEtag: String? = null
     )
 
     @Serializable
     data class KestrelBooksResponse(
+        val libraryVersion: Long? = null,
         val books: List<KestrelBook> = emptyList()
     )
+
+    sealed class KestrelBooksResult {
+        data class Success(
+            val books: List<BookSummary>,
+            val libraryVersion: Long?,
+            val rawBooks: List<KestrelBook> = emptyList()
+        ) : KestrelBooksResult()
+        object NotModified : KestrelBooksResult()
+        object Error : KestrelBooksResult()
+    }
 
     @Serializable
     data class KestrelTrack(
@@ -116,7 +161,9 @@ object KestrelPlugin {
         val path: String = "",
         val format: String = "",
         val sizeBytes: Long = 0,
-        val durationSec: Long = 0
+        val durationSec: Long = 0,
+        val mtimeSec: Long = 0,
+        val contentEtag: String? = null
     )
 
     @Serializable
@@ -139,17 +186,154 @@ object KestrelPlugin {
         val chapters: List<KestrelChapter> = emptyList()
     )
 
+    @Serializable
+    data class ServerByteSpan(
+        val start: Long = 0L,
+        val length: Long = 0L
+    )
+
+    @Serializable
+    data class ServerStreamIndexSegment(
+        val index: Int = 0,
+        val startUs: Long = 0L,
+        val endUs: Long = 0L,
+        val ranges: List<ServerByteSpan> = emptyList()
+    )
+
+    @Serializable
+    data class ServerStreamIndexManifest(
+        val version: Int = 1,
+        val bookId: String = "",
+        val trackIndex: Int = 0,
+        val format: String = "m4b",
+        val durationUs: Long = 0L,
+        val fileSize: Long = 0L,
+        val etag: String = "",
+        val codec: String = "aac",
+        val sampleRate: Long = 44_100L,
+        val channels: Int = 2,
+        val segmentDurationUs: Long = 120_000_000L,
+        val initRanges: List<ServerByteSpan> = emptyList(),
+        val segments: List<ServerStreamIndexSegment> = emptyList()
+    )
+
+    fun fetchStreamIndexSync(
+        client: OkHttpClient,
+        endpoint: String,
+        token: String?,
+        bookId: String,
+        trackIndex: Int
+    ): ServerStreamIndexManifest? {
+        val base = cleanEndpoint(endpoint)
+        if (base.isBlank()) return null
+        val cleanId = bookId.removePrefix("kestrel-")
+        val baseUrl = "$base/api/v1/books/$cleanId/stream-index?track=$trackIndex"
+        val url = if (!token.isNullOrBlank()) "$baseUrl&token=$token" else baseUrl
+        return try {
+            val builder = Request.Builder().url(url)
+            if (!token.isNullOrBlank()) {
+                builder.header("Authorization", "Bearer $token")
+            }
+            client.newCall(builder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val body = resp.body?.string().orEmpty()
+                if (body.isBlank()) return null
+                json.decodeFromString<ServerStreamIndexManifest>(body)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun cleanEndpoint(endpoint: String): String =
         endpoint.trim().trimEnd('/')
 
+    fun isKestrelLogicalUri(uri: String?): Boolean =
+        uri?.startsWith(LOGICAL_SCHEME) == true
+
+    fun isStreamingUri(uri: String?): Boolean =
+        uri != null && (
+            uri.startsWith("http://") ||
+                uri.startsWith("https://") ||
+                uri.startsWith(LOGICAL_SCHEME)
+            )
+
     fun buildStreamUrl(endpoint: String, bookId: String, track: Int = 0, token: String? = null): String {
-        val base = "${cleanEndpoint(endpoint)}/api/v1/books/$bookId/stream?track=$track"
+        val cleanId = bookId.removePrefix("kestrel-")
+        val base = "${cleanEndpoint(endpoint)}/api/v1/books/$cleanId/stream?track=$track"
         return if (!token.isNullOrBlank()) "$base&token=$token" else base
     }
 
     fun buildCoverUrl(endpoint: String, bookId: String, token: String? = null): String {
-        val base = "${cleanEndpoint(endpoint)}/api/v1/books/$bookId/cover"
+        val cleanId = bookId.removePrefix("kestrel-")
+        val base = "${cleanEndpoint(endpoint)}/api/v1/books/$cleanId/cover"
         return if (!token.isNullOrBlank()) "$base?token=$token" else base
+    }
+
+    fun buildLogicalStreamUri(bookId: String, track: Int = 0): String {
+        val cleanId = bookId.removePrefix("kestrel-")
+        return "${LOGICAL_SCHEME}books/$cleanId/stream?track=$track"
+    }
+
+    fun buildLogicalCoverUri(bookId: String): String {
+        val cleanId = bookId.removePrefix("kestrel-")
+        return "${LOGICAL_SCHEME}books/$cleanId/cover"
+    }
+
+    /** Extracts `http(s)://host:port` from a legacy baked Kestrel URL, or null otherwise. */
+    fun extractLegacyEndpoint(rawUri: String?): String? {
+        if (rawUri.isNullOrBlank()) return null
+        if (!rawUri.startsWith("http://") && !rawUri.startsWith("https://")) return null
+        val apiIdx = rawUri.indexOf("/api/v1/books/")
+        if (apiIdx <= 0) return null
+        return cleanEndpoint(rawUri.substring(0, apiIdx))
+    }
+
+    /**
+     * Normalizes a dirty legacy HTTP stream URL (`http://<old-ip>/api/v1/books/<id>/stream...`)
+     * into a route-independent `kestrel://` logical URI.
+     */
+    fun normalizeStreamUri(rawUri: String, bookId: String): String {
+        if (isKestrelLogicalUri(rawUri)) return rawUri
+        if (rawUri.startsWith("http://") || rawUri.startsWith("https://")) {
+            val trackMatch = Regex("[?&]track=(\\d+)").find(rawUri)
+            val track = trackMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            return buildLogicalStreamUri(bookId, track)
+        }
+        return rawUri
+    }
+
+    fun normalizeCoverUri(rawUri: String?, bookId: String): String? {
+        if (rawUri.isNullOrBlank()) return null
+        if (isKestrelLogicalUri(rawUri)) return rawUri
+        if (rawUri.startsWith("http://") || rawUri.startsWith("https://")) {
+            return buildLogicalCoverUri(bookId)
+        }
+        return rawUri
+    }
+
+    /**
+     * Resolves a logical `kestrel://...` URI (or legacy HTTP `/api/v1/books/...` URI)
+     * into a concrete HTTP URL targeting [endpoint] with optional `?token=`.
+     */
+    fun resolveToHttpUrl(rawUri: String, endpoint: String, token: String? = null): String {
+        val base = cleanEndpoint(endpoint)
+        val pathWithQuery = when {
+            rawUri.startsWith(LOGICAL_SCHEME) -> {
+                val rel = rawUri.removePrefix(LOGICAL_SCHEME).trimStart('/')
+                "/api/v1/$rel"
+            }
+            rawUri.startsWith("http://") || rawUri.startsWith("https://") -> {
+                val idx = rawUri.indexOf("/api/v1/")
+                if (idx >= 0) rawUri.substring(idx) else return rawUri
+            }
+            else -> return rawUri
+        }
+        val withoutToken = pathWithQuery
+            .replace(Regex("([?&])token=[^&]*&?"), "$1")
+            .trimEnd('&', '?')
+        val sep = if (withoutToken.contains('?')) '&' else '?'
+        return if (!token.isNullOrBlank()) "$base$withoutToken${sep}token=$token" else "$base$withoutToken"
     }
 
     /**
@@ -220,23 +404,56 @@ object KestrelPlugin {
     /**
      * Fetches all indexed audiobooks from Kestrel and maps them to domain BookSummary items.
      */
-    fun fetchBooks(client: OkHttpClient, endpoint: String, token: String = ""): List<BookSummary> {
+    fun fetchBooks(
+        client: OkHttpClient,
+        endpoint: String,
+        token: String = "",
+        useLogicalUris: Boolean = false
+    ): List<BookSummary> {
+        return when (val res = fetchBooksConditional(client, endpoint, token, knownLibraryVersion = null, useLogicalUris = useLogicalUris)) {
+            is KestrelBooksResult.Success -> res.books
+            else -> emptyList()
+        }
+    }
+
+    /**
+     * Fetches indexed audiobooks with conditional `If-None-Match` support against
+     * Kestrel's `"v<libraryVersion>"` ETag, skipping unchanged catalog syncs (`304`).
+     */
+    fun fetchBooksConditional(
+        client: OkHttpClient,
+        endpoint: String,
+        token: String = "",
+        knownLibraryVersion: Long? = null,
+        useLogicalUris: Boolean = true
+    ): KestrelBooksResult {
         val base = cleanEndpoint(endpoint)
+        if (base.isBlank()) return KestrelBooksResult.Error
         val url = "$base/api/v1/books"
         val reqBuilder = Request.Builder().url(url).get()
         if (token.isNotBlank()) {
             reqBuilder.header("Authorization", "Bearer $token")
         }
+        if (knownLibraryVersion != null && knownLibraryVersion > 0L) {
+            reqBuilder.header("If-None-Match", "\"v$knownLibraryVersion\"")
+        }
 
         return try {
             client.newCall(reqBuilder.build()).execute().use { resp ->
-                if (!resp.isSuccessful) return emptyList()
+                if (resp.code == 304) {
+                    return KestrelBooksResult.NotModified
+                }
+                if (!resp.isSuccessful) return KestrelBooksResult.Error
                 val body = resp.body?.string().orEmpty()
                 val parsed = json.decodeFromString<KestrelBooksResponse>(body)
-                parsed.books.map { mapToBookSummary(it, base, token) }
+                val headerVersion = resp.header("ETag")
+                    ?.trim()?.trim('"')?.removePrefix("v")?.toLongOrNull()
+                val effectiveVersion = parsed.libraryVersion ?: headerVersion
+                val mapped = parsed.books.map { mapToBookSummary(it, base, token, useLogicalUris) }
+                KestrelBooksResult.Success(mapped, effectiveVersion, parsed.books)
             }
         } catch (_: Exception) {
-            emptyList()
+            KestrelBooksResult.Error
         }
     }
 
@@ -251,6 +468,67 @@ object KestrelPlugin {
     }
 
     /**
+     * Probes `/api/v1/ping` (falling back to `/api/v1/health` on older servers) with
+     * a tight timeout, verifying [expectedServerId] when pinned so foreign LAN hosts
+     * on the same port are never promoted.
+     */
+    fun pingEndpoint(
+        client: OkHttpClient,
+        endpoint: String,
+        expectedServerId: String? = null,
+        timeoutMs: Long = 1_800L
+    ): KestrelPingResult? {
+        val base = cleanEndpoint(endpoint)
+        if (base.isBlank()) return null
+        val probeClient = client.newBuilder()
+            .callTimeout(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .connectTimeout(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .readTimeout(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .build()
+
+        fun matchesServer(sid: String?): Boolean =
+            expectedServerId.isNullOrBlank() || (!sid.isNullOrBlank() && sid == expectedServerId)
+
+        var shouldFallbackHealth = false
+        try {
+            val t0 = System.nanoTime()
+            val req = Request.Builder().url("$base/api/v1/ping").get().build()
+            probeClient.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val rtt = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+                    val parsed = json.decodeFromString<KestrelPing>(resp.body?.string().orEmpty())
+                    if (!matchesServer(parsed.serverId)) return null
+                    return KestrelPingResult(base, rtt, parsed.serverId, parsed.libraryVersion)
+                }
+                if (resp.code == 404 || resp.code == 405) {
+                    shouldFallbackHealth = true
+                } else {
+                    return null
+                }
+            }
+        } catch (_: Exception) {
+            // Network/DNS/timeout failure on this host:port — do not burn another full timeout on /health.
+            return null
+        }
+
+        if (!shouldFallbackHealth) return null
+
+        return try {
+            val t0 = System.nanoTime()
+            val req = Request.Builder().url("$base/api/v1/health").get().build()
+            probeClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val rtt = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+                val parsed = json.decodeFromString<KestrelHealth>(resp.body?.string().orEmpty())
+                if (!matchesServer(parsed.serverId)) return null
+                KestrelPingResult(base, rtt, parsed.serverId, parsed.libraryVersion)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
      * Probes `/api/v1/health` with a tight timeout and returns round-trip latency
      * in milliseconds, or `null` if unreachable / non-2xx.
      */
@@ -258,25 +536,7 @@ object KestrelPlugin {
         client: OkHttpClient,
         endpoint: String,
         timeoutMs: Long = 1_800L
-    ): Long? {
-        val base = cleanEndpoint(endpoint)
-        if (base.isBlank()) return null
-        return try {
-            val probeClient = client.newBuilder()
-                .connectTimeout(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
-                .readTimeout(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
-                .build()
-            val t0 = System.nanoTime()
-            val req = Request.Builder().url("$base/api/v1/health").get().build()
-            probeClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                resp.body?.string()
-                ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
+    ): Long? = pingEndpoint(client, endpoint, expectedServerId = null, timeoutMs = timeoutMs)?.rttMs
 
     /**
      * Fetches track list for a multi-file audiobook, preserving failure details.
@@ -449,10 +709,23 @@ object KestrelPlugin {
         }
     }
 
-    fun mapToBookSummary(book: KestrelBook, endpoint: String, token: String?): BookSummary {
+    fun mapToBookSummary(
+        book: KestrelBook,
+        endpoint: String,
+        token: String?,
+        useLogicalUris: Boolean = false
+    ): BookSummary {
         val bookId = "kestrel-${book.id}"
-        val streamUrl = buildStreamUrl(endpoint, book.id, 0, token)
-        val coverUrl = buildCoverUrl(endpoint, book.id, token)
+        val streamUrl = if (useLogicalUris) {
+            buildLogicalStreamUri(book.id, 0)
+        } else {
+            buildStreamUrl(endpoint, book.id, 0, token)
+        }
+        val coverUrl = if (useLogicalUris) {
+            buildLogicalCoverUri(book.id)
+        } else {
+            buildCoverUrl(endpoint, book.id, token)
+        }
         val addedMs = parseAddedAtMs(book.addedAt)
 
         return BookSummary(

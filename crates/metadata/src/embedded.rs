@@ -135,7 +135,7 @@ fn parse_chap(payload: &[u8]) -> Option<(Vec<u8>, ParsedChapter)> {
 /// Parses one `CTOC` frame payload into `(child_element_ids, is_top_level)`.
 fn parse_ctoc(payload: &[u8]) -> Option<(Vec<Vec<u8>>, bool)> {
     let (_, rest) = split_terminated(payload)?;
-    if rest.is_empty() {
+    if rest.len() < 2 {
         return None;
     }
     // Flags: 0x02 = top level, 0x01 = ordered.

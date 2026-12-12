@@ -2,8 +2,18 @@ package com.shrovia.player.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.shrovia.player.kestrel.ActiveRouteSnapshot
 import com.shrovia.player.kestrel.KestrelKeys
 import com.shrovia.player.kestrel.KestrelPlugin
+import com.shrovia.player.kestrel.RouteProbeResult
+import com.shrovia.player.playback.ChapterCacheManager
+import com.shrovia.player.playback.NetworkSpeedometer
+import com.shrovia.player.playback.OffloadSnapshot
+import com.shrovia.player.playback.PlaybackService
+import com.shrovia.player.playback.PlayerRef
+import com.shrovia.player.playback.SpeedometerSnapshot
+import com.shrovia.player.playback.StreamingDiagnostics
+import com.shrovia.player.playback.StreamingDiagnosticsSnapshot
 import com.shrovia.player.repository.ShroviaRepository
 import com.shrovia.player.repository.PlaybackStore
 import com.shrovia.player.ui.theme.ThemePreset
@@ -59,7 +69,22 @@ data class SettingsUiState(
     val kestrelTestResult: PluginTestResult = PluginTestResult(),
     val updateDialogInfo: KestrelPlugin.KestrelAppVersion? = null,
     val updateStatusMessage: String? = null,
-    val offlineDownloads: List<OfflineDownloadItem> = emptyList()
+    val offlineDownloads: List<OfflineDownloadItem> = emptyList(),
+    val streamCacheCapMb: Int = KestrelKeys.DEFAULT_STREAM_CACHE_CAP_MB,
+    val streamCacheUsedMb: Long = 0L,
+    val streamDeliveryMode: com.shrovia.player.kestrel.StreamDeliveryMode =
+        com.shrovia.player.kestrel.StreamDeliveryMode.SEGMENTED_30M,
+    val kestrelAdvancedUi: Boolean = false,
+    val audioOffloadEnabled: Boolean = true,
+    val bedtimeGuardMinutes: Int = 0,
+    val activeRouteSnapshot: ActiveRouteSnapshot = ActiveRouteSnapshot(),
+    val speedometerSnapshot: SpeedometerSnapshot = SpeedometerSnapshot(),
+    val offloadSnapshot: OffloadSnapshot = OffloadSnapshot(),
+    val diagnosticsSnapshot: StreamingDiagnosticsSnapshot = StreamingDiagnosticsSnapshot(),
+    val routeProbes: List<RouteProbeResult> = emptyList(),
+    val isProbingRoutes: Boolean = false,
+    val isRunningSpeedProbe: Boolean = false,
+    val speedProbeSummary: String? = null
 )
 
 class SettingsViewModel(
@@ -71,6 +96,33 @@ class SettingsViewModel(
 
     init {
         refreshSettings()
+        val repo = playbackStore as? ShroviaRepository
+        if (repo != null) {
+            viewModelScope.launch {
+                repo.activeRouteSnapshot.collect { snap ->
+                    _uiState.update { it.copy(activeRouteSnapshot = snap) }
+                }
+            }
+        }
+        viewModelScope.launch {
+            NetworkSpeedometer.snapshot.collect { snap ->
+                _uiState.update { it.copy(speedometerSnapshot = snap) }
+            }
+        }
+        viewModelScope.launch {
+            PlayerRef.offloadSnapshot.collect { snap ->
+                _uiState.update { it.copy(offloadSnapshot = snap) }
+            }
+        }
+        viewModelScope.launch {
+            StreamingDiagnostics.snapshot.collect { snap ->
+                _uiState.update { it.copy(diagnosticsSnapshot = snap) }
+            }
+        }
+    }
+
+    fun clearStreamingDiagnostics() {
+        StreamingDiagnostics.clear()
     }
 
     /** Re-reads all settings (used after a backup restore replaces them). */
@@ -165,6 +217,14 @@ class SettingsViewModel(
                 ?: KestrelPlugin.DEFAULT_ENDPOINT
             val defaultTab = readKey("default_library_tab") ?: "All"
             val onboardingDone = readKey("onboarding_completed") == "true"
+            val cacheCapMb = readKey(KestrelKeys.STREAM_CACHE_CAP_MB_KEY)?.toIntOrNull()
+                ?: KestrelKeys.DEFAULT_STREAM_CACHE_CAP_MB
+            val deliveryMode = KestrelKeys.parseDeliveryMode(readKey(KestrelKeys.STREAM_DELIVERY_MODE_KEY))
+            val kestrelAdvanced = readKey(KestrelKeys.KESTREL_ADVANCED_UI_KEY)?.toBooleanStrictOrNull() ?: false
+            val offloadEnabled = readKey(KestrelKeys.AUDIO_OFFLOAD_ENABLED_KEY)?.toBooleanStrictOrNull() ?: true
+            val bedtimeMins = readKey(KestrelKeys.BEDTIME_GUARD_MINUTES_KEY)?.toIntOrNull() ?: 0
+
+            PlaybackService.userOffloadPreference = offloadEnabled
 
             _uiState.update { state ->
                 state.copy(
@@ -187,7 +247,12 @@ class SettingsViewModel(
                     kestrelTailscaleShortcut = kestrelTailscaleShortcut,
                     defaultLibraryTab = defaultTab,
                     onboardingLoaded = true,
-                    onboardingCompleted = onboardingDone
+                    onboardingCompleted = onboardingDone,
+                    streamCacheCapMb = cacheCapMb,
+                    streamDeliveryMode = deliveryMode,
+                    kestrelAdvancedUi = kestrelAdvanced,
+                    audioOffloadEnabled = offloadEnabled,
+                    bedtimeGuardMinutes = bedtimeMins
                 )
             }
         }
@@ -217,8 +282,10 @@ class SettingsViewModel(
             }
             playbackStore.setSetting("last_update_check_ms", now.toString())
 
-            val endpoint = playbackStore.getSetting(KestrelKeys.KESTREL_ENDPOINT_KEY)
-                ?.takeIf { it.isNotBlank() }
+            val repo = playbackStore as? ShroviaRepository
+            val endpoint = repo?.resolveFastestKestrelEndpoint()
+                ?: playbackStore.getSetting(KestrelKeys.KESTREL_ENDPOINT_KEY)
+                    ?.takeIf { it.isNotBlank() }
                 ?: _uiState.value.kestrelEndpoint
             val client = com.shrovia.player.ShroviaApp.getOrCreateHttpClient().newBuilder()
                 .connectTimeout(4, TimeUnit.SECONDS)
@@ -348,8 +415,96 @@ class SettingsViewModel(
                     playbackStore.setSetting(KestrelKeys.KESTREL_TAILSCALE_SHORTCUT_KEY, normalized)
                 }
                 onPluginToggled(KestrelKeys.PLUGIN_KESTREL, true)
-                (playbackStore as? ShroviaRepository)?.fetchBooks()
+                (playbackStore as? ShroviaRepository)?.let { repo ->
+                    repo.resolveFastestKestrelEndpoint(forceReprobe = true)
+                    repo.fetchBooks()
+                }
             }
+        }
+    }
+
+    fun onStreamCacheCapChanged(capMb: Int, cacheManager: ChapterCacheManager?) {
+        _uiState.update { it.copy(streamCacheCapMb = capMb) }
+        cacheManager?.updateMaxCapMb(capMb)
+        viewModelScope.launch {
+            playbackStore.setSetting(KestrelKeys.STREAM_CACHE_CAP_MB_KEY, capMb.toString())
+            cacheManager?.refreshUsageSnapshot()?.let { bytes ->
+                _uiState.update { it.copy(streamCacheUsedMb = bytes / (1024L * 1024L)) }
+            }
+        }
+    }
+
+    fun refreshCacheUsage(cacheManager: ChapterCacheManager?) {
+        val bytes = cacheManager?.refreshUsageSnapshot() ?: return
+        _uiState.update { it.copy(streamCacheUsedMb = bytes / (1024L * 1024L)) }
+    }
+
+    fun onClearStreamCache(cacheManager: ChapterCacheManager?) {
+        cacheManager?.clearCacheSafely(keepActiveTrack = true)
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(200)
+            refreshCacheUsage(cacheManager)
+        }
+    }
+
+    fun onStreamDeliveryModeChanged(
+        mode: com.shrovia.player.kestrel.StreamDeliveryMode,
+        cacheManager: ChapterCacheManager?
+    ) {
+        _uiState.update { it.copy(streamDeliveryMode = mode) }
+        cacheManager?.setDeliveryMode(mode)
+        viewModelScope.launch {
+            playbackStore.setSetting(KestrelKeys.STREAM_DELIVERY_MODE_KEY, mode.name)
+        }
+    }
+
+    fun onKestrelAdvancedUiChanged(enabled: Boolean) {
+        _uiState.update { it.copy(kestrelAdvancedUi = enabled) }
+        viewModelScope.launch {
+            playbackStore.setSetting(KestrelKeys.KESTREL_ADVANCED_UI_KEY, enabled.toString())
+        }
+    }
+
+    fun onAudioOffloadChanged(enabled: Boolean) {
+        _uiState.update { it.copy(audioOffloadEnabled = enabled) }
+        PlaybackService.userOffloadPreference = enabled
+        PlayerRef.onRefreshOffloadPolicy?.invoke()
+        viewModelScope.launch {
+            playbackStore.setSetting(KestrelKeys.AUDIO_OFFLOAD_ENABLED_KEY, enabled.toString())
+        }
+    }
+
+    fun onBedtimeGuardChanged(minutes: Int) {
+        _uiState.update { it.copy(bedtimeGuardMinutes = minutes) }
+        PlayerRef.onBedtimeGuardChanged?.invoke(minutes)
+        viewModelScope.launch {
+            playbackStore.setSetting(KestrelKeys.BEDTIME_GUARD_MINUTES_KEY, minutes.toString())
+        }
+    }
+
+    fun probeAllKestrelRoutes() {
+        val repo = playbackStore as? ShroviaRepository ?: return
+        _uiState.update { it.copy(isProbingRoutes = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.resolveFastestKestrelEndpoint(forceReprobe = true)
+            val probes = repo.probeAllKestrelRoutes()
+            _uiState.update { it.copy(routeProbes = probes, isProbingRoutes = false) }
+        }
+    }
+
+    fun runWarmSpeedProbe() {
+        val repo = playbackStore as? ShroviaRepository ?: return
+        _uiState.update { it.copy(isRunningSpeedProbe = true, speedProbeSummary = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = repo.warmSpeedProbe(1_048_576L)
+            val summary = if (res != null) {
+                val (ms, bps) = res
+                val mbps = bps.toDouble() / (1024.0 * 1024.0)
+                String.format(java.util.Locale.US, "1 MB probe: %.1f MB/s in %d ms", mbps, ms)
+            } else {
+                "Speed probe failed (server unreachable)"
+            }
+            _uiState.update { it.copy(isRunningSpeedProbe = false, speedProbeSummary = summary) }
         }
     }
 }

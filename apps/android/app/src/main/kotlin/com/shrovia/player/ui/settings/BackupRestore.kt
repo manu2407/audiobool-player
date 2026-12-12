@@ -3,9 +3,13 @@ package com.shrovia.player.ui.settings
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import com.shrovia.player.ShroviaApp
+import com.shrovia.player.kestrel.KestrelKeys
 import com.shrovia.player.model.Bookmark
 import com.shrovia.player.playback.PlaybackPrepCache
+import com.shrovia.player.playback.PlaybackService
 import com.shrovia.player.playback.PlayerController
+import com.shrovia.player.playback.PlayerRef
 import com.shrovia.player.repository.ShroviaRepository
 import com.shrovia.player.ui.theme.ThemePreset
 import kotlinx.coroutines.Dispatchers
@@ -42,10 +46,20 @@ val BACKED_UP_SETTING_KEYS: List<String> = listOf(
     "audio_bass_boost_strength",
     "theme_preset",
     "library_view_mode",
+    "default_library_tab",
+    "onboarding_completed",
     "media_button_action_single",
     "media_button_action_double",
     "media_button_action_triple",
-    "plugin_enabled_kestrel"
+    "plugin_enabled_kestrel",
+    KestrelKeys.STREAM_DELIVERY_MODE_KEY,
+    KestrelKeys.STREAM_CACHE_CAP_MB_KEY,
+    KestrelKeys.KESTREL_ADVANCED_UI_KEY,
+    KestrelKeys.AUDIO_OFFLOAD_ENABLED_KEY,
+    KestrelKeys.BEDTIME_GUARD_MINUTES_KEY,
+    KestrelKeys.KESTREL_ENDPOINT_KEY,
+    KestrelKeys.KESTREL_LAN_BOOKMARK_KEY,
+    KestrelKeys.KESTREL_TAILSCALE_SHORTCUT_KEY
 )
 
 @Serializable
@@ -91,10 +105,18 @@ internal fun sanitizeRestorableSettings(raw: Map<String, String>): Map<String, S
     val out = linkedMapOf<String, String>()
     for ((key, value) in raw) {
         if (!isRestorableSettingKey(key)) continue
-        out[key] = if (key == "theme_preset" && value !in validThemes) {
-            ThemePreset.MoonlitKingdom.name
-        } else {
-            value
+        out[key] = when (key) {
+            "theme_preset" -> if (value !in validThemes) ThemePreset.MoonlitKingdom.name else value
+            KestrelKeys.STREAM_DELIVERY_MODE_KEY -> KestrelKeys.parseDeliveryMode(value).name
+            KestrelKeys.STREAM_CACHE_CAP_MB_KEY ->
+                (value.toIntOrNull()?.coerceIn(64, 256) ?: KestrelKeys.DEFAULT_STREAM_CACHE_CAP_MB).toString()
+            KestrelKeys.AUDIO_OFFLOAD_ENABLED_KEY ->
+                (value.toBooleanStrictOrNull() ?: true).toString()
+            KestrelKeys.KESTREL_ADVANCED_UI_KEY ->
+                (value.toBooleanStrictOrNull() ?: false).toString()
+            KestrelKeys.BEDTIME_GUARD_MINUTES_KEY ->
+                (value.toIntOrNull()?.coerceAtLeast(0) ?: 0).toString()
+            else -> value
         }
     }
     return out
@@ -384,6 +406,22 @@ suspend fun importBackup(
             }
             repository.setSetting(key, value)
             settings++
+            val app = context.applicationContext as? ShroviaApp
+            when (key) {
+                KestrelKeys.STREAM_DELIVERY_MODE_KEY -> {
+                    app?.chapterCacheManager?.setDeliveryMode(KestrelKeys.parseDeliveryMode(value))
+                }
+                KestrelKeys.STREAM_CACHE_CAP_MB_KEY -> {
+                    value.toIntOrNull()?.let { app?.chapterCacheManager?.updateMaxCapMb(it) }
+                }
+                KestrelKeys.AUDIO_OFFLOAD_ENABLED_KEY -> {
+                    PlaybackService.userOffloadPreference = value.toBooleanStrictOrNull() ?: true
+                    PlayerRef.onRefreshOffloadPolicy?.invoke()
+                }
+                KestrelKeys.BEDTIME_GUARD_MINUTES_KEY -> {
+                    PlayerRef.onBedtimeGuardChanged?.invoke(value.toIntOrNull() ?: 0)
+                }
+            }
         } catch (_: Exception) { }
     }
     try {

@@ -28,13 +28,23 @@ class BackupRestoreTest {
                 "discovery_enabled_master" to "true",
                 "plugin_enabled_librivox" to "true",
                 "bridge_endpoint" to "http://127.0.0.1:9000",
-                "entitlement_active" to "true"
+                "entitlement_active" to "true",
+                "kestrel_stream_delivery_mode" to "BOGUS_MODE",
+                "kestrel_stream_cache_cap_mb" to "16",
+                "kestrel_advanced_ui" to "true",
+                "audio_offload_enabled" to "false",
+                "kestrel_endpoint" to "http://192.168.0.169:8484"
             )
         )
         assertEquals("1.5", cleaned["playback_speed"])
         assertEquals("1.25", cleaned["book_speed_abc"])
         assertEquals("true", cleaned["plugin_enabled_kestrel"])
         assertEquals("MoonlitKingdom", cleaned["theme_preset"])
+        assertEquals("SEGMENTED_30M", cleaned["kestrel_stream_delivery_mode"])
+        assertEquals("64", cleaned["kestrel_stream_cache_cap_mb"])
+        assertEquals("true", cleaned["kestrel_advanced_ui"])
+        assertEquals("false", cleaned["audio_offload_enabled"])
+        assertEquals("http://192.168.0.169:8484", cleaned["kestrel_endpoint"])
         assertFalse(cleaned.containsKey("discovery_enabled_master"))
         assertFalse(cleaned.containsKey("plugin_enabled_librivox"))
         assertFalse(cleaned.containsKey("bridge_endpoint"))

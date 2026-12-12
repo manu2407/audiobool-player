@@ -63,39 +63,37 @@ fun BookCover(
     modifier: Modifier = Modifier
 ) {
     val isHttp = remember(coverPath) {
-        coverPath != null && (coverPath.startsWith("http://") || coverPath.startsWith("https://"))
+        coverPath != null && com.shrovia.player.kestrel.KestrelPlugin.isStreamingUri(coverPath)
     }
-    val hasLocalFile = remember(coverPath) {
-        coverPath != null && !isHttp && File(coverPath).exists()
-    }
-
-    if (isHttp || hasLocalFile) {
-        val model = remember(coverPath, isHttp) {
-            if (isHttp) coverPath else File(coverPath!!)
-        }
-        AsyncImage(
-            model = model,
-            contentDescription = null,
-            modifier = modifier,
-            contentScale = ContentScale.Crop
-        )
-    } else {
-        Box(
-            modifier = modifier.background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        ShroviaTheme.colors.bgElevated,
-                        ShroviaTheme.colors.bgCard
-                    )
+    // No File.exists() gate here: a stat per cover on the composition thread
+    // stutters scrolling (covers usually live on shared/SD storage). Coil
+    // fails soft on a missing file, leaving the placeholder icon visible.
+    Box(
+        modifier = modifier.background(
+            Brush.linearGradient(
+                colors = listOf(
+                    ShroviaTheme.colors.bgElevated,
+                    ShroviaTheme.colors.bgCard
                 )
-            ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.AutoStories,
+            )
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Default.AutoStories,
+            contentDescription = null,
+            tint = ShroviaTheme.colors.accentPrimary.copy(alpha = 0.6f),
+            modifier = Modifier.size(28.dp)
+        )
+        if (coverPath != null) {
+            val model = remember(coverPath, isHttp) {
+                if (isHttp) com.shrovia.player.kestrel.KestrelPlugin.resolveUiCoverModel(coverPath) else File(coverPath)
+            }
+            AsyncImage(
+                model = model,
                 contentDescription = null,
-                tint = ShroviaTheme.colors.accentPrimary.copy(alpha = 0.6f),
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop
             )
         }
     }

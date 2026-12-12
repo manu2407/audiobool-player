@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.shrovia.player.ui.components.ShroviaLogo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -157,33 +158,16 @@ fun ColumnScope.AboutContent(
                 .padding(vertical = ShroviaTheme.spacing.xlarge),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
+            ShroviaLogo(
+                size = 92.dp,
+                contentDescription = "Knock knock",
                 modifier = Modifier
-                    .size(76.dp)
                     .scale(logoGlow)
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                ShroviaTheme.colors.accentSecondary,
-                                ShroviaTheme.colors.accentHero
-                            )
-                        ),
-                        CircleShape
-                    )
-                    .clip(CircleShape)
                     .clickable {
                         logoTaps++
                         if (logoTaps >= 7) unlock(AboutSecret.SEVEN_TAPS)
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.AutoStories,
-                    contentDescription = "Knock knock",
-                    tint = ShroviaTheme.colors.onAccentSecondary,
-                    modifier = Modifier.size(34.dp)
-                )
-            }
+                    }
+            )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = "SHROVIA",

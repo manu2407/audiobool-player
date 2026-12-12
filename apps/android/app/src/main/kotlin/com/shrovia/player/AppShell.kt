@@ -133,11 +133,16 @@ fun ShroviaAppShell(
         if (pendingOpenPlayer.value) {
             val snapshot = appGraph.repository.books.value
             if (playerController.currentBook.value == null && snapshot.isNotEmpty()) {
-                val candidate = snapshot.filter { (it.last_played_at ?: 0L) > 0L }
-                    .maxByOrNull { it.last_played_at ?: 0L }
-                    ?: snapshot.maxByOrNull { it.added_at }
-                    ?: snapshot.firstOrNull()
-                candidate?.let { playerController.loadBook(it) }
+                // If the service is already playing a book (activity/VM was
+                // recreated), adopt it instead of reloading from the DB
+                // snapshot, which would stop live audio and restart paused.
+                if (!playerController.adoptPlayingBookIfPresent()) {
+                    val candidate = snapshot.filter { (it.last_played_at ?: 0L) > 0L }
+                        .maxByOrNull { it.last_played_at ?: 0L }
+                        ?: snapshot.maxByOrNull { it.added_at }
+                        ?: snapshot.firstOrNull()
+                    candidate?.let { playerController.loadBook(it) }
+                }
             }
             navigateToScreen(Screen.Player)
             pendingOpenPlayer.value = false

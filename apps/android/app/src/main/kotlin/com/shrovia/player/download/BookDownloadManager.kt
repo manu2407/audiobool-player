@@ -55,16 +55,17 @@ class BookDownloadManager(
     fun getLocalTrackFile(bookId: String, trackIndex: Int, format: String = "m4b"): File? {
         val dir = getDownloadDir(bookId)
         if (!File(dir, "complete.marker").exists()) return null
-        val trackFile = File(dir, "track_$trackIndex.$format")
-        return if (trackFile.exists()) trackFile else null
+        val preferred = File(dir, "track_$trackIndex.$format")
+        if (preferred.exists() && preferred.length() > 0L) return preferred
+        return dir.listFiles { _, name -> name.startsWith("track_$trackIndex.") }
+            ?.firstOrNull { it.isFile && it.length() > 0L }
     }
 
     fun cancelDownload(bookId: String) {
         workManager.cancelUniqueWork(BookDownloadWorker.workName(bookId))
-        val targetDir = getDownloadDir(bookId)
-        if (targetDir.exists() && !File(targetDir, "complete.marker").exists()) {
-            targetDir.deleteRecursively()
-        }
+        // Keep .part files: cancelling pauses the download and a later tap
+        // resumes via Range/If-Range instead of restarting from zero.
+        // Explicit Remove (removeDownloadById) is what deletes the copy.
         reportState(bookId, DownloadState.Idle)
     }
 

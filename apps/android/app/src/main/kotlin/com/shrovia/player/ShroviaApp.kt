@@ -6,9 +6,17 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.shrovia.player.download.BookDownloadManager
+import com.shrovia.player.kestrel.KestrelKeys
 import com.shrovia.player.playback.AudioEngine
+import com.shrovia.player.playback.ChapterCacheManager
 import com.shrovia.player.playback.PlaybackManager
+import com.shrovia.player.playback.StreamingDiagnostics
 import com.shrovia.player.repository.ShroviaRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -17,6 +25,9 @@ class ShroviaApp : Application(), ImageLoaderFactory {
     companion object {
         @Volatile
         private var sharedClient: OkHttpClient? = null
+
+        @Volatile
+        private var streamingClient: OkHttpClient? = null
 
         fun migrateLegacyDatabaseIfNeeded(filesDir: File): File {
             val target = File(filesDir, "shrovia.sqlite")
@@ -36,13 +47,42 @@ class ShroviaApp : Application(), ImageLoaderFactory {
 
         fun getOrCreateHttpClient(): OkHttpClient {
             return sharedClient ?: synchronized(this) {
-                sharedClient ?: OkHttpClient.Builder()
-                    .connectTimeout(10, TimeUnit.SECONDS)
-                    .readTimeout(20, TimeUnit.SECONDS)
-                    .retryOnConnectionFailure(true)
-                    .build()
-                    .also { sharedClient = it }
+                sharedClient ?: run {
+                    val dispatcher = Dispatcher().apply {
+                        maxRequests = 32
+                        maxRequestsPerHost = 12
+                    }
+                    OkHttpClient.Builder()
+                        .dispatcher(dispatcher)
+                        .connectTimeout(10, TimeUnit.SECONDS)
+                        .readTimeout(20, TimeUnit.SECONDS)
+                        .retryOnConnectionFailure(true)
+                        .build()
+                }.also { sharedClient = it }
             }
+        }
+
+        /**
+         * Streaming child client derived via `.newBuilder()` so it shares the exact
+         * ConnectionPool and Dispatcher while failing fast on dead Wi-Fi/VPN sockets.
+         */
+        fun getOrCreateStreamingHttpClient(): OkHttpClient {
+            return streamingClient ?: synchronized(this) {
+                streamingClient ?: getOrCreateHttpClient().newBuilder()
+                    .callTimeout(0, TimeUnit.SECONDS)
+                    .connectTimeout(4, TimeUnit.SECONDS)
+                    .readTimeout(10, TimeUnit.SECONDS)
+                    .build()
+                    .also { streamingClient = it }
+            }
+        }
+
+        /** Evicts idle/half-open pooled sockets immediately across network handoffs. */
+        fun evictHttpConnections() {
+            try {
+                sharedClient?.connectionPool?.evictAll()
+                streamingClient?.connectionPool?.evictAll()
+            } catch (_: Exception) {}
         }
     }
 
@@ -58,8 +98,13 @@ class ShroviaApp : Application(), ImageLoaderFactory {
     lateinit var downloadManager: BookDownloadManager
         private set
 
+    lateinit var chapterCacheManager: ChapterCacheManager
+        private set
+
     lateinit var graph: AppGraph
         private set
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
@@ -71,7 +116,23 @@ class ShroviaApp : Application(), ImageLoaderFactory {
             File(cacheDir).mkdirs()
         }
 
-        repository = ShroviaRepository(dbPath, cacheDir, sharedHttpClient)
+        repository = ShroviaRepository(dbPath, cacheDir, sharedHttpClient, applicationContext = this)
+        StreamingDiagnostics.init(File(filesDir, "streaming_diagnostics.jsonl"))
+        chapterCacheManager = ChapterCacheManager(
+            context = this,
+            repository = repository,
+            streamingHttpClient = getOrCreateStreamingHttpClient()
+        )
+        appScope.launch {
+            val savedCapMb = repository.getSetting(KestrelKeys.STREAM_CACHE_CAP_MB_KEY)?.toIntOrNull()
+            if (savedCapMb != null && savedCapMb != KestrelKeys.DEFAULT_STREAM_CACHE_CAP_MB) {
+                chapterCacheManager.updateMaxCapMb(savedCapMb)
+            }
+            val savedMode = KestrelKeys.parseDeliveryMode(
+                repository.getSetting(KestrelKeys.STREAM_DELIVERY_MODE_KEY)
+            )
+            chapterCacheManager.setDeliveryMode(savedMode)
+        }
         AudioEngine.init(this, repository)
         playbackManager = PlaybackManager(this)
         downloadManager = BookDownloadManager(this, repository)

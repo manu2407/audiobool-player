@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shrovia.player.ui.components.GlassCard
+import com.shrovia.player.ui.components.ShroviaLogo
 import com.shrovia.player.ui.settings.AboutSecret
 import com.shrovia.player.ui.settings.SECRET_SEARCH_WORDS
 import com.shrovia.player.ui.settings.ShroviaRelease
@@ -293,6 +294,8 @@ internal fun SettingsHub(
                 modifier = Modifier.fillMaxWidth().padding(top = ShroviaTheme.spacing.large, bottom = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                ShroviaLogo(size = 36.dp)
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

@@ -1,5 +1,6 @@
 package com.shrovia.player.playback
 
+import com.shrovia.player.kestrel.StreamDeliveryMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -7,18 +8,16 @@ import org.junit.Test
 class NetworkSpeedometerTest {
 
     @Test
-    fun `fast LAN link gets 3-minute burst window with 1-minute refill hysteresis`() {
-        // 128 kbps audio = 16 KB/s; 5 MB/s LAN (> 300x safety ratio, 12ms RTT)
+    fun `30m segmented mode uses compact RAM window under 12 MiB`() {
         val plan = NetworkSpeedometer.computeBufferPlan(
-            latencyMs = 12L,
-            throughputBps = 5L * 1024L * 1024L,
             streamBitrateKbps = 128L,
             playbackSpeed = 1.0f,
-            isLocalFile = false
+            isLocalFile = false,
+            deliveryMode = StreamDeliveryMode.SEGMENTED_30M
         )
-        assertEquals(SpeedometerTier.LAN_FAST, plan.tier)
-        assertEquals(180_000, plan.maxBufferMs) // 3 minutes target buffer
-        assertEquals(60_000, plan.minBufferMs)  // refill triggered once 2m consumed (1m left)
+        assertEquals(SpeedometerTier.SEGMENTED_30M, plan.tier)
+        assertEquals(120_000, plan.maxBufferMs)
+        assertEquals(30_000, plan.minBufferMs)
         assertEquals(1_500, plan.bufferForPlaybackMs)
         assertEquals(12 * 1024 * 1024, plan.targetBufferBytes)
     }
@@ -27,11 +26,10 @@ class NetworkSpeedometerTest {
     fun `ram ceiling strictly caps high bitrate streams under 12 MiB`() {
         // 1024 kbps PCM/lossless stream at 1.5x speed = 192 KB/s drain -> 12 MiB holds ~64s
         val plan = NetworkSpeedometer.computeBufferPlan(
-            latencyMs = 15L,
-            throughputBps = 20L * 1024L * 1024L,
             streamBitrateKbps = 1024L,
             playbackSpeed = 1.5f,
-            isLocalFile = false
+            isLocalFile = false,
+            deliveryMode = StreamDeliveryMode.LIVE_STREAM
         )
         assertEquals(12 * 1024 * 1024, plan.targetBufferBytes)
         assertTrue(plan.maxBufferMs in 50_000..70_000)
@@ -39,25 +37,22 @@ class NetworkSpeedometerTest {
     }
 
     @Test
-    fun `high RTT or constrained link increases jitter protection and caps max buffer`() {
+    fun `live stream mode holds generous 8-minute network cushion`() {
         val plan = NetworkSpeedometer.computeBufferPlan(
-            latencyMs = 600L,
-            throughputBps = 35_000L,
             streamBitrateKbps = 128L,
             playbackSpeed = 1.0f,
-            isLocalFile = false
+            isLocalFile = false,
+            deliveryMode = StreamDeliveryMode.LIVE_STREAM
         )
-        assertEquals(SpeedometerTier.CONSTRAINED, plan.tier)
-        assertEquals(60_000, plan.maxBufferMs)
-        assertTrue(plan.bufferForPlaybackAfterRebufferMs >= 9_000)
-        assertEquals(10_000, plan.backBufferDurationMs)
+        assertEquals(SpeedometerTier.LIVE_STREAM, plan.tier)
+        assertEquals(480_000, plan.maxBufferMs)
+        assertEquals(180_000, plan.minBufferMs)
+        assertEquals(10_000, plan.bufferForPlaybackAfterRebufferMs)
     }
 
     @Test
     fun `local files use minimal 2 MiB RAM budget`() {
         val plan = NetworkSpeedometer.computeBufferPlan(
-            latencyMs = 0L,
-            throughputBps = 0L,
             streamBitrateKbps = 256L,
             playbackSpeed = 2.0f,
             isLocalFile = true

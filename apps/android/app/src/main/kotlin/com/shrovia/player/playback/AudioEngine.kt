@@ -40,9 +40,13 @@ object AudioEngine {
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var bassBoost: BassBoost? = null
 
-    private var _eqBandCount = 0
-    private var _eqBandRange = 0..0
-    private var _eqFrequencies = IntArray(0)
+    private const val DEFAULT_EQ_BAND_COUNT = 5
+    private val DEFAULT_EQ_RANGE = -1500..1500
+    private val DEFAULT_EQ_FREQUENCIES = intArrayOf(60_000, 230_000, 910_000, 3_600_000, 14_000_000)
+
+    private var _eqBandCount = DEFAULT_EQ_BAND_COUNT
+    private var _eqBandRange = DEFAULT_EQ_RANGE
+    private var _eqFrequencies = DEFAULT_EQ_FREQUENCIES
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -180,20 +184,37 @@ object AudioEngine {
     }
 
     fun onPlayerReady(exoPlayer: ExoPlayer) {
-
+        player = exoPlayer
         exoPlayer.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(sessionId: Int) {
                 if (sessionId != 0 && sessionId != audioSessionId) {
+                    // Effects bound to the old session are dead handles now;
+                    // release them so syncEffectsToPlayer recreates on the new session.
+                    releaseEffects()
                     audioSessionId = sessionId
-                    scope.launch { recreateEffects() }
+                    scope.launch { syncEffectsToPlayer() }
                 }
             }
         })
 
         if (exoPlayer.audioSessionId != 0) {
             audioSessionId = exoPlayer.audioSessionId
-            scope.launch { recreateEffects() }
+            scope.launch { syncEffectsToPlayer() }
         }
+    }
+
+    fun hasActiveEffects(): Boolean {
+        return _eqPreset.value != EqPreset.Flat ||
+            _loudnessEnabled.value ||
+            _bassBoostEnabled.value
+    }
+
+    /**
+     * Releases all hardware AudioEffects immediately (called BEFORE enabling
+     * AudioOffloadPreferences on ExoPlayer so Android HAL allows offload routing).
+     */
+    fun releaseEffectsForOffload() {
+        releaseEffects()
     }
 
     private suspend fun loadSettings() {
@@ -214,49 +235,84 @@ object AudioEngine {
                 _loudnessGain.value = store.getSetting(SETTING_LOUDNESS_GAIN)?.trim()?.toIntOrNull() ?: 0
                 _bassBoostEnabled.value = store.getSetting(SETTING_BASS_BOOST_ENABLED)?.toBoolean() ?: false
                 _bassBoostStrength.value = store.getSetting(SETTING_BASS_BOOST_STRENGTH)?.trim()?.toIntOrNull() ?: 0
+                syncEffectsToPlayer()
+                PlayerRef.onRefreshOffloadPolicy?.invoke()
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to load audio settings", e)
             }
         }
     }
 
-    private suspend fun recreateEffects() {
-        releaseEffects()
-
+    /**
+     * Lazily creates ONLY the enabled AudioEffects and tears down all effects whenever
+     * EQ is Flat and Loudness/BassBoost are disabled (critical for Hardware Audio Offload).
+     */
+    fun syncEffectsToPlayer() {
+        if (!hasActiveEffects()) {
+            releaseEffects()
+            return
+        }
         if (audioSessionId == 0) return
 
+        // Always disable offload before attaching any AudioEffect when active effects exist.
+        PlayerRef.onRefreshOffloadPolicy?.invoke()
+
         try {
-            equalizer = Equalizer(0, audioSessionId)
-            equalizer?.enabled = true
-            _eqBandCount = (equalizer?.numberOfBands ?: 0).toInt()
-            if (_eqBandCount > 0) {
-                val bandLevelRange = equalizer?.bandLevelRange
-                if (bandLevelRange != null) {
-                    _eqBandRange = bandLevelRange[0].toInt()..bandLevelRange[1].toInt()
+            if (_eqPreset.value != EqPreset.Flat) {
+                val eq = equalizer ?: Equalizer(0, audioSessionId).also { equalizer = it }
+                eq.enabled = true
+                _eqBandCount = eq.numberOfBands.toInt()
+                if (_eqBandCount > 0) {
+                    val bandLevelRange = eq.bandLevelRange
+                    if (bandLevelRange != null) {
+                        _eqBandRange = bandLevelRange[0].toInt()..bandLevelRange[1].toInt()
+                    }
+                    _eqFrequencies = IntArray(_eqBandCount) { i -> eq.getCenterFreq(i.toShort()) }
+                    applyEqSettings()
                 }
-                _eqFrequencies = IntArray(_eqBandCount) { i -> equalizer?.getCenterFreq((i).toShort()) ?: 0 }
-                applyEqSettings()
+            } else {
+                equalizer?.run {
+                    enabled = false
+                    release()
+                }
+                equalizer = null
             }
 
-            try {
-                loudnessEnhancer = LoudnessEnhancer(audioSessionId)
-                loudnessEnhancer?.enabled = _loudnessEnabled.value
-                _loudnessGain.value.let { loudnessEnhancer?.setTargetGain(it) }
-            } catch (e: Exception) {
-                Log.w(TAG, "LoudnessEnhancer not available", e)
+            if (_loudnessEnabled.value) {
+                try {
+                    val le = loudnessEnhancer ?: LoudnessEnhancer(audioSessionId).also { loudnessEnhancer = it }
+                    le.enabled = true
+                    le.setTargetGain(_loudnessGain.value)
+                } catch (e: Exception) {
+                    Log.w(TAG, "LoudnessEnhancer not available", e)
+                    loudnessEnhancer = null
+                }
+            } else {
+                loudnessEnhancer?.run {
+                    enabled = false
+                    release()
+                }
                 loudnessEnhancer = null
             }
 
-            try {
-                bassBoost = BassBoost(0, audioSessionId)
-                bassBoost?.enabled = _bassBoostEnabled.value
-                _bassBoostStrength.value.let { bassBoost?.setStrength(it.toShort()) }
-            } catch (e: Exception) {
-                Log.w(TAG, "BassBoost not available", e)
+            if (_bassBoostEnabled.value) {
+                try {
+                    val bb = bassBoost ?: BassBoost(0, audioSessionId).also { bassBoost = it }
+                    bb.enabled = true
+                    bb.setStrength(_bassBoostStrength.value.toShort())
+                } catch (e: Exception) {
+                    Log.w(TAG, "BassBoost not available", e)
+                    bassBoost = null
+                }
+            } else {
+                bassBoost?.run {
+                    enabled = false
+                    release()
+                }
                 bassBoost = null
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to create audio effects", e)
+            Log.e(TAG, "Failed to sync lazy audio effects", e)
             releaseEffects()
         }
     }
@@ -313,7 +369,9 @@ object AudioEngine {
         _eqPreset.value = preset
         scope.launch {
             playbackStore?.setSetting(SETTING_EQ_PRESET, preset.name)
-            if (preset != EqPreset.Custom) {
+            syncEffectsToPlayer()
+            PlayerRef.onRefreshOffloadPolicy?.invoke()
+            if (preset != EqPreset.Custom && preset != EqPreset.Flat) {
                 applyEqSettings()
             }
         }
@@ -323,22 +381,28 @@ object AudioEngine {
         if (index < 0 || index >= _eqBandCount) return
         val clamped = level.coerceIn(_eqBandRange)
         val bands = _eqBands.value.toMutableList()
+        while (bands.size < _eqBandCount) bands.add(0)
         bands[index] = clamped
         _eqBands.value = bands.toIntArray()
-        equalizer?.setBandLevel((index).toShort(), clamped.toShort())
         scope.launch {
             playbackStore?.setSetting(SETTING_EQ_BANDS, _eqBands.value.joinToString(","))
             if (_eqPreset.value != EqPreset.Custom) {
                 _eqPreset.value = EqPreset.Custom
                 playbackStore?.setSetting(SETTING_EQ_PRESET, EqPreset.Custom.name)
             }
+            syncEffectsToPlayer()
+            equalizer?.setBandLevel(index.toShort(), clamped.toShort())
+            PlayerRef.onRefreshOffloadPolicy?.invoke()
         }
     }
 
     fun setLoudnessEnabled(enabled: Boolean) {
         _loudnessEnabled.value = enabled
-        loudnessEnhancer?.enabled = enabled
-        scope.launch { playbackStore?.setSetting(SETTING_LOUDNESS_ENABLED, enabled.toString()) }
+        scope.launch {
+            playbackStore?.setSetting(SETTING_LOUDNESS_ENABLED, enabled.toString())
+            syncEffectsToPlayer()
+            PlayerRef.onRefreshOffloadPolicy?.invoke()
+        }
     }
 
     fun setLoudnessGain(gain: Int) {
@@ -350,8 +414,11 @@ object AudioEngine {
 
     fun setBassBoostEnabled(enabled: Boolean) {
         _bassBoostEnabled.value = enabled
-        bassBoost?.enabled = enabled
-        scope.launch { playbackStore?.setSetting(SETTING_BASS_BOOST_ENABLED, enabled.toString()) }
+        scope.launch {
+            playbackStore?.setSetting(SETTING_BASS_BOOST_ENABLED, enabled.toString())
+            syncEffectsToPlayer()
+            PlayerRef.onRefreshOffloadPolicy?.invoke()
+        }
     }
 
     fun setBassBoostStrength(strength: Int) {
@@ -362,33 +429,48 @@ object AudioEngine {
     }
 
     private fun releaseEffects() {
-        equalizer?.run {
-            enabled = false
-            release()
+        try {
+            equalizer?.run {
+                try { enabled = false } catch (_: Exception) {}
+                try { release() } catch (_: Exception) {}
+            }
+        } catch (_: Exception) {
+        } finally {
             equalizer = null
         }
-        loudnessEnhancer?.run {
-            enabled = false
-            release()
+
+        try {
+            loudnessEnhancer?.run {
+                try { enabled = false } catch (_: Exception) {}
+                try { release() } catch (_: Exception) {}
+            }
+        } catch (_: Exception) {
+        } finally {
             loudnessEnhancer = null
         }
-        bassBoost?.run {
-            enabled = false
-            release()
+
+        try {
+            bassBoost?.run {
+                try { enabled = false } catch (_: Exception) {}
+                try { release() } catch (_: Exception) {}
+            }
+        } catch (_: Exception) {
+        } finally {
             bassBoost = null
         }
-        _eqBandCount = 0
-        _eqBandRange = 0..0
-        _eqFrequencies = IntArray(0)
+    }
+
+    /**
+     * Tears down transient AudioEffect handles when PlaybackService releases its ExoPlayer
+     * without killing the process-wide singleton scopes or persisted settings binding.
+     */
+    fun onPlayerReleased() {
+        releaseEffects()
+        player = null
+        audioSessionId = 0
     }
 
     fun release() {
-        releaseEffects()
-        scope.cancel()
-        storeScope.cancel()
-        player = null
-        audioSessionId = 0
-        context = null
-        playbackStore = null
+        onPlayerReleased()
     }
 }

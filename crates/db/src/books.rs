@@ -84,9 +84,12 @@ ON CONFLICT(book_id) DO UPDATE SET
                 book.is_favorite as i64,
             ],
         )?;
-        if book.file_path.starts_with("http://") || book.file_path.starts_with("https://") {
+        if book.file_path.starts_with("http://")
+            || book.file_path.starts_with("https://")
+            || book.file_path.starts_with("kestrel://")
+        {
             transaction.execute(
-                "DELETE FROM book_files WHERE book_id = ?1 AND (file_path LIKE 'http://%' OR file_path LIKE 'https://%') AND file_path != ?2",
+                "DELETE FROM book_files WHERE book_id = ?1 AND (file_path LIKE 'http://%' OR file_path LIKE 'https://%' OR file_path LIKE 'kestrel://%') AND file_path != ?2",
                 params![book.book_id, book.file_path],
             )?;
         }

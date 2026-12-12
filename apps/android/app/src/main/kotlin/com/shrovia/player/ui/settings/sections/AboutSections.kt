@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.shrovia.player.ui.components.GlassCard
+import com.shrovia.player.ui.components.ShroviaLogo
 import com.shrovia.player.ui.settings.AboutSecret
 import com.shrovia.player.ui.settings.SettingsViewModel
 import com.shrovia.player.ui.settings.ShroviaRelease
@@ -77,6 +78,8 @@ internal fun AboutHelpSection(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            ShroviaLogo(size = 36.dp)
+            Spacer(modifier = Modifier.height(8.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

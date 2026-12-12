@@ -61,9 +61,9 @@ internal fun matchesCategory(
 ): Boolean =
     when (category) {
         LibraryCategory.All -> true
-        LibraryCategory.Local -> (!book.file_path.startsWith("http://") && !book.file_path.startsWith("https://")) ||
+        LibraryCategory.Local -> !com.shrovia.player.kestrel.KestrelPlugin.isStreamingUri(book.file_path) ||
             book.book_id in downloadedIds
-        LibraryCategory.Streaming -> book.file_path.startsWith("http://") || book.file_path.startsWith("https://")
+        LibraryCategory.Streaming -> com.shrovia.player.kestrel.KestrelPlugin.isStreamingUri(book.file_path)
         // Started but not finished: excludes completed books so the two
         // shelves never show the same title.
         LibraryCategory.InProgress -> book.last_played_at != null && !isFinished(book)

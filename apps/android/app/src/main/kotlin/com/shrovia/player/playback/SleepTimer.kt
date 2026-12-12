@@ -38,9 +38,11 @@ class SleepTimer(
     // Fade-out duration: last 10s ramp volume 1.0 → 0.0 via ExoPlayer volume
     private val fadeOutDurationMs = 10_000L
     private val defaultSnoozeMs = 5 * 60 * 1000L // 5 minutes
+    internal val shakeActiveWindowMs = 60_000L
 
     private var sensorManager: SensorManager? = null
     private var accelerometer: Sensor? = null
+    private var isSensorRegistered = false
     private var lastShakeTime = 0L
 
     init {
@@ -52,17 +54,14 @@ class SleepTimer(
 
     fun setShakeToSnoozeEnabled(enabled: Boolean) {
         _shakeToSnoozeEnabled.value = enabled
-        if (!enabled) {
-            unregisterShakeListener()
-        } else if (_mode.value != SleepTimerMode.Off) {
-            registerShakeListener()
-        }
+        syncShakeListenerRegistration()
     }
 
     fun snooze(snoozeMs: Long = defaultSnoozeMs) {
         if (_mode.value == SleepTimerMode.Off) return
         _remainingMs.value += snoozeMs
         setVolume(1.0f) // restore volume if in fading window
+        syncShakeListenerRegistration()
         onSnooze?.invoke(_remainingMs.value)
     }
 
@@ -79,7 +78,7 @@ class SleepTimer(
     }
 
     private fun startTimer() {
-        registerShakeListener()
+        syncShakeListenerRegistration()
         timerJob?.cancel()
         timerJob = scope.launch {
             // Ensure full volume at start of timer
@@ -87,6 +86,7 @@ class SleepTimer(
             while (_remainingMs.value > 0) {
                 delay(500)
                 _remainingMs.value = max(0L, _remainingMs.value - 500)
+                syncShakeListenerRegistration()
                 if (_remainingMs.value <= fadeOutDurationMs) {
                     // Fade logic line — linear ramp 1.0 → 0.0 every 500ms in last 10s
                     val volume = (_remainingMs.value / fadeOutDurationMs.toFloat()).coerceIn(0f, 1f)
@@ -102,24 +102,50 @@ class SleepTimer(
     }
 
     fun cancelTimer() {
-        unregisterShakeListener()
         timerJob?.cancel()
         _mode.value = SleepTimerMode.Off
         _remainingMs.value = 0L
+        syncShakeListenerRegistration()
         setVolume(1.0f)
     }
 
+    internal fun shouldRegisterAccelerometerNow(): Boolean {
+        return isWithinShakeWindow(_mode.value, _shakeToSnoozeEnabled.value, _remainingMs.value, shakeActiveWindowMs)
+    }
+
+    companion object {
+        internal fun isWithinShakeWindow(
+            mode: SleepTimerMode,
+            shakeEnabled: Boolean,
+            remainingMs: Long,
+            windowMs: Long = 60_000L
+        ): Boolean {
+            return mode != SleepTimerMode.Off && shakeEnabled && remainingMs in 1L..windowMs
+        }
+    }
+
+    private fun syncShakeListenerRegistration() {
+        if (shouldRegisterAccelerometerNow()) {
+            registerShakeListener()
+        } else {
+            unregisterShakeListener()
+        }
+    }
+
     private fun registerShakeListener() {
-        if (!_shakeToSnoozeEnabled.value) return
+        if (isSensorRegistered || !_shakeToSnoozeEnabled.value) return
         sensorManager?.let { sm ->
             accelerometer?.let { acc ->
                 sm.registerListener(this, acc, SensorManager.SENSOR_DELAY_UI)
+                isSensorRegistered = true
             }
         }
     }
 
     private fun unregisterShakeListener() {
+        if (!isSensorRegistered) return
         sensorManager?.unregisterListener(this)
+        isSensorRegistered = false
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
