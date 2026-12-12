@@ -18,7 +18,8 @@ Cargo.lock.orig
 Ryan Rimmel/
 
 # Internal docs, agent skills, and local scratch tooling
-docs/
+docs/*
+!docs/JNI_BRIDGE.md
 .opencode/
 .agent/
 .agents/

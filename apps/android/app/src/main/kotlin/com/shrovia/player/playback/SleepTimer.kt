@@ -20,8 +20,7 @@ enum class SleepTimerMode {
 class SleepTimer(
     private val context: Context? = null,
     private val onTimerExpired: () -> Unit,
-    private val setVolume: (Float) -> Unit,
-    private val onSnooze: ((Long) -> Unit)? = null
+    private val setVolume: (Float) -> Unit
 ) : SensorEventListener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var timerJob: Job? = null
@@ -62,7 +61,6 @@ class SleepTimer(
         _remainingMs.value += snoozeMs
         setVolume(1.0f) // restore volume if in fading window
         syncShakeListenerRegistration()
-        onSnooze?.invoke(_remainingMs.value)
     }
 
     fun startCountdown(durationMs: Long) {

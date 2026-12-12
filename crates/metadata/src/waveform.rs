@@ -26,6 +26,37 @@ const SAMPLE_WINDOWS: usize = 512;
 const PACKETS_PER_WINDOW: usize = 8;
 /// Files shorter than this are dense-decoded; sampling saves nothing there.
 const SPARSE_MIN_DURATION_MS: f64 = 20_000.0;
+/// Consecutive packet/decode errors tolerated by the dense scan before it
+/// stops and returns the peaks gathered so far. Isolated corrupt packets
+/// occur in real files, but 64 failures in a row mean a broken stream the
+/// decoder is not advancing through; without a cap such a stream loops
+/// forever producing errors instead of packets.
+const MAX_CONSECUTIVE_DECODE_ERRORS: usize = 64;
+
+/// Counts consecutive decode errors, resetting on a successful decode.
+struct ConsecutiveErrorBudget {
+    consecutive: usize,
+    limit: usize,
+}
+
+impl ConsecutiveErrorBudget {
+    fn new(limit: usize) -> Self {
+        Self {
+            consecutive: 0,
+            limit,
+        }
+    }
+
+    /// Records one error; returns `true` when the budget is exhausted.
+    fn record_error(&mut self) -> bool {
+        self.consecutive += 1;
+        self.consecutive >= self.limit
+    }
+
+    fn record_success(&mut self) {
+        self.consecutive = 0;
+    }
+}
 
 struct Probe {
     reader: Box<dyn FormatReader>,
@@ -117,6 +148,7 @@ pub fn waveform_peaks(path: &Path, format: AudioFormat, bar_count: usize) -> Opt
 fn dense_peaks(probe: &mut Probe, bar_count: usize) -> Option<Vec<f32>> {
     let mut peaks = vec![0.0f32; bar_count];
     let mut saw_audio = false;
+    let mut errors = ConsecutiveErrorBudget::new(MAX_CONSECUTIVE_DECODE_ERRORS);
 
     loop {
         let packet = match probe.reader.next_packet() {
@@ -125,7 +157,12 @@ fn dense_peaks(probe: &mut Probe, bar_count: usize) -> Option<Vec<f32>> {
             Err(SymphoniaError::IoError(_))
             | Err(SymphoniaError::DecodeError(_))
             | Err(SymphoniaError::ResetRequired)
-            | Err(SymphoniaError::Unsupported(_)) => continue,
+            | Err(SymphoniaError::Unsupported(_)) => {
+                if errors.record_error() {
+                    break;
+                }
+                continue;
+            }
             Err(_) => break,
         };
         if packet.track_id != probe.track_id {
@@ -137,9 +174,15 @@ fn dense_peaks(probe: &mut Probe, bar_count: usize) -> Option<Vec<f32>> {
         let frame_ms = packet_ms(probe, packet.pts);
         let decoded = match probe.decoder.decode(&packet) {
             Ok(decoded) => decoded,
-            Err(SymphoniaError::DecodeError(_)) => continue,
+            Err(SymphoniaError::DecodeError(_)) => {
+                if errors.record_error() {
+                    break;
+                }
+                continue;
+            }
             Err(_) => break,
         };
+        errors.record_success();
         saw_audio = true;
 
         let bucket = if probe.total_ms > 0.0 {
@@ -333,6 +376,39 @@ mod tests {
         let edge = peaks[..200].iter().copied().fold(0.0f32, f32::max);
         assert!(mid > 0.5, "middle loud, got {mid}");
         assert!(edge < 0.2, "leading silence quiet, got {edge}");
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn consecutive_error_budget_caps_errors_and_resets_on_success() {
+        let mut budget = ConsecutiveErrorBudget::new(3);
+        assert!(!budget.record_error());
+        assert!(!budget.record_error());
+        assert!(budget.record_error(), "third consecutive error exhausts");
+
+        budget.record_success();
+        assert!(!budget.record_error());
+        assert!(!budget.record_error());
+        budget.record_success();
+        assert!(!budget.record_error());
+    }
+
+    #[test]
+    fn dense_error_cap_constant_is_bounded() {
+        assert_eq!(MAX_CONSECUTIVE_DECODE_ERRORS, 64);
+    }
+
+    #[test]
+    fn corrupt_file_returns_none_instead_of_looping() {
+        let path = std::env::temp_dir().join("audiobool_waveform_corrupt_test.wav");
+        let mut file = File::create(&path).unwrap();
+        file.write_all(b"this is not audio data, just text repeated ")
+            .unwrap();
+        for _ in 0..10_000 {
+            file.write_all(b"garbage-garbage-garbage ").unwrap();
+        }
+        drop(file);
+        assert_eq!(waveform_peaks(&path, AudioFormat::M4b, 32), None);
         std::fs::remove_file(&path).ok();
     }
 }

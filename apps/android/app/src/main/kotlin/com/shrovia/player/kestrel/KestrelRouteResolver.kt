@@ -346,11 +346,6 @@ class KestrelRouteResolver(
         }.sortedWith(compareByDescending<RouteProbeResult> { it.reachable }.thenBy { it.rttMs ?: Long.MAX_VALUE })
     }
 
-    fun resolveHttpUrl(rawUri: String, fallbackEndpoint: String?, token: String?): String {
-        val ep = currentEndpointOrFallback(fallbackEndpoint)
-        return KestrelPlugin.resolveToHttpUrl(rawUri, ep, token)
-    }
-
     fun isCurrentRouteDirectLan(): Boolean {
         val kind = _snapshot.value.routeKind
         return (kind == RouteKind.LAN || kind == RouteKind.LOCAL) && isOnUnmeteredWifi()

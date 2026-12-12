@@ -280,15 +280,6 @@ object KestrelPlugin {
         return "${LOGICAL_SCHEME}books/$cleanId/cover"
     }
 
-    /** Extracts `http(s)://host:port` from a legacy baked Kestrel URL, or null otherwise. */
-    fun extractLegacyEndpoint(rawUri: String?): String? {
-        if (rawUri.isNullOrBlank()) return null
-        if (!rawUri.startsWith("http://") && !rawUri.startsWith("https://")) return null
-        val apiIdx = rawUri.indexOf("/api/v1/books/")
-        if (apiIdx <= 0) return null
-        return cleanEndpoint(rawUri.substring(0, apiIdx))
-    }
-
     /**
      * Normalizes a dirty legacy HTTP stream URL (`http://<old-ip>/api/v1/books/<id>/stream...`)
      * into a route-independent `kestrel://` logical URI.
@@ -527,16 +518,6 @@ object KestrelPlugin {
             null
         }
     }
-
-    /**
-     * Probes `/api/v1/health` with a tight timeout and returns round-trip latency
-     * in milliseconds, or `null` if unreachable / non-2xx.
-     */
-    fun probeHealthRttMs(
-        client: OkHttpClient,
-        endpoint: String,
-        timeoutMs: Long = 1_800L
-    ): Long? = pingEndpoint(client, endpoint, expectedServerId = null, timeoutMs = timeoutMs)?.rttMs
 
     /**
      * Fetches track list for a multi-file audiobook, preserving failure details.

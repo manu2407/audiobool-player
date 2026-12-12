@@ -1,7 +1,6 @@
 package com.shrovia.player.repository
 
 import com.shrovia.player.model.Bookmark
-import com.shrovia.player.model.PlaybackState
 
 interface PlaybackStore {
     suspend fun savePlaybackState(bookId: String, positionMs: Long, durationMs: Long)

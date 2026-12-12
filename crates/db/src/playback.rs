@@ -70,6 +70,7 @@ WHERE book_id = ?1
         position_ms: i64,
         note: Option<&str>,
     ) -> Result<i64, DatabaseError> {
+        let position_ms = position_ms.max(0);
         let now = now_ms();
         self.connection.execute(
             r#"
@@ -126,7 +127,15 @@ ORDER BY position_ms ASC, id ASC
     }
 
     /// Saves the per-book playback speed without creating a fake resume row.
+    ///
+    /// Invalid speeds (non-finite or `<= 0.0`) are clamped to `1.0`; valid
+    /// speeds are stored as-is.
     pub fn save_playback_speed(&mut self, book_id: &str, speed: f64) -> Result<(), DatabaseError> {
+        let speed = if speed.is_finite() && speed > 0.0 {
+            speed
+        } else {
+            1.0
+        };
         self.connection.execute(
             r#"
 UPDATE playback_state

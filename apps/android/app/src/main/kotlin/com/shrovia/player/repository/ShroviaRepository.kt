@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -817,10 +818,6 @@ class ShroviaRepository(
         fetchBooks()
     }
 
-    override suspend fun scanFolder(folderPath: String, cacheDir: String) {
-        // Driven by watcher
-    }
-
     override suspend fun getSelectedFolder(): LibraryFolder? = withContext(Dispatchers.IO) {
         val result = NativeBridge.libraryFolder()
         return@withContext parseResponse<LibraryFolder>(result)
@@ -836,7 +833,7 @@ class ShroviaRepository(
     private fun startWatcher() {
         scope.launch(Dispatchers.IO) {
             getSelectedFolder()?.let { folder ->
-                NativeBridge.startWatchLibrary(folder.path, cacheDir, object : NativeBridge.LibraryWatchCallback {
+                val result = NativeBridge.startWatchLibrary(folder.path, cacheDir, object : NativeBridge.LibraryWatchCallback {
                     override fun onEvent(eventJson: String) {
                         try {
                             val event = json.decodeFromString<LibraryWatchEvent>(eventJson)
@@ -846,6 +843,12 @@ class ShroviaRepository(
                         }
                     }
                 })
+                // parseResponse already logs the Rust error string (ok=false)
+                // or a parse failure; add the folder context here. A failed
+                // watcher must never crash startup, so warn only.
+                if (parseResponse<String>(result) == null) {
+                    Log.w("Shrovia", "startWatchLibrary failed for folder ${folder.path}")
+                }
             }
         }
     }
@@ -974,16 +977,26 @@ class ShroviaRepository(
     }
 
     private inline fun <reified T> parseResponse(jsonStr: String): T? {
-        return try {
-            val response = json.decodeFromString<JsonResponse<T>>(jsonStr)
-            if (response.ok) {
-                response.data
-            } else {
-                null
-            }
+        val response = try {
+            json.decodeFromString<JsonResponse<T>>(jsonStr)
+        } catch (e: SerializationException) {
+            // Malformed envelope or payload from Rust: distinct tag so logcat
+            // searches can separate transport corruption from Rust errors.
+            Log.w("ShroviaJNI", "parseResponse parse failed: ${e::class.simpleName}: ${e.message}")
+            return null
         } catch (e: Exception) {
-            null
+            Log.w(
+                "ShroviaJNI",
+                "parseResponse parse failed (unexpected ${e::class.simpleName}): ${e.message}"
+            )
+            return null
         }
+        if (response.ok) {
+            return response.data
+        }
+        // Rust returned a well-formed error envelope; surface its message.
+        Log.w("Shrovia", "parseResponse ok=false from Rust: ${response.error}")
+        return null
     }
 }
 

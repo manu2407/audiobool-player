@@ -43,7 +43,10 @@ fn embedded_chapters_from<R: Read + Seek>(
         }
         let tag_len = synchsafe_u32(&header[6..10]) as u64;
         let readable_len = tag_len.min(file_len.saturating_sub(10));
-        let mut tag = Vec::with_capacity(10 + readable_len as usize);
+        // Cap the pre-allocation hint: a claimed huge tag in a large file
+        // must not force a huge upfront allocation before any bytes are
+        // read. The vector grows as the tag is actually read.
+        let mut tag = Vec::with_capacity(tag_capacity_hint(readable_len));
         tag.extend_from_slice(header);
         reader.take(readable_len).read_to_end(&mut tag)?;
         return Ok(Some(id3_chapters(&tag)));
@@ -216,6 +219,33 @@ fn decode_utf16(bytes: &[u8]) -> Option<String> {
         .chunks_exact(2)
         .map(|pair| u16::from_le_bytes([pair[0], pair[1]]));
     String::from_utf16(&units.collect::<Vec<_>>()).ok()
+}
+
+/// Upper bound for upfront allocations driven by untrusted length fields.
+const MAX_PREALLOC_BYTES: usize = 1024 * 1024;
+/// Upper bound for upfront sample-vector capacities driven by a declared
+/// sample count before that count is corroborated by the boxes that carry
+/// the samples. Vectors grow to their real size as entries are read.
+const MAX_PREALLOC_SAMPLES: usize = 1024 * 1024;
+
+/// Capacity hint for the whole-ID3-tag buffer: the claimed length capped
+/// at 1 MiB so a hostile header cannot force a giant allocation.
+fn tag_capacity_hint(readable_len: u64) -> usize {
+    readable_len
+        .saturating_add(10)
+        .min(MAX_PREALLOC_BYTES as u64) as usize
+}
+
+/// Chapter start in milliseconds for a QuickTime text-track sample, or
+/// `None` when the timescale is zero or the arithmetic overflows (checked
+/// u64 multiply, then checked conversion to i64). Overflowing chapters are
+/// skipped by the caller rather than wrapping to a bogus timestamp.
+fn chapter_start_ms(edit_offset: u64, sample_start: u64, timescale: u64) -> Option<i64> {
+    if timescale == 0 {
+        return None;
+    }
+    let ms = edit_offset.checked_add(sample_start)?.checked_mul(1000)? / timescale;
+    i64::try_from(ms).ok()
 }
 
 fn synchsafe_u32(bytes: &[u8]) -> u32 {
@@ -413,7 +443,7 @@ fn read_text_track_chapters<R: Read + Seek>(
     }
     let edit_offset = edit_list_media_time(reader, trak)?;
 
-    let mut chapters = Vec::with_capacity(sample_count);
+    let mut chapters = Vec::with_capacity(sample_count.min(MAX_PREALLOC_SAMPLES));
     let mut chunk = 0usize;
     let mut sum_in_chunk = 0u64;
     for i in 0..sample_count {
@@ -432,13 +462,17 @@ fn read_text_track_chapters<R: Read + Seek>(
         } else {
             title
         };
-        let start_ms = ((edit_offset.saturating_add(starts[i]) * 1000) / timescale) as i64;
+        let start_ms = chapter_start_ms(edit_offset, starts[i], timescale);
+        sum_in_chunk = sum_in_chunk.saturating_add(size);
+        // Skip chapters whose start time overflows instead of wrapping.
+        let Some(start_ms) = start_ms else {
+            continue;
+        };
         chapters.push(ParsedChapter {
             title,
             start_ms,
             end_ms: 0, // Filled in by the caller from the next start.
         });
-        sum_in_chunk = sum_in_chunk.saturating_add(size);
     }
     Ok(Some(chapters))
 }
@@ -569,6 +603,31 @@ fn edit_list_media_time<R: Read + Seek>(reader: &mut R, trak: BoxPayload) -> io:
     Ok(0)
 }
 
+/// Total sample count declared by a track's `stbl`/`stts` box, summing only
+/// entries that actually fit in the box payload. `None` when the track has
+/// no `stts` box.
+fn stts_total_samples<R: Read + Seek>(reader: &mut R, stbl: BoxPayload) -> io::Result<Option<u64>> {
+    let Some(stts) = find_box_in(reader, stbl.start, stbl.end, b"stts")? else {
+        return Ok(None);
+    };
+    let payload_len = stts.end.saturating_sub(stts.start);
+    if payload_len < 8 {
+        return Ok(Some(0));
+    }
+    let entry_count = read_u32_at(reader, stts.start + 4)? as u64;
+    // Entries are 8 bytes each; never read beyond the declared payload.
+    let entries_fit = (payload_len - 8) / 8;
+    let effective = entry_count.min(entries_fit);
+    let mut total = 0u64;
+    let mut position = stts.start + 8;
+    for _ in 0..effective {
+        let samples = read_u32_at(reader, position)? as u64;
+        total = total.saturating_add(samples);
+        position += 8;
+    }
+    Ok(Some(total))
+}
+
 /// Reads per-sample byte sizes from a track's `stbl`/`stsz` box.
 fn sample_sizes<R: Read + Seek>(reader: &mut R, stbl: BoxPayload) -> io::Result<(usize, Vec<u32>)> {
     let Some(stsz) = find_box_in(reader, stbl.start, stbl.end, b"stsz")? else {
@@ -583,10 +642,28 @@ fn sample_sizes<R: Read + Seek>(reader: &mut R, stbl: BoxPayload) -> io::Result<
         return Ok((0, Vec::new()));
     }
     let sizes = if uniform > 0 {
-        vec![uniform; count]
+        if count == 0 {
+            return Ok((0, Vec::new()));
+        }
+        // A uniform-size table carries no per-sample bytes to validate the
+        // declared count against, so corroborate it against the track's
+        // `stts` entries (bounded by the actual `stts` payload bytes)
+        // before allocating a vector of that many sizes. Valid chapter
+        // tracks always have `stts` totals equal to the `stsz` count (the
+        // caller already requires the derived starts to match exactly).
+        match stts_total_samples(reader, stbl)? {
+            Some(total) if total == count as u64 => {}
+            _ => return Ok((0, Vec::new())),
+        }
+        let mut sizes = Vec::with_capacity(count.min(MAX_PREALLOC_SAMPLES));
+        sizes.resize(count, uniform);
+        sizes
     } else {
         let table_len = stsz.end.saturating_sub(stsz.start + 12);
-        if table_len < count as u64 * 4 {
+        let Some(table_bytes_needed) = (count as u64).checked_mul(4) else {
+            return Ok((0, Vec::new()));
+        };
+        if table_len < table_bytes_needed {
             return Ok((0, Vec::new()));
         }
         (0..count)
@@ -609,11 +686,18 @@ fn sample_starts<R: Read + Seek>(
     if stts.end.saturating_sub(stts.start) < 8 {
         return Ok(Vec::new());
     }
-    let entry_count = read_u32_at(reader, stts.start + 4)? as usize;
-    if entry_count > 100_000 {
+    let entry_count_raw = read_u32_at(reader, stts.start + 4)? as u64;
+    if entry_count_raw > 100_000 {
         return Ok(Vec::new());
     }
-    let mut starts = Vec::with_capacity(sample_count);
+    // Entries are 8 bytes each; only entries fitting the actual box
+    // payload may be read (the loop's bounds check remains as a guard).
+    let payload_len = stts.end.saturating_sub(stts.start);
+    let entries_fit = payload_len.saturating_sub(8) / 8;
+    let entry_count = entry_count_raw.min(entries_fit) as usize;
+    // Cap the upfront hint: `sample_count` is a declared value, so do not
+    // allocate for all of it before any `stts` entry is read.
+    let mut starts = Vec::with_capacity(sample_count.min(MAX_PREALLOC_SAMPLES));
     let mut time = 0u64;
     let mut position = stts.start + 8;
     for _ in 0..entry_count {
@@ -887,36 +971,74 @@ fn fill_ends(chapters: Vec<ParsedChapter>) -> Vec<ParsedChapter> {
     chapters
 }
 
+/// Maximum container nesting depth descended by the slice-based MP4 box
+/// search. Real MP4 chapter layouts nest at most a handful of levels
+/// (`moov/udta/chpl` is 3; `moov/trak/mdia/minf/stbl` is 5), so 32 leaves
+/// generous headroom while bounding recursion on crafted deeply-nested
+/// boxes that would otherwise overflow the stack.
+const MAX_BOX_DEPTH: usize = 32;
+
+/// Parses one box header at `position` in a byte slice, returning
+/// `(kind, payload_start, payload_end)` with checked arithmetic. Returns
+/// `None` for truncated headers, malformed sizes (< header length), and
+/// boxes whose claimed end runs past the end of the slice -- overflow
+/// yields `None`, never a wrapped position.
+fn slice_box_header(bytes: &[u8], position: usize) -> Option<([u8; 4], usize, usize)> {
+    let header_end = position.checked_add(8)?;
+    let header = bytes.get(position..header_end)?;
+    let mut kind = [0u8; 4];
+    kind.copy_from_slice(header.get(4..8)?);
+    let size32 = u32::from_be_bytes(header.get(0..4)?.try_into().ok()?);
+    match size32 {
+        1 => {
+            // 64-bit size follows the header; the box header is 16 bytes.
+            let extended_end = position.checked_add(16)?;
+            let extended = bytes.get(position.checked_add(8)?..extended_end)?;
+            let size64 = u64::from_be_bytes(extended.try_into().ok()?);
+            if size64 < 16 {
+                return None;
+            }
+            let payload_start = extended_end;
+            let total = usize::try_from(size64).ok()?;
+            let payload_end = position.checked_add(total)?;
+            if payload_end > bytes.len() {
+                return None;
+            }
+            Some((kind, payload_start, payload_end))
+        }
+        0 => {
+            // Size 0 means the box extends to the end of the input.
+            let payload_start = position.checked_add(8)?;
+            Some((kind, payload_start, bytes.len()))
+        }
+        size => {
+            if size < 8 {
+                return None;
+            }
+            let payload_start = position.checked_add(8)?;
+            let payload_end = position.checked_add(size as usize)?;
+            if payload_end > bytes.len() {
+                return None;
+            }
+            Some((kind, payload_start, payload_end))
+        }
+    }
+}
+
 /// Finds the payload of the first box with `kind` at the current level.
 ///
 /// Handles the 64-bit size variant (`size == 1`).
 fn find_box<'a>(bytes: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
     let mut position = 0;
-    while position + 8 <= bytes.len() {
-        let size = u32::from_be_bytes(bytes[position..position + 4].try_into().ok()?) as usize;
-        let box_kind = &bytes[position + 4..position + 8];
-        let header_len = match size {
-            1 => {
-                // 64-bit size follows the header; the box header is 16 bytes.
-                let extended = bytes.get(position + 8..position + 16)?;
-                let size64 = u64::from_be_bytes(extended.try_into().ok()?);
-                position = position.saturating_add(16);
-                size64.saturating_sub(16) as usize
-            }
-            0 => bytes.len().saturating_sub(position),
-            size => {
-                position += 8;
-                size.saturating_sub(8)
-            }
-        };
-        if box_kind == kind {
-            return bytes.get(position..position + header_len);
+    while position < bytes.len() {
+        let (box_kind, payload_start, payload_end) = slice_box_header(bytes, position)?;
+        if &box_kind == kind {
+            return bytes.get(payload_start..payload_end);
         }
-        if header_len == 0 {
-            // Empty box (e.g. a bare 8-byte `free` atom): skip it.
-            continue;
+        if payload_end <= position {
+            return None;
         }
-        position += header_len;
+        position = payload_end;
     }
     None
 }
@@ -925,30 +1047,27 @@ fn find_box<'a>(bytes: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
 /// container boxes along the way (FFmpeg writes chapters as
 /// `moov/udta/chpl`).
 fn find_box_recursive<'a>(bytes: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
+    find_box_recursive_depth(bytes, kind, 0)
+}
+
+fn find_box_recursive_depth<'a>(bytes: &'a [u8], kind: &[u8; 4], depth: usize) -> Option<&'a [u8]> {
     let mut position = 0;
-    while position + 8 <= bytes.len() {
-        let size = u32::from_be_bytes(bytes[position..position + 4].try_into().ok()?) as usize;
-        let box_kind = &bytes[position + 4..position + 8];
-        let (header_len, payload) = match size {
-            1 => {
-                let extended = bytes.get(position + 8..position + 16)?;
-                let size64 = u64::from_be_bytes(extended.try_into().ok()?);
-                (size64.saturating_sub(16) as usize, position + 16)
-            }
-            0 => (bytes.len().saturating_sub(position + 8), position + 8),
-            size => (size.saturating_sub(8), position + 8),
-        };
-        if box_kind == kind {
-            return bytes.get(payload..payload + header_len);
+    while position < bytes.len() {
+        let (box_kind, payload_start, payload_end) = slice_box_header(bytes, position)?;
+        if &box_kind == kind {
+            return bytes.get(payload_start..payload_end);
         }
-        if header_len > 0 {
-            if let Some(child) = bytes.get(payload..payload + header_len) {
-                if let Some(found) = find_box_recursive(child, kind) {
+        if depth < MAX_BOX_DEPTH && payload_end > payload_start {
+            if let Some(child) = bytes.get(payload_start..payload_end) {
+                if let Some(found) = find_box_recursive_depth(child, kind, depth + 1) {
                     return Some(found);
                 }
             }
         }
-        position = payload + header_len;
+        if payload_end <= position {
+            return None;
+        }
+        position = payload_end;
     }
     None
 }
@@ -1609,5 +1728,135 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(chapters.is_empty());
+    }
+
+    #[test]
+    fn tag_capacity_hint_caps_preallocation_at_one_mib() {
+        assert_eq!(tag_capacity_hint(0), 10);
+        assert_eq!(tag_capacity_hint(100), 110);
+        assert_eq!(tag_capacity_hint(u64::MAX), 1024 * 1024);
+        assert_eq!(tag_capacity_hint(64 * 1024 * 1024), 1024 * 1024);
+    }
+
+    #[test]
+    fn chapter_start_ms_uses_checked_arithmetic() {
+        assert_eq!(chapter_start_ms(0, 0, 1000), Some(0));
+        assert_eq!(chapter_start_ms(5000, 2000, 1000), Some(7000));
+        assert_eq!(chapter_start_ms(0, 1500, 1000), Some(1500));
+        // Zero timescale guard.
+        assert_eq!(chapter_start_ms(0, 0, 0), None);
+        // u64 addition / multiplication overflow.
+        assert_eq!(chapter_start_ms(u64::MAX, 1, 1000), None);
+        assert_eq!(chapter_start_ms(u64::MAX / 1000 + 1, 0, 1000), None);
+        // Result fits u64 after the multiply but exceeds i64::MAX
+        // (10^16 * 1000 / 1 = 10^19 > i64::MAX ~= 9.22 * 10^18).
+        assert_eq!(chapter_start_ms(10_000_000_000_000_000, 0, 1), None);
+    }
+
+    fn oversized_extended_box(kind: &[u8; 4], claimed: u64) -> Vec<u8> {
+        let mut boxed = Vec::new();
+        boxed.extend_from_slice(&1_u32.to_be_bytes());
+        boxed.extend_from_slice(kind);
+        boxed.extend_from_slice(&claimed.to_be_bytes());
+        boxed
+    }
+
+    #[test]
+    fn find_box_rejects_oversized_64bit_sizes_without_wrapping() {
+        // Matching kind with a claimed size past the end of the input.
+        let matching = oversized_extended_box(b"moov", u64::MAX);
+        assert_eq!(find_box(&matching, b"moov"), None);
+        assert_eq!(find_box_recursive(&matching, b"moov"), None);
+
+        // Oversized non-matching box in front of a valid box: the walk
+        // must terminate with None instead of wrapping the position.
+        let mut bytes = oversized_extended_box(b"free", u64::MAX);
+        bytes.extend_from_slice(&box_with(b"moov", b"payload"));
+        assert_eq!(find_box(&bytes, b"moov"), None);
+
+        // Ordinary size that runs past the remaining input.
+        let mut short = Vec::new();
+        short.extend_from_slice(&1000_u32.to_be_bytes());
+        short.extend_from_slice(b"moov");
+        short.extend_from_slice(b"tiny");
+        assert_eq!(find_box(&short, b"moov"), None);
+    }
+
+    #[test]
+    fn find_box_supports_extended_and_to_end_sizes() {
+        let extended = extended_box_with(b"moov", b"extended-payload");
+        assert_eq!(find_box(&extended, b"moov"), Some(&b"extended-payload"[..]));
+
+        // size == 0 extends to the end of the input.
+        let mut to_end = Vec::new();
+        to_end.extend_from_slice(&0_u32.to_be_bytes());
+        to_end.extend_from_slice(b"moov");
+        to_end.extend_from_slice(b"rest-of-file");
+        assert_eq!(find_box(&to_end, b"moov"), Some(&b"rest-of-file"[..]));
+        assert_eq!(
+            find_box_recursive(&to_end, b"moov"),
+            Some(&b"rest-of-file"[..])
+        );
+    }
+
+    #[test]
+    fn find_box_recursive_bounds_nesting_depth() {
+        fn nest(depth: usize, innermost: &[u8]) -> Vec<u8> {
+            let mut current = innermost.to_vec();
+            for _ in 0..depth {
+                current = box_with(b"nest", &current);
+            }
+            current
+        }
+        let target = box_with(b"chpl", b"chpl-payload");
+        let shallow = nest(3, &target);
+        assert_eq!(
+            find_box_recursive(&shallow, b"chpl"),
+            Some(&b"chpl-payload"[..])
+        );
+        let deep = nest(40, &target);
+        assert_eq!(find_box_recursive(&deep, b"chpl"), None);
+    }
+
+    fn stsz_uniform_box(uniform: u32, count: u32) -> Vec<u8> {
+        let mut payload = vec![0u8; 4];
+        payload.extend_from_slice(&uniform.to_be_bytes());
+        payload.extend_from_slice(&count.to_be_bytes());
+        box_with(b"stsz", &payload)
+    }
+
+    #[test]
+    fn uniform_sample_sizes_require_a_matching_stts_total() {
+        // Valid: uniform table corroborated by an stts entry total of 3.
+        let bytes = concat_boxes(&[&stsz_uniform_box(42, 3), &stts_box(&[(3, 1000)])]);
+        let stbl = BoxPayload {
+            start: 0,
+            end: bytes.len() as u64,
+        };
+        let mut reader = Cursor::new(bytes.clone());
+        assert_eq!(
+            sample_sizes(&mut reader, stbl).unwrap(),
+            (3, vec![42, 42, 42])
+        );
+
+        // Mismatch: stts totals 2 samples but stsz declares 5. No vector
+        // is allocated for the uncorroborated count.
+        let bytes = concat_boxes(&[&stsz_uniform_box(42, 5), &stts_box(&[(2, 1000)])]);
+        let stbl = BoxPayload {
+            start: 0,
+            end: bytes.len() as u64,
+        };
+        let mut reader = Cursor::new(bytes);
+        assert_eq!(sample_sizes(&mut reader, stbl).unwrap(), (0, Vec::new()));
+
+        // No stts box at all: a chapter track cannot be built, and the
+        // uniform count must not be trusted on its own.
+        let bytes = stsz_uniform_box(42, 3);
+        let stbl = BoxPayload {
+            start: 0,
+            end: bytes.len() as u64,
+        };
+        let mut reader = Cursor::new(bytes);
+        assert_eq!(sample_sizes(&mut reader, stbl).unwrap(), (0, Vec::new()));
     }
 }

@@ -50,10 +50,6 @@ pub enum FingerprintError {
         #[source]
         source: io::Error,
     },
-
-    #[cfg(feature = "tokio")]
-    #[error("fingerprint worker failed: {0}")]
-    Join(String),
 }
 
 /// A content fingerprint: BLAKE3 hex digest of size + head + tail bytes.
@@ -158,15 +154,6 @@ pub fn fingerprint_file(path: &Path) -> Result<Fingerprint, FingerprintError> {
     }
 
     Ok(Fingerprint(hasher.finalize().to_hex().to_string()))
-}
-
-/// Computes a fingerprint without blocking the Tokio runtime thread.
-#[cfg(feature = "tokio")]
-pub async fn fingerprint_file_async(path: &Path) -> Result<Fingerprint, FingerprintError> {
-    let path = path.to_owned();
-    tokio::task::spawn_blocking(move || fingerprint_file(&path))
-        .await
-        .map_err(|error| FingerprintError::Join(error.to_string()))?
 }
 
 /// Reads and hashes exactly `want` bytes from the current position, or fewer

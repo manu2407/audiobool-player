@@ -320,10 +320,6 @@ object StreamingDiagnostics {
         }
     }
 
-    fun updateStorageSummary(storageSummary: StreamStorageSummary) {
-        updateSnapshot { copy(storageSummary = storageSummary) }
-    }
-
     fun updateSeekIndexStatus(status: String) {
         updateSnapshot { copy(seekIndexStatus = status) }
     }

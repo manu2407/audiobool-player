@@ -412,7 +412,12 @@ class ShroviaWidgetProvider : AppWidgetProvider() {
                 val jsonStr = NativeBridge.listBooks()
                 val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
                 val parsed = json.decodeFromString<JsonResponse<List<BookSummary>>>(jsonStr)
-                list = parsed.data ?: emptyList()
+                if (parsed.ok) {
+                    list = parsed.data ?: emptyList()
+                } else {
+                    android.util.Log.w("ShroviaWidget", "listBooks ok=false from Rust: ${parsed.error}")
+                    list = emptyList()
+                }
             } catch (_: Exception) {
             }
         }

@@ -73,15 +73,6 @@ impl LibraryStore {
         })
     }
 
-    /// Returns the current database schema version.
-    pub fn schema_version(&self) -> Result<u32, CoreError> {
-        let database = self
-            .database
-            .lock()
-            .map_err(|_| CoreError::DatabaseLockPoisoned)?;
-        Ok(database.schema_version()?)
-    }
-
     /// Returns all indexed audiobook files ordered by recency and title.
     pub fn list_books(&self) -> Result<Vec<BookSummary>, CoreError> {
         let database = self
@@ -264,6 +255,7 @@ impl LibraryStore {
     }
 
     /// Returns the raw saved playback state for a book.
+    #[cfg(test)]
     pub fn playback_state(&self, book_id: String) -> Result<Option<PlaybackState>, CoreError> {
         let database = self
             .database
@@ -363,6 +355,7 @@ impl LibraryStore {
     }
 
     /// Updates the note on an existing bookmark.
+    #[cfg(test)]
     pub fn update_bookmark_note(&self, id: i64, note: Option<String>) -> Result<(), CoreError> {
         let mut database = self
             .database
@@ -427,29 +420,6 @@ impl LibraryStore {
             .lock()
             .map_err(|_| CoreError::DatabaseLockPoisoned)?;
         Ok(database.all_settings()?)
-    }
-
-    /// Reads a cached live-catalog payload (JSON) by category key.
-    pub fn discovery_cache(&self, category_key: String) -> Result<Option<String>, CoreError> {
-        let database = self
-            .database
-            .lock()
-            .map_err(|_| CoreError::DatabaseLockPoisoned)?;
-        Ok(database.get_discovery_cache(&category_key)?)
-    }
-
-    /// Stores a live-catalog payload (JSON) by category key.
-    pub fn set_discovery_cache(
-        &self,
-        category_key: String,
-        json_data: String,
-    ) -> Result<(), CoreError> {
-        let mut database = self
-            .database
-            .lock()
-            .map_err(|_| CoreError::DatabaseLockPoisoned)?;
-        database.set_discovery_cache(&category_key, &json_data)?;
-        Ok(())
     }
 
     /// Marks or unmarks a book as favorite. Scan upserts preserve the flag.
@@ -693,24 +663,25 @@ fn scan_and_persist_inner(
 
     // Repair old chapterless records outside the database lock so metadata
     // parsing cannot stall cached library reads while a watch scan runs.
-    let repaired_chapters = chapterless_books
-        .into_iter()
-        .filter(|book| !is_remote_uri(&book.file_path))
-        .filter_map(|book| {
-            parse_file(
-                std::path::Path::new(&book.file_path),
-                cache,
-                &book.fingerprint,
-            )
-            .ok()
-            .map(|metadata| {
-                (
-                    book.book_id.clone(),
-                    chapter_records(&book.book_id, metadata.chapters),
-                )
-            })
-        })
-        .collect::<Vec<_>>();
+    let mut repaired_chapters = Vec::new();
+    for book in chapterless_books {
+        if is_cancelled(cancelled) {
+            return Ok(None);
+        }
+        if is_remote_uri(&book.file_path) {
+            continue;
+        }
+        if let Ok(metadata) = parse_file(
+            std::path::Path::new(&book.file_path),
+            cache,
+            &book.fingerprint,
+        ) {
+            repaired_chapters.push((
+                book.book_id.clone(),
+                chapter_records(&book.book_id, metadata.chapters),
+            ));
+        }
+    }
 
     let summary = ScanSummary {
         added_count: scan_result.added.len(),
@@ -761,8 +732,15 @@ fn scan_and_persist_inner(
     let mut database = database
         .lock()
         .map_err(|_| CoreError::DatabaseLockPoisoned)?;
+    // Persist phase is one transaction: any mid-loop error (or a
+    // cancellation return below, which drops the transaction) rolls back
+    // every book/chapter/relocation/removal/state write from this scan.
+    let transaction = database.begin_transaction()?;
 
     for discovered in scan_result.added {
+        if is_cancelled(cancelled) {
+            return Ok(None);
+        }
         let chapters = chapter_records(&discovered.book_id, discovered.chapters);
         let record = BookRecord {
             book_id: discovered.book_id.clone(),
@@ -792,16 +770,25 @@ fn scan_and_persist_inner(
             resume_position_ms: None,
             is_favorite: false,
         };
-        database.upsert_book(&record)?;
-        database.save_chapters(&discovered.book_id, &chapters)?;
+        transaction.upsert_book(&record)?;
+        transaction.save_chapters(&discovered.book_id, &chapters)?;
     }
     for (old_path, new_path, file_size, modified_at) in moved_files {
-        database.relocate_file(&old_path, &new_path, file_size, modified_at)?;
+        if is_cancelled(cancelled) {
+            return Ok(None);
+        }
+        transaction.relocate_file(&old_path, &new_path, file_size, modified_at)?;
     }
     for (book_id, chapters) in repaired_chapters {
-        database.save_chapters(&book_id, &chapters)?;
+        if is_cancelled(cancelled) {
+            return Ok(None);
+        }
+        transaction.save_chapters(&book_id, &chapters)?;
     }
     for removed_path in removed_paths {
+        if is_cancelled(cancelled) {
+            return Ok(None);
+        }
         if is_remote_uri(&removed_path) {
             continue;
         }
@@ -810,24 +797,28 @@ fn scan_and_persist_inner(
             continue;
         }
         if !moved_from.contains(&removed_path) {
-            database.remove_file(&removed_path)?;
+            transaction.remove_file(&removed_path)?;
         }
     }
 
+    if is_cancelled(cancelled) {
+        return Ok(None);
+    }
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis() as i64)
         .unwrap_or(0);
-    database.set_scan_state(&ScanState {
+    transaction.set_scan_state(&ScanState {
         root_path: folder_path,
         last_scan_at: now_ms,
     })?;
     if force_reparse {
-        database.set_setting(
+        transaction.set_setting(
             METADATA_MAPPING_VERSION_KEY,
             &METADATA_MAPPING_VERSION.to_string(),
         )?;
     }
+    transaction.commit()?;
     Ok(Some(summary))
 }
 
@@ -1230,5 +1221,34 @@ mod tests {
             .unwrap();
         assert_eq!(prepared.saved_position_ms, Some(book.duration_ms));
         assert_eq!(prepared.resume_position_ms, Some(book.duration_ms - 15_000));
+    }
+
+    #[test]
+    fn cancelled_scan_persists_nothing_and_returns_none() {
+        let database = Mutex::new(Database::open_in_memory().unwrap());
+        let scan_lock = Mutex::new(());
+        let cancelled = AtomicBool::new(true);
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let temp_dir = std::env::temp_dir().join(format!("shrovia-core-cancel-test-{nonce}"));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+
+        let result = scan_and_persist_cancellable(
+            &database,
+            &scan_lock,
+            temp_dir.to_string_lossy().into_owned(),
+            temp_dir.to_string_lossy().into_owned(),
+            &cancelled,
+        )
+        .unwrap();
+
+        assert!(result.is_none());
+        let database = database.lock().unwrap();
+        assert!(database.list_books().unwrap().is_empty());
+        assert!(database.scan_state().unwrap().is_none());
+        drop(database);
+        std::fs::remove_dir_all(temp_dir).unwrap();
     }
 }

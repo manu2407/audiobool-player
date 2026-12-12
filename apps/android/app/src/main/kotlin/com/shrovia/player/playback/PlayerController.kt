@@ -1127,11 +1127,6 @@ class PlayerController(
         if (_completedBook.value?.book_id == bookId) _completedBook.value = null
     }
 
-    /** Clear one-shot for current book — called when user seeks to start. */
-    fun resetCompletionForCurrent() {
-        _currentBook.value?.let { resetCompletion(it.book_id) }
-    }
-
     suspend fun deleteFinishedBook(appContext: Context, book: BookSummary): Boolean {
         val targetContext = context ?: appContext
         val deleted = withContext(Dispatchers.IO) {

@@ -1,5 +1,5 @@
 use rusqlite::types::Value;
-use rusqlite::{params, OptionalExtension, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use crate::models::{BookRecord, BookSort, ChapterRecord, DatabaseError};
 use crate::Database;
@@ -41,84 +41,7 @@ impl Database {
     /// Inserts or updates one book and its current file record atomically.
     pub fn upsert_book(&mut self, book: &BookRecord) -> Result<(), DatabaseError> {
         let transaction = self.connection.transaction()?;
-        transaction.execute(
-            r#"
-INSERT INTO books (
-    book_id, title, author, album, narrator, series, series_position, publisher, genre,
-    year, description, duration_ms,
-    cover_art_path, added_at, last_played_at, is_favorite
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
-ON CONFLICT(book_id) DO UPDATE SET
-    title = excluded.title,
-    author = excluded.author,
-    album = excluded.album,
-    narrator = excluded.narrator,
-    series = excluded.series,
-    series_position = excluded.series_position,
-    publisher = excluded.publisher,
-    genre = excluded.genre,
-    year = excluded.year,
-    description = excluded.description,
-    duration_ms = excluded.duration_ms,
-    cover_art_path = COALESCE(excluded.cover_art_path, books.cover_art_path),
-    added_at = MIN(books.added_at, excluded.added_at),
-    last_played_at = COALESCE(excluded.last_played_at, books.last_played_at),
-    is_favorite = books.is_favorite
-"#,
-            params![
-                book.book_id,
-                book.title,
-                book.author,
-                book.album,
-                book.narrator,
-                book.series,
-                book.series_position,
-                book.publisher,
-                book.genre,
-                book.year,
-                book.description,
-                book.duration_ms,
-                book.cover_art_path,
-                book.added_at,
-                book.last_played_at,
-                book.is_favorite as i64,
-            ],
-        )?;
-        if book.file_path.starts_with("http://")
-            || book.file_path.starts_with("https://")
-            || book.file_path.starts_with("kestrel://")
-        {
-            transaction.execute(
-                "DELETE FROM book_files WHERE book_id = ?1 AND (file_path LIKE 'http://%' OR file_path LIKE 'https://%' OR file_path LIKE 'kestrel://%') AND file_path != ?2",
-                params![book.book_id, book.file_path],
-            )?;
-        }
-        transaction.execute(
-            r#"
-INSERT INTO book_files (
-    file_path, book_id, fingerprint, format, bitrate, sample_rate,
-    file_size, modified_at
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-ON CONFLICT(file_path) DO UPDATE SET
-    book_id = excluded.book_id,
-    fingerprint = excluded.fingerprint,
-    format = excluded.format,
-    bitrate = excluded.bitrate,
-    sample_rate = excluded.sample_rate,
-    file_size = excluded.file_size,
-    modified_at = excluded.modified_at
-"#,
-            params![
-                book.file_path,
-                book.book_id,
-                book.fingerprint,
-                book.format,
-                book.bitrate_kbps,
-                book.sample_rate_hz,
-                book.file_size,
-                book.modified_at,
-            ],
-        )?;
+        upsert_book_conn(&transaction, book)?;
         transaction.commit()?;
         Ok(())
     }
@@ -141,18 +64,7 @@ ON CONFLICT(file_path) DO UPDATE SET
         modified_at: i64,
     ) -> Result<(), DatabaseError> {
         let transaction = self.connection.transaction()?;
-        transaction.execute(
-            "DELETE FROM book_files WHERE file_path = ?1",
-            params![new_path],
-        )?;
-        transaction.execute(
-            r#"
-UPDATE book_files
-SET file_path = ?1, file_size = ?2, modified_at = ?3
-WHERE file_path = ?4
-"#,
-            params![new_path, file_size, modified_at, old_path],
-        )?;
+        relocate_file_conn(&transaction, old_path, new_path, file_size, modified_at)?;
         transaction.commit()?;
         Ok(())
     }
@@ -228,10 +140,7 @@ WHERE file_path = ?4
     /// Removes a file while retaining the orphaned book row as a tombstone.
     pub fn remove_file(&mut self, file_path: &str) -> Result<(), DatabaseError> {
         let transaction = self.connection.transaction()?;
-        transaction.execute(
-            "DELETE FROM book_files WHERE file_path = ?1",
-            params![file_path],
-        )?;
+        remove_file_conn(&transaction, file_path)?;
         transaction.commit()?;
         Ok(())
     }
@@ -243,26 +152,7 @@ WHERE file_path = ?4
         chapters: &[ChapterRecord],
     ) -> Result<(), DatabaseError> {
         let transaction = self.connection.transaction()?;
-        transaction.execute("DELETE FROM chapters WHERE book_id = ?1", params![book_id])?;
-        {
-            let mut insert = transaction.prepare_cached(
-                r#"
-INSERT INTO chapters (
-    chapter_id, book_id, title, start_ms, end_ms, chapter_index
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-"#,
-            )?;
-            for ch in chapters {
-                insert.execute(params![
-                    ch.chapter_id,
-                    ch.book_id,
-                    ch.title,
-                    ch.start_ms,
-                    ch.end_ms,
-                    ch.chapter_index as i64,
-                ])?;
-            }
-        }
+        save_chapters_conn(&transaction, book_id, chapters)?;
         transaction.commit()?;
         Ok(())
     }
@@ -326,6 +216,161 @@ ORDER BY chapter_index ASC
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(DatabaseError::from)
     }
+}
+
+/// Connection-level variant of [`Database::upsert_book`] for use inside a
+/// caller-managed transaction (see `Database::begin_transaction`).
+pub(crate) fn upsert_book_conn(
+    connection: &Connection,
+    book: &BookRecord,
+) -> Result<(), DatabaseError> {
+    connection.execute(
+        r#"
+INSERT INTO books (
+    book_id, title, author, album, narrator, series, series_position, publisher, genre,
+    year, description, duration_ms,
+    cover_art_path, added_at, last_played_at, is_favorite
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+ON CONFLICT(book_id) DO UPDATE SET
+    title = excluded.title,
+    author = excluded.author,
+    album = excluded.album,
+    narrator = excluded.narrator,
+    series = excluded.series,
+    series_position = COALESCE(excluded.series_position, books.series_position),
+    publisher = excluded.publisher,
+    genre = excluded.genre,
+    year = excluded.year,
+    description = excluded.description,
+    duration_ms = excluded.duration_ms,
+    cover_art_path = COALESCE(excluded.cover_art_path, books.cover_art_path),
+    added_at = MIN(books.added_at, excluded.added_at),
+    last_played_at = COALESCE(excluded.last_played_at, books.last_played_at),
+    is_favorite = books.is_favorite
+"#,
+        params![
+            book.book_id,
+            book.title,
+            book.author,
+            book.album,
+            book.narrator,
+            book.series,
+            book.series_position,
+            book.publisher,
+            book.genre,
+            book.year,
+            book.description,
+            book.duration_ms,
+            book.cover_art_path,
+            book.added_at,
+            book.last_played_at,
+            book.is_favorite as i64,
+        ],
+    )?;
+    if book.file_path.starts_with("http://")
+        || book.file_path.starts_with("https://")
+        || book.file_path.starts_with("kestrel://")
+    {
+        connection.execute(
+                "DELETE FROM book_files WHERE book_id = ?1 AND (file_path LIKE 'http://%' OR file_path LIKE 'https://%' OR file_path LIKE 'kestrel://%') AND file_path != ?2",
+                params![book.book_id, book.file_path],
+            )?;
+    }
+    connection.execute(
+        r#"
+INSERT INTO book_files (
+    file_path, book_id, fingerprint, format, bitrate, sample_rate,
+    file_size, modified_at
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+ON CONFLICT(file_path) DO UPDATE SET
+    book_id = excluded.book_id,
+    fingerprint = excluded.fingerprint,
+    format = excluded.format,
+    bitrate = excluded.bitrate,
+    sample_rate = excluded.sample_rate,
+    file_size = excluded.file_size,
+    modified_at = excluded.modified_at
+"#,
+        params![
+            book.file_path,
+            book.book_id,
+            book.fingerprint,
+            book.format,
+            book.bitrate_kbps,
+            book.sample_rate_hz,
+            book.file_size,
+            book.modified_at,
+        ],
+    )?;
+    Ok(())
+}
+
+/// Connection-level variant of [`Database::relocate_file`].
+pub(crate) fn relocate_file_conn(
+    connection: &Connection,
+    old_path: &str,
+    new_path: &str,
+    file_size: i64,
+    modified_at: i64,
+) -> Result<(), DatabaseError> {
+    connection.execute(
+        "DELETE FROM book_files WHERE file_path = ?1",
+        params![new_path],
+    )?;
+    connection.execute(
+        r#"
+UPDATE book_files
+SET file_path = ?1, file_size = ?2, modified_at = ?3
+WHERE file_path = ?4
+"#,
+        params![new_path, file_size, modified_at, old_path],
+    )?;
+    Ok(())
+}
+
+/// Connection-level variant of [`Database::remove_file`].
+pub(crate) fn remove_file_conn(
+    connection: &Connection,
+    file_path: &str,
+) -> Result<(), DatabaseError> {
+    connection.execute(
+        "DELETE FROM book_files WHERE file_path = ?1",
+        params![file_path],
+    )?;
+    Ok(())
+}
+
+/// Connection-level variant of [`Database::save_chapters`].
+pub(crate) fn save_chapters_conn(
+    connection: &Connection,
+    book_id: &str,
+    chapters: &[ChapterRecord],
+) -> Result<(), DatabaseError> {
+    connection.execute("DELETE FROM chapters WHERE book_id = ?1", params![book_id])?;
+    {
+        let mut insert = connection.prepare_cached(
+            r#"
+INSERT INTO chapters (
+    chapter_id, book_id, title, start_ms, end_ms, chapter_index
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+"#,
+        )?;
+        for ch in chapters {
+            // The `book_id` parameter wins over `ch.book_id`: rows are
+            // deleted for the parameter book, so inserting the record's id
+            // would move chapters to a different book after deleting this
+            // book's chapters.
+            insert.execute(params![
+                ch.chapter_id,
+                book_id,
+                ch.title,
+                ch.start_ms,
+                ch.end_ms,
+                ch.chapter_index as i64,
+            ])?;
+        }
+    }
+    Ok(())
 }
 
 fn book_from_row(row: &Row<'_>) -> rusqlite::Result<BookRecord> {

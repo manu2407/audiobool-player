@@ -153,8 +153,16 @@ fn parse_cue_timestamp(ts: &str) -> Option<i64> {
     let minutes: i64 = parts[0].parse().ok()?;
     let seconds: i64 = parts[1].parse().ok()?;
     let frames: i64 = parts[2].parse().ok()?; // 75 frames per second
+    if minutes < 0 || seconds < 0 || frames < 0 {
+        return None;
+    }
 
-    let total_ms = (minutes * 60 + seconds) * 1000 + (frames * 1000 / 75);
+    // Checked arithmetic: absurd timestamps overflow instead of wrapping.
+    let total_ms = minutes
+        .checked_mul(60)?
+        .checked_add(seconds)?
+        .checked_mul(1000)?
+        .checked_add(frames.checked_mul(1000)? / 75)?;
     Some(total_ms)
 }
 
@@ -185,13 +193,27 @@ pub fn parse_openbook_sidecar(content: &str) -> Vec<ParsedChapter> {
     for (i, ch) in chapters.into_iter().enumerate() {
         let title = ch.title.unwrap_or_else(|| format!("Chapter {}", i + 1));
         let start_ms = ch.start.unwrap_or(0);
-        let end_ms = ch.end.unwrap_or_else(|| {
-            if let Some(dur) = ch.duration {
-                start_ms + dur
-            } else {
-                start_ms
-            }
-        });
+        if start_ms < 0 {
+            continue;
+        }
+        let end_ms = match ch.end {
+            Some(end) => end,
+            None => match ch.duration {
+                Some(dur) => {
+                    if dur < 0 {
+                        continue;
+                    }
+                    match start_ms.checked_add(dur) {
+                        Some(end) => end,
+                        None => continue,
+                    }
+                }
+                None => start_ms,
+            },
+        };
+        if end_ms < 0 {
+            continue;
+        }
         result.push(ParsedChapter {
             title,
             start_ms,
@@ -232,13 +254,24 @@ fn parse_standard_timestamp(ts: &str) -> Option<i64> {
         2 => {
             let mm: i64 = parts[0].parse().ok()?;
             let ss: i64 = parts[1].parse().ok()?;
-            Some((mm * 60 + ss) * 1000)
+            if mm < 0 || ss < 0 {
+                return None;
+            }
+            Some(mm.checked_mul(60)?.checked_add(ss)?.checked_mul(1000)?)
         }
         3 => {
             let hh: i64 = parts[0].parse().ok()?;
             let mm: i64 = parts[1].parse().ok()?;
             let ss: i64 = parts[2].parse().ok()?;
-            Some(((hh * 3600) + (mm * 60) + ss) * 1000)
+            if hh < 0 || mm < 0 || ss < 0 {
+                return None;
+            }
+            Some(
+                hh.checked_mul(3600)?
+                    .checked_add(mm.checked_mul(60)?)?
+                    .checked_add(ss)?
+                    .checked_mul(1000)?,
+            )
         }
         _ => None,
     }
@@ -252,12 +285,19 @@ fn build_chapter_spans(raw: Vec<(String, i64)>, total_duration_ms: i64) -> Vec<P
     let mut result = Vec::with_capacity(raw.len());
     for i in 0..raw.len() {
         let (title, start_ms) = raw[i].clone();
+        if start_ms < 0 {
+            continue;
+        }
         let end_ms = if i + 1 < raw.len() {
             raw[i + 1].1
         } else if total_duration_ms > start_ms {
             total_duration_ms
         } else {
-            start_ms + 60_000
+            match start_ms.checked_add(60_000) {
+                Some(end) => end,
+                // Overflow: skip this chapter instead of wrapping its end.
+                None => continue,
+            }
         };
 
         result.push(ParsedChapter {
@@ -334,5 +374,67 @@ TRACK 02 AUDIO
         assert_eq!(chapters[2].title, "Chapter 2: The Discovery");
         assert_eq!(chapters[2].start_ms, 3600000);
         assert_eq!(chapters[2].end_ms, 7200000);
+    }
+
+    #[test]
+    fn cue_timestamps_reject_overflow_and_negative_components() {
+        assert_eq!(parse_cue_timestamp("9223372036854775807:00:00"), None);
+        assert_eq!(parse_cue_timestamp("-1:00:00"), None);
+        assert_eq!(parse_cue_timestamp("00:-5:00"), None);
+        assert_eq!(parse_cue_timestamp("00:00:00"), Some(0));
+        assert_eq!(parse_cue_timestamp("01:30:75"), Some(91_000));
+
+        // An overflowing INDEX line is skipped; neighbouring chapters remain.
+        let cue =
+            "TITLE \"A\"\nINDEX 01 00:00:00\nTITLE \"B\"\nINDEX 01 9223372036854775807:00:00\n";
+        let chapters = parse_cue_sidecar(cue, 600_000);
+        assert_eq!(chapters.len(), 1);
+        assert_eq!(chapters[0].title, "A");
+    }
+
+    #[test]
+    fn standard_timestamps_reject_overflow_and_negative_components() {
+        assert_eq!(parse_standard_timestamp("9223372036854775807:00"), None);
+        assert_eq!(parse_standard_timestamp("9223372036854775807:00:00"), None);
+        assert_eq!(parse_standard_timestamp("-1:00"), None);
+        assert_eq!(parse_standard_timestamp("01:-1:00"), None);
+        assert_eq!(parse_standard_timestamp("25:00"), Some(1_500_000));
+        assert_eq!(parse_standard_timestamp("01:00:00"), Some(3_600_000));
+    }
+
+    #[test]
+    fn libby_overflow_lines_are_skipped_but_valid_lines_remain() {
+        let libby = "00:00:00 Intro\n9223372036854775807:00:00 Bogus\n00:10:00 Second\n";
+        let chapters = parse_libby_sidecar(libby, 3_600_000);
+        assert_eq!(chapters.len(), 2);
+        assert_eq!(chapters[0].title, "Intro");
+        assert_eq!(chapters[1].title, "Second");
+        assert_eq!(chapters[1].start_ms, 600_000);
+    }
+
+    #[test]
+    fn openbook_overflow_and_negative_chapters_are_skipped() {
+        let json = r#"{
+  "chapters": [
+    {"title": "Valid", "start": 0, "end": 60000},
+    {"title": "OverflowEnd", "start": 9223372036854775807, "duration": 1},
+    {"title": "NegativeStart", "start": -5, "end": 60000},
+    {"title": "NegativeDuration", "start": 60000, "duration": -1},
+    {"title": "NegativeEnd", "start": 60000, "end": -1},
+    {"title": "AlsoValid", "start": 60000, "duration": 60000}
+  ]
+}"#;
+        let chapters = parse_openbook_sidecar(json);
+        let titles: Vec<&str> = chapters.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, ["Valid", "AlsoValid"]);
+        assert_eq!(chapters[1].end_ms, 120_000);
+    }
+
+    #[test]
+    fn build_chapter_spans_skips_last_chapter_whose_end_overflows() {
+        let chapters =
+            build_chapter_spans(vec![("A".to_string(), 0), ("B".to_string(), i64::MAX)], 0);
+        assert_eq!(chapters.len(), 1);
+        assert_eq!(chapters[0].title, "A");
     }
 }

@@ -26,17 +26,6 @@ impl AudioFormat {
             AudioFormat::Opus => "opus",
         }
     }
-
-    /// File extensions this format maps to, without the leading dot.
-    pub fn extensions(self) -> &'static [&'static str] {
-        match self {
-            AudioFormat::Mp3 => &["mp3"],
-            AudioFormat::M4b => &["m4b"],
-            AudioFormat::M4a => &["m4a"],
-            AudioFormat::Mp4 => &["mp4"],
-            AudioFormat::Opus => &["opus"],
-        }
-    }
 }
 
 /// Detects the audio format from a path's file extension (case-insensitive).

@@ -29,7 +29,6 @@ interface LibraryRepository {
         offset: Long
     ): List<BookSummary>
     suspend fun fetchChapters(bookId: String): List<Chapter>
-    suspend fun scanFolder(folderPath: String, cacheDir: String)
     suspend fun getSelectedFolder(): LibraryFolder?
     suspend fun setSelectedFolder(folder: LibraryFolder)
     fun dispose()

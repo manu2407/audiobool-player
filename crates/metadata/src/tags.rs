@@ -123,12 +123,6 @@ fn non_empty(value: Option<&str>) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Convenience: probes a file with lofty and extracts standard tags.
-///
-/// Used by tests and by callers that only need tag-level information.
-pub fn probe(path: &Path) -> Result<TaggedFile, lofty::error::LoftyError> {
-    lofty::read_from_path(path)
-}
 #[cfg(test)]
 mod tests {
     use super::*;

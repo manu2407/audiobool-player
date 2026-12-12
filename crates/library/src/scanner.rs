@@ -807,4 +807,50 @@ mod tests {
             .collect();
         assert_eq!(formats, ["mp3", "m4b", "m4a", "mp4", "opus"]);
     }
+
+    #[test]
+    fn hidden_root_folder_is_scanned() {
+        if !fixtures_exist() {
+            return;
+        }
+        let dir = temp_dir("hiddenroot");
+        // The selected root itself is a hidden directory; depth-0 entries
+        // are exempt from hidden-dir pruning, so its books must be found.
+        let hidden_root = dir.path().join(".hidden-library");
+        std::fs::create_dir(&hidden_root).unwrap();
+        copy_fixture(&hidden_root, "tagged_book.mp3", "book.mp3");
+
+        let result = scan_folder(&hidden_root, dir.path(), &[], None).unwrap();
+        assert_eq!(result.added.len(), 1);
+        assert!(result.added[0].file_path.ends_with("book.mp3"));
+        assert!(result.failures.is_empty());
+    }
+
+    #[test]
+    fn scan_failures_suppress_removals_of_missing_prior_files() {
+        if !fixtures_exist() {
+            return;
+        }
+        let dir = temp_dir("failuresuppress");
+        let kept = copy_fixture(dir.path(), "tagged_book.mp3", "kept.mp3");
+
+        let first = scan_folder(dir.path(), dir.path(), &[], None).unwrap();
+        assert_eq!(first.added.len(), 1);
+        let prior = prior_from_books(&first.added);
+
+        // The known file disappears and a broken candidate appears: the
+        // failure means the tree could not be read cleanly, so the prior
+        // file must NOT be reported removed this scan.
+        std::fs::remove_file(&kept).unwrap();
+        copy_fixture(dir.path(), "garbage.mp3", "garbage.mp3");
+
+        let second = scan_folder(dir.path(), dir.path(), &prior, None).unwrap();
+        assert_eq!(second.failures.len(), 1);
+        assert!(second.added.is_empty());
+        assert!(
+            second.removed.is_empty(),
+            "failures present => removed must be empty, got {:?}",
+            second.removed
+        );
+    }
 }

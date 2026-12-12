@@ -45,14 +45,8 @@ data class M4bError(
     val fix: String? = null
 )
 
-@Serializable
-data class M4bResult(
-    val ok: Boolean = false,
-    val bytes: Long = 0
-)
-
 object M4bToolBridge {
-    val isAvailable: Boolean
+    private val isAvailable: Boolean
         get() = M4bTool.isLoaded
 
     private val json = Json {
@@ -120,13 +114,4 @@ object M4bToolBridge {
         }
     }
 
-    fun extractCover(input: String, output: String): Boolean {
-        if (!isAvailable) return false
-        return try {
-            val raw = M4bTool.extractCover(input, output)
-            json.decodeFromString<M4bResult>(raw).ok
-        } catch (t: Throwable) {
-            false
-        }
-    }
 }

@@ -761,3 +761,188 @@ fn explain_query_plan_uses_v12_indexes_for_list_books() {
         "unexpected temp B-tree in plan:\n{joined}"
     );
 }
+
+#[test]
+fn now_ms_pre_epoch_helper_returns_zero() {
+    // A system clock set before the Unix epoch must yield 0, not panic.
+    // The wall clock cannot be rewound in a test, so exercise the extracted
+    // helper with a genuine pre-epoch duration error.
+    let future = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+    let pre_epoch = std::time::SystemTime::now().duration_since(future);
+    assert!(pre_epoch.is_err());
+    assert_eq!(ms_since_unix_epoch(pre_epoch), 0);
+    assert_eq!(
+        ms_since_unix_epoch(Ok(std::time::Duration::from_millis(1500))),
+        1500
+    );
+    assert!(now_ms() > 0);
+}
+
+#[test]
+fn series_position_is_preserved_when_reupserted_with_none() {
+    let mut database = Database::open_in_memory().unwrap();
+    let mut book = sample_book();
+    book.series_position = Some(2.5);
+    database.upsert_book(&book).unwrap();
+    assert_eq!(database.list_books().unwrap()[0].series_position, Some(2.5));
+
+    let mut without_position = book.clone();
+    without_position.series_position = None;
+    database.upsert_book(&without_position).unwrap();
+    assert_eq!(
+        database.list_books().unwrap()[0].series_position,
+        Some(2.5),
+        "None on re-add must preserve the stored series_position"
+    );
+
+    let mut with_new_position = book.clone();
+    with_new_position.series_position = Some(3.0);
+    database.upsert_book(&with_new_position).unwrap();
+    assert_eq!(
+        database.list_books().unwrap()[0].series_position,
+        Some(3.0),
+        "Some on re-add must update the stored series_position"
+    );
+}
+
+#[test]
+fn save_chapters_uses_parameter_book_id_over_record_book_id() {
+    let mut database = Database::open_in_memory().unwrap();
+    let mut one = sample_book();
+    one.book_id = "param-book".into();
+    one.file_path = "/library/param.m4b".into();
+    database.upsert_book(&one).unwrap();
+    let mut two = sample_book();
+    two.book_id = "record-book".into();
+    two.file_path = "/library/record.m4b".into();
+    database.upsert_book(&two).unwrap();
+
+    database
+        .save_chapters(
+            "param-book",
+            &[ChapterRecord {
+                chapter_id: "param-book-ch-0".into(),
+                // Mismatched on purpose: the parameter must win.
+                book_id: "record-book".into(),
+                title: "Moved Chapter".into(),
+                start_ms: 0,
+                end_ms: 60_000,
+                chapter_index: 0,
+            }],
+        )
+        .unwrap();
+
+    let param_chapters = database.list_chapters("param-book").unwrap();
+    assert_eq!(param_chapters.len(), 1);
+    assert_eq!(param_chapters[0].book_id, "param-book");
+    assert!(database.list_chapters("record-book").unwrap().is_empty());
+}
+
+#[test]
+fn add_bookmark_clamps_negative_position_to_zero() {
+    let mut database = Database::open_in_memory().unwrap();
+    let book = sample_book();
+    database.upsert_book(&book).unwrap();
+
+    database
+        .add_bookmark(&book.book_id, -42, Some("before start"))
+        .unwrap();
+    let bookmarks = database.list_bookmarks(&book.book_id).unwrap();
+    assert_eq!(bookmarks.len(), 1);
+    assert_eq!(bookmarks[0].position_ms, 0);
+}
+
+#[test]
+fn save_playback_speed_clamps_invalid_speeds_to_one() {
+    let mut database = Database::open_in_memory().unwrap();
+    let book = sample_book();
+    database.upsert_book(&book).unwrap();
+    database
+        .save_playback_state(&PlaybackRecord {
+            book_id: book.book_id.clone(),
+            position_ms: 1_000,
+            duration_ms: book.duration_ms,
+            updated_at: 1,
+        })
+        .unwrap();
+
+    for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -1.5, 0.0] {
+        database
+            .save_playback_speed(&book.book_id, invalid)
+            .unwrap();
+        assert_eq!(
+            database.playback_speed(&book.book_id).unwrap(),
+            1.0,
+            "invalid speed {invalid} must be clamped to 1.0"
+        );
+    }
+
+    database.save_playback_speed(&book.book_id, 1.75).unwrap();
+    assert_eq!(database.playback_speed(&book.book_id).unwrap(), 1.75);
+}
+
+fn sample_chapter(chapter_id: &str, book_id: &str, index: usize) -> ChapterRecord {
+    ChapterRecord {
+        chapter_id: chapter_id.to_string(),
+        book_id: book_id.to_string(),
+        title: format!("Chapter {index}"),
+        start_ms: (index as i64) * 60_000,
+        end_ms: (index as i64 + 1) * 60_000,
+        chapter_index: index,
+    }
+}
+
+#[test]
+fn transaction_rolls_back_everything_on_failing_save_chapters() {
+    let mut database = Database::open_in_memory().unwrap();
+    {
+        let transaction = database.begin_transaction().unwrap();
+        transaction.upsert_book(&sample_book()).unwrap();
+        transaction
+            .set_scan_state(&ScanState {
+                root_path: "/library".to_string(),
+                last_scan_at: 123,
+            })
+            .unwrap();
+        // Duplicate chapter_id violates the PK on the second insert,
+        // failing the save mid-transaction.
+        let result = transaction.save_chapters(
+            "book-1",
+            &[
+                sample_chapter("dup-chapter", "book-1", 0),
+                sample_chapter("dup-chapter", "book-1", 1),
+            ],
+        );
+        assert!(result.is_err());
+        // Transaction dropped here without commit: full rollback.
+    }
+    assert!(database.list_books().unwrap().is_empty());
+    assert!(database.scan_state().unwrap().is_none());
+    assert!(database.list_chapters("book-1").unwrap().is_empty());
+}
+
+#[test]
+fn transaction_commits_all_writes_together() {
+    let mut database = Database::open_in_memory().unwrap();
+    let transaction = database.begin_transaction().unwrap();
+    transaction.upsert_book(&sample_book()).unwrap();
+    transaction
+        .save_chapters("book-1", &[sample_chapter("book-1-ch-0", "book-1", 0)])
+        .unwrap();
+    transaction
+        .set_scan_state(&ScanState {
+            root_path: "/library".to_string(),
+            last_scan_at: 456,
+        })
+        .unwrap();
+    transaction.set_setting("k", "v").unwrap();
+    transaction.commit().unwrap();
+
+    assert_eq!(database.list_books().unwrap().len(), 1);
+    assert_eq!(database.list_chapters("book-1").unwrap().len(), 1);
+    assert_eq!(
+        database.scan_state().unwrap().unwrap().root_path,
+        "/library"
+    );
+    assert_eq!(database.setting("k").unwrap().as_deref(), Some("v"));
+}

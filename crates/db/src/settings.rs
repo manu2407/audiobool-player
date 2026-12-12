@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::models::{DatabaseError, ScanState};
 use crate::{now_ms, Database};
@@ -8,17 +8,7 @@ use crate::{now_ms, Database};
 impl Database {
     /// Saves the selected library folder and its scan timestamp.
     pub fn set_scan_state(&mut self, state: &ScanState) -> Result<(), DatabaseError> {
-        self.connection.execute(
-            r#"
-INSERT INTO library_scan_state (id, root_path, last_scan_at)
-VALUES (1, ?1, ?2)
-ON CONFLICT(id) DO UPDATE SET
-    root_path = excluded.root_path,
-    last_scan_at = excluded.last_scan_at
-"#,
-            params![state.root_path, state.last_scan_at],
-        )?;
-        Ok(())
+        set_scan_state_conn(&self.connection, state)
     }
 
     /// Returns the selected library folder, if one has been saved.
@@ -40,17 +30,7 @@ ON CONFLICT(id) DO UPDATE SET
 
     /// Sets one global settings value, upserting on conflict.
     pub fn set_setting(&mut self, key: &str, value: &str) -> Result<(), DatabaseError> {
-        self.connection.execute(
-            r#"
-INSERT INTO settings (key, value, updated_at)
-VALUES (?1, ?2, ?3)
-ON CONFLICT(key) DO UPDATE SET
-    value = excluded.value,
-    updated_at = excluded.updated_at
-"#,
-            params![key, value, now_ms()],
-        )?;
-        Ok(())
+        set_setting_conn(&self.connection, key, value)
     }
 
     /// Returns one global settings value, if set.
@@ -77,4 +57,41 @@ ON CONFLICT(key) DO UPDATE SET
         }
         Ok(map)
     }
+}
+
+/// Connection-level variant of [`Database::set_scan_state`].
+pub(crate) fn set_scan_state_conn(
+    connection: &Connection,
+    state: &ScanState,
+) -> Result<(), DatabaseError> {
+    connection.execute(
+        r#"
+INSERT INTO library_scan_state (id, root_path, last_scan_at)
+VALUES (1, ?1, ?2)
+ON CONFLICT(id) DO UPDATE SET
+    root_path = excluded.root_path,
+    last_scan_at = excluded.last_scan_at
+"#,
+        params![state.root_path, state.last_scan_at],
+    )?;
+    Ok(())
+}
+
+/// Connection-level variant of [`Database::set_setting`].
+pub(crate) fn set_setting_conn(
+    connection: &Connection,
+    key: &str,
+    value: &str,
+) -> Result<(), DatabaseError> {
+    connection.execute(
+        r#"
+INSERT INTO settings (key, value, updated_at)
+VALUES (?1, ?2, ?3)
+ON CONFLICT(key) DO UPDATE SET
+    value = excluded.value,
+    updated_at = excluded.updated_at
+"#,
+        params![key, value, now_ms()],
+    )?;
+    Ok(())
 }
