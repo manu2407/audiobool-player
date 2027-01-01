@@ -22,8 +22,8 @@ class AboutSecretsTest {
 
     @Test
     fun `release identity is v0-6 alpha Sravana`() {
-        assertEquals("0.6.0-alpha.3", ShroviaRelease.VERSION_NAME)
-        assertEquals(27, ShroviaRelease.VERSION_CODE)
+        assertEquals("0.6.4", ShroviaRelease.VERSION_NAME)
+        assertEquals(30, ShroviaRelease.VERSION_CODE)
         assertEquals("Sravana", ShroviaRelease.VERSION_CODENAME)
         assertTrue(ShroviaRelease.VERSION_LABEL.contains("0.6"))
         assertTrue(ShroviaRelease.VERSION_LABEL.contains("Sravana"))

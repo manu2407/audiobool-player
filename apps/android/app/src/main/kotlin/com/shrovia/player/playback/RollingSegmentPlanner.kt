@@ -43,7 +43,6 @@ object RollingSegmentPlanner {
     const val SEGMENT_DURATION_MS = 30L * 60L * 1000L      // 30 minutes per logical segment
     const val MIN_FUTURE_CACHE_MS = 20L * 60L * 1000L      // 20 minutes urgency floor
     const val TARGET_FUTURE_CACHE_MS = 40L * 60L * 1000L   // 40 minutes target horizon
-    const val HIGH_WATER_CACHE_MS = 60L * 60L * 1000L      // 60 minutes cap
     const val MAX_SEGMENT_RETRIES = 18
 
     fun buildSegments(

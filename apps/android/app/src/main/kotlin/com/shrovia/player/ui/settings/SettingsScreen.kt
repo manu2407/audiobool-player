@@ -40,19 +40,13 @@ fun SettingsScreen(
     onEqualizerClick: () -> Unit = {},
     onEnhancementsClick: () -> Unit = {},
     onMediaButtonsClick: () -> Unit = {},
-    onPaywallClick: () -> Unit = {},
-    onDonateClick: () -> Unit = {},
-    onWhyProClick: () -> Unit = {},
     onStatsClick: () -> Unit = {},
     onBackupClick: () -> Unit = {},
     onRestoreClick: () -> Unit = {},
-    isProForAudio: Boolean = true,
     onShowChapterMarksChanged: ((Boolean) -> Unit)? = null,
     onSkipSilenceDefaultChanged: ((Boolean) -> Unit)? = null,
     booksForCleanup: List<BookSummary> = emptyList(),
     onCleanupRescan: () -> Unit = {},
-    onOpenSleepTimer: () -> Unit = {},
-    onOpenBookmarks: () -> Unit = {},
     onReplayOnboarding: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()

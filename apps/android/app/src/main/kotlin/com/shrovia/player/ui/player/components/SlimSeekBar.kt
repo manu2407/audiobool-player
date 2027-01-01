@@ -7,6 +7,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
@@ -42,7 +44,10 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shrovia.player.model.Chapter
+import com.shrovia.player.ui.theme.ShroviaSprings
 import com.shrovia.player.ui.theme.ShroviaTheme
+import com.shrovia.player.ui.theme.rememberReducedMotion
+import com.shrovia.player.ui.theme.rememberShroviaHaptics
 
 /**
  * Slim 4dp seekbar with a smooth gliding fill. Scrubbing updates locally and
@@ -71,7 +76,21 @@ fun SlimSeekBar(
     var dragFraction by remember { mutableFloatStateOf(Float.NaN) }
     var returningFrom by remember { mutableFloatStateOf(Float.NaN) }
     var lastChapterIndex by remember { mutableStateOf(-1) }
-    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val interactionDragged by interactionSource.collectIsDraggedAsState()
+    val isDragging = interactionDragged || !dragFraction.isNaN()
+    val reducedMotion = rememberReducedMotion()
+    val haptics = rememberShroviaHaptics()
+    val thumbScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.35f else 1.0f,
+        animationSpec = if (reducedMotion) tween(0) else ShroviaSprings.SpongeRebound,
+        label = "seekThumbScale"
+    )
+    val trackThicknessDp by animateFloatAsState(
+        targetValue = if (isDragging) 7f else 4f,
+        animationSpec = if (reducedMotion) tween(0) else ShroviaSprings.SpongeRebound,
+        label = "seekTrackThickness"
+    )
     val textMeasurer = rememberTextMeasurer()
     val bubbleColor = ShroviaTheme.colors.bgGlass
     val bubbleBorderColor = ShroviaTheme.colors.borderColor
@@ -134,7 +153,7 @@ fun SlimSeekBar(
                             val curMs = (startFraction * durationMs).toLong()
                             lastChapterIndex = chapters.indexOfLast { it.start_ms <= curMs }
                         }
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        haptics.lightTick()
                     },
                     onDrag = { change, _ ->
                         val newFraction = (change.position.x / size.width).coerceIn(0f, 1f)
@@ -143,7 +162,7 @@ fun SlimSeekBar(
                             val curTargetMs = (newFraction * durationMs).toLong()
                             val curChapIdx = chapters.indexOfLast { it.start_ms <= curTargetMs }
                             if (curChapIdx != -1 && curChapIdx != lastChapterIndex && lastChapterIndex != -1) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                haptics.lightTick()
                             }
                             lastChapterIndex = curChapIdx
                         }
@@ -163,7 +182,7 @@ fun SlimSeekBar(
     ) {
         val width = size.width
         val centerY = size.height / 2f
-        val stroke = 4.dp.toPx()
+        val stroke = trackThicknessDp.dp.toPx()
         val radius = CornerRadius(stroke / 2f, stroke / 2f)
 
         // Track
@@ -209,12 +228,12 @@ fun SlimSeekBar(
         // Knob
         drawCircle(
             color = knobColor.copy(alpha = 0.20f),
-            radius = stroke * 2.4f,
+            radius = stroke * 2.1f * thumbScale,
             center = Offset(fillEnd, centerY)
         )
         drawCircle(
             color = knobColor,
-            radius = stroke * 1.35f,
+            radius = stroke * 1.25f * thumbScale,
             center = Offset(fillEnd, centerY)
         )
 

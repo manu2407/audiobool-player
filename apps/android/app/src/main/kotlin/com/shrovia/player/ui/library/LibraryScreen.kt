@@ -25,6 +25,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,6 +64,8 @@ import com.shrovia.player.ui.library.components.BookDetailsSheet
 import com.shrovia.player.ui.library.components.LibraryPullToRefresh
 import com.shrovia.player.ui.library.components.LibraryShimmer
 import com.shrovia.player.ui.theme.ShroviaTheme
+import com.shrovia.player.ui.theme.frostedGlassPill
+import com.shrovia.player.ui.theme.rememberShroviaHaptics
 import kotlinx.coroutines.launch
 
 @Composable
@@ -107,6 +110,10 @@ fun LibraryScreen(
     val completedBook by playerController?.completedBook?.collectAsStateWithLifecycle() ?: remember { mutableStateOf<BookSummary?>(null) }
     LaunchedEffect(completedBook) {
         val book = completedBook ?: return@LaunchedEffect
+        if (com.shrovia.player.kestrel.KestrelPlugin.isStreamingUri(book.file_path)) {
+            playerController?.consumeCompleted()
+            return@LaunchedEffect
+        }
         val sizeMb = book.file_size / (1024 * 1024)
         // Show "Finished — free 940 MB?" prompt with Delete/Cancel actions
         val result = snackbarHostState.showSnackbar(
@@ -183,6 +190,7 @@ fun LibraryScreen(
             onDownloadClick = downloadManager?.let { mgr -> { mgr.downloadBook(book) } },
             onCancelDownloadClick = downloadManager?.let { mgr -> { mgr.cancelDownload(book.book_id) } },
             onRemoveDownloadClick = downloadManager?.let { mgr -> { mgr.removeDownload(book) } },
+            onToggleFinishedClick = { viewModel.setFinished(book, !isFinished(book)) },
             loadBookDetails = { viewModel.fetchBookDetails(it) }
         )
     }
@@ -198,13 +206,8 @@ fun LibraryScreen(
                     isAddGated = isAddGated,
                     bookCount = uiState.books.size,
                     filteredCount = uiState.filteredBooks.size,
-                    isFiltering = uiState.searchQuery.isNotBlank() || uiState.category != LibraryCategory.All,
+                    isFiltering = uiState.searchQuery.isNotBlank(),
                     totalBytes = totalBytes
-                )
-
-                CategoryFilterChips(
-                    currentCategory = uiState.category,
-                    onCategoryChanged = viewModel::onCategoryChanged
                 )
 
                 if (showWhyProCard) {
@@ -265,7 +268,8 @@ fun LibraryScreen(
                                     category = uiState.category,
                                     onClearSearch = { viewModel.onSearchQueryChanged("") },
                                     onSeeAll = onSeeAll,
-                                    downloadedBookIds = downloadedBookIds
+                                    downloadedBookIds = downloadedBookIds,
+                                    downloadManager = downloadManager
                                 )
                             }
                         }
@@ -433,199 +437,89 @@ private fun LibraryHeader(
     isFiltering: Boolean = false,
     totalBytes: Long = 0L
 ) {
-    var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
-    val focusRequester = remember { FocusRequester() }
-
-    LaunchedEffect(isSearchExpanded) {
-        if (isSearchExpanded) {
-            focusRequester.requestFocus()
-        }
-    }
+    val haptics = rememberShroviaHaptics()
 
     Column(modifier = Modifier.padding(horizontal = ShroviaTheme.spacing.large)) {
         Spacer(modifier = Modifier.height(ShroviaTheme.spacing.medium))
 
-        if (isSearchExpanded || searchQuery.isNotEmpty()) {
-            // Expanded search mode spanning the top bar
-            Row(
+        // 1. Clean Root Header: "Library" on left, [📁] [👤] on right
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Library",
+                style = ShroviaTheme.typography.serifTitle,
+                color = ShroviaTheme.colors.textPrimary,
+                modifier = Modifier.weight(1f)
+            )
+
+            Surface(
+                onClick = {
+                    haptics.lightTick()
+                    onFolderClick()
+                },
+                shape = CircleShape,
+                color = Color.Transparent,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .size(40.dp)
+                    .frostedGlassPill(shape = CircleShape, active = isAddGated)
             ) {
-                IconButton(
-                    onClick = {
-                        isSearchExpanded = false
-                        onSearchQueryChanged("")
-                    },
-                    modifier = Modifier.size(40.dp)
-                ) {
+                Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Default.ArrowBack,
-                        contentDescription = "Close search",
-                        tint = ShroviaTheme.colors.textPrimary,
-                        modifier = Modifier.size(20.dp)
+                        imageVector = Icons.Default.FolderOpen,
+                        contentDescription = if (isAddGated) "Pro locked — multi-folder" else "Choose folder",
+                        tint = if (isAddGated) ShroviaTheme.colors.textMuted else ShroviaTheme.colors.textSecondary,
+                        modifier = Modifier.size(18.dp)
                     )
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-                BasicTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchQueryChanged,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                        .focusRequester(focusRequester),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = ShroviaTheme.colors.textPrimary
-                    ),
-                    singleLine = true,
-                    cursorBrush = SolidColor(ShroviaTheme.colors.accentPrimary),
-                    decorationBox = { innerTextField ->
+                    if (isAddGated) {
                         Box(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(ShroviaTheme.shapes.pill))
-                                .background(ShroviaTheme.colors.bgCard)
-                                .border(
-                                    BorderStroke(1.dp, ShroviaTheme.colors.borderColor),
-                                    RoundedCornerShape(ShroviaTheme.shapes.pill)
-                                )
-                                .padding(horizontal = 14.dp),
-                            contentAlignment = Alignment.CenterStart
+                                .align(Alignment.TopEnd)
+                                .offset(x = 2.dp, y = (-2).dp)
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(ShroviaTheme.colors.accentSecondary),
+                            contentAlignment = Alignment.Center
                         ) {
-                            if (searchQuery.isEmpty()) {
-                                Text(
-                                    text = "Search books, authors, chapters...",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = ShroviaTheme.colors.textMuted
-                                )
-                            }
-                            innerTextField()
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = ShroviaTheme.colors.onAccentSecondary,
+                                modifier = Modifier.size(9.dp)
+                            )
                         }
-                    }
-                )
-                if (searchQuery.isNotEmpty()) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    IconButton(
-                        onClick = { onSearchQueryChanged("") },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Clear search",
-                            tint = ShroviaTheme.colors.textSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
                     }
                 }
             }
-        } else {
-            // Default top bar: Library title on left, Search button in center, actions on right
-            Row(
+            Spacer(modifier = Modifier.width(ShroviaTheme.spacing.small))
+            Surface(
+                onClick = {
+                    haptics.lightTick()
+                    onProfileClick()
+                },
+                shape = CircleShape,
+                color = Color.Transparent,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .size(40.dp)
+                    .frostedGlassPill(shape = CircleShape, active = false)
             ) {
-                Text(
-                    text = "Library",
-                    style = ShroviaTheme.typography.serifTitle,
-                    color = ShroviaTheme.colors.textPrimary
-                )
-
-                // Refined centered search button
-                Surface(
-                    onClick = { isSearchExpanded = true },
-                    shape = RoundedCornerShape(ShroviaTheme.shapes.pill),
-                    color = ShroviaTheme.colors.bgCard,
-                    border = BorderStroke(1.dp, ShroviaTheme.colors.borderColor),
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 10.dp)
-                        .height(38.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "Search",
-                            tint = ShroviaTheme.colors.textMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Search...",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ShroviaTheme.colors.textMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Surface(
-                    onClick = onFolderClick,
-                    shape = CircleShape,
-                    color = ShroviaTheme.colors.bgCard,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isAddGated) ShroviaTheme.colors.accentSecondary.copy(alpha = 0.45f)
-                        else ShroviaTheme.colors.borderColor
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Person,
+                        contentDescription = "Profile",
+                        tint = ShroviaTheme.colors.textSecondary,
+                        modifier = Modifier.size(20.dp)
                     )
-                ) {
-                    Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.FolderOpen,
-                            contentDescription = if (isAddGated) "Pro locked — multi-folder" else "Choose folder",
-                            tint = if (isAddGated) ShroviaTheme.colors.textMuted else ShroviaTheme.colors.textSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        if (isAddGated) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 2.dp, y = (-2).dp)
-                                    .size(16.dp)
-                                    .clip(CircleShape)
-                                    .background(ShroviaTheme.colors.accentSecondary),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Lock,
-                                    contentDescription = null,
-                                    tint = ShroviaTheme.colors.onAccentSecondary,
-                                    modifier = Modifier.size(9.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.width(ShroviaTheme.spacing.small))
-                Surface(
-                    onClick = onProfileClick,
-                    shape = CircleShape,
-                    color = ShroviaTheme.colors.bgCard,
-                    border = BorderStroke(1.dp, ShroviaTheme.colors.borderColor)
-                ) {
-                    Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Person,
-                            contentDescription = "Profile",
-                            tint = ShroviaTheme.colors.textMuted,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
                 }
             }
         }
 
-        // Storage header — "X books • Y GB total".
+        // Storage subtitle — "175 of 191 books • 144.1 GB total"
         if (bookCount > 0) {
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = if (isFiltering) {
                     "$filteredCount of $bookCount ${if (bookCount == 1) "book" else "books"} • ${formatFileSize(totalBytes)} total"
@@ -638,6 +532,65 @@ private fun LibraryHeader(
                 overflow = TextOverflow.Ellipsis
             )
         }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Full-width frosted glass search bar
+        val searchShape = RoundedCornerShape(ShroviaTheme.shapes.pill)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp)
+                .frostedGlassPill(shape = searchShape, active = searchQuery.isNotEmpty())
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.Search,
+                contentDescription = "Search",
+                tint = ShroviaTheme.colors.textMuted,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (searchQuery.isEmpty()) {
+                    Text(
+                        text = "Search books, authors, series...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ShroviaTheme.colors.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChanged,
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = MaterialTheme.typography.bodySmall.copy(
+                        color = ShroviaTheme.colors.textPrimary
+                    ),
+                    singleLine = true,
+                    cursorBrush = SolidColor(ShroviaTheme.colors.accentPrimary)
+                )
+            }
+            if (searchQuery.isNotEmpty()) {
+                IconButton(
+                    onClick = { onSearchQueryChanged("") },
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Clear search",
+                        tint = ShroviaTheme.colors.textSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
     }
 }
 
@@ -687,7 +640,8 @@ private fun LibraryContent(
     category: LibraryCategory = LibraryCategory.All,
     onClearSearch: () -> Unit = {},
     onSeeAll: () -> Unit = {},
-    downloadedBookIds: Set<String> = emptySet()
+    downloadedBookIds: Set<String> = emptySet(),
+    downloadManager: com.shrovia.player.download.BookDownloadManager? = null
 ) {
     // Continue Listening: sync with playback history (most recently played first),
     // and if a new novel is added, ensure it appears first so user can immediately jump in.
@@ -723,13 +677,17 @@ private fun LibraryContent(
     }
 
     var selectedSeries by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(category) {
-        if (category != LibraryCategory.Streaming) selectedSeries = null
-    }
 
-    if (category == LibraryCategory.Streaming && searchQuery.isBlank()) {
-        val groupedSeries = remember(filteredBooks) {
-            filteredBooks
+    if (searchQuery.isBlank()) {
+        var seriesSortMode by rememberSaveable { mutableStateOf(SeriesSortMode.Recent) }
+        var showSeriesSortSheet by remember { mutableStateOf(false) }
+        var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+        var downloadedOnly by rememberSaveable { mutableStateOf(false) }
+        var seriesListMode by rememberSaveable { mutableStateOf(false) }
+        var localSortAZ by rememberSaveable { mutableStateOf(true) }
+
+        val allSeries = remember(books, downloadedBookIds) {
+            books
                 .filter { !it.series.isNullOrBlank() }
                 .groupBy { it.series!!.trim() }
                 .entries
@@ -740,20 +698,89 @@ private fun LibraryContent(
                             { it.title.lowercase() }
                         )
                     )
-                    Triple(name, ordered, ordered.sumOf { it.duration_ms })
+                    SeriesCatalogGroup(
+                        name = name,
+                        books = ordered,
+                        totalDurationMs = ordered.sumOf { it.duration_ms },
+                        lastPlayedAt = ordered.maxOfOrNull { it.last_played_at ?: 0L } ?: 0L,
+                        addedAt = ordered.maxOfOrNull { it.added_at } ?: 0L,
+                        hasFavorite = ordered.any { it.is_favorite },
+                        hasDownloaded = ordered.any {
+                            !com.shrovia.player.kestrel.KestrelPlugin.isStreamingUri(it.file_path) ||
+                                it.book_id in downloadedBookIds
+                        },
+                        isActive = ordered.any {
+                            val pos = it.resume_position_ms ?: 0L
+                            pos > 0L && (it.duration_ms <= 0L || pos < (it.duration_ms * 0.95).toLong())
+                        },
+                        hasUnfinished = ordered.any {
+                            it.duration_ms <= 0L || (it.resume_position_ms ?: 0L) < (it.duration_ms * 0.95).toLong()
+                        }
+                    )
                 }
-                .sortedBy { it.first.lowercase() }
-        }
-        val standaloneBooks = remember(filteredBooks) {
-            filteredBooks.filter { it.series.isNullOrBlank() }
         }
 
+        val recentSeriesOrdered = remember(allSeries) {
+            allSeries.sortedWith(
+                compareByDescending<SeriesCatalogGroup> { it.lastPlayedAt }
+                    .thenByDescending { it.addedAt }
+                    .thenBy { it.name.lowercase() }
+            )
+        }
+
+        val localSingleBooks = remember(books, downloadedBookIds) {
+            books
+                .filter {
+                    it.series.isNullOrBlank() && (
+                        !com.shrovia.player.kestrel.KestrelPlugin.isStreamingUri(it.file_path) ||
+                            it.book_id in downloadedBookIds
+                        )
+                }
+                .sortedWith(
+                    compareByDescending<BookSummary> { it.last_played_at ?: 0L }
+                        .thenByDescending { it.added_at }
+                        .thenBy { it.title.lowercase() }
+                )
+        }
+
+        val groupedSeries = remember(allSeries) {
+            allSeries.map { Triple(it.name, it.books, it.totalDurationMs) }
+                .sortedBy { it.first.lowercase() }
+        }
         val activeSeriesEntry = selectedSeries?.let { sel ->
             groupedSeries.find { it.first.equals(sel, ignoreCase = true) }
         }
 
         if (activeSeriesEntry != null) {
             val (seriesName, seriesBooks, totalDur) = activeSeriesEntry
+            var seriesFilter by remember { mutableStateOf("All") }
+            var seriesSortReversed by remember { mutableStateOf(false) }
+            var showFilterMenu by remember { mutableStateOf(false) }
+
+            val activeBook = remember(seriesBooks) {
+                seriesBooks
+                    .filter { (it.resume_position_ms ?: 0L) > 0L }
+                    .maxByOrNull { it.last_played_at ?: 0L }
+                    ?: seriesBooks.first()
+            }
+            val activeIndex = seriesBooks.indexOfFirst { it.book_id == activeBook.book_id }.coerceAtLeast(0)
+            val activePos = (activeBook.resume_position_ms ?: 0L).coerceAtLeast(0L)
+            val activeRem = (activeBook.duration_ms - activePos).coerceAtLeast(0L)
+            val orderedSeriesBooks = remember(seriesBooks, seriesSortReversed, seriesFilter) {
+                val base = if (seriesSortReversed) seriesBooks.reversed() else seriesBooks
+                when (seriesFilter) {
+                    "In Progress" -> base.filter {
+                        val pos = it.resume_position_ms ?: 0L
+                        pos > 0L && (it.duration_ms <= 0L || pos < (it.duration_ms * 0.95).toLong())
+                    }
+                    "Completed" -> base.filter {
+                        it.duration_ms > 0L && (it.resume_position_ms ?: 0L) >= (it.duration_ms * 0.95).toLong()
+                    }
+                    "Unplayed" -> base.filter { (it.resume_position_ms ?: 0L) <= 0L }
+                    else -> base
+                }
+            }
+
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = ShroviaTheme.glass.playerBar),
@@ -764,7 +791,8 @@ private fun LibraryContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = ShroviaTheme.spacing.large, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Surface(
                             onClick = { selectedSeries = null },
@@ -773,42 +801,202 @@ private fun LibraryContent(
                             border = BorderStroke(1.dp, ShroviaTheme.colors.borderColor)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ArrowBack,
                                     contentDescription = "Back to Stream",
                                     tint = ShroviaTheme.colors.textPrimary,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "All Series",
+                                    text = "Library",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = ShroviaTheme.colors.textPrimary
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = seriesName,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = ShroviaTheme.colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${seriesBooks.size} books • ${formatDuration(totalDur)} • ${formatFileSize(seriesBooks.sumOf { it.file_size })}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ShroviaTheme.colors.textSecondary
-                            )
+                        Text(
+                            text = "Series Detail",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ShroviaTheme.colors.textPrimary
+                        )
+                        Spacer(modifier = Modifier.width(64.dp))
+                    }
+                }
+
+                // Liquid Glass Hero Series Card
+                item {
+                    GlassCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = ShroviaTheme.spacing.large)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                BookCover(
+                                    coverPath = seriesBooks.first().cover_art_path,
+                                    modifier = Modifier
+                                        .size(84.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = seriesName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ShroviaTheme.colors.textPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "By ${seriesBooks.first().author ?: "Unknown Author"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ShroviaTheme.colors.textSecondary
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(ShroviaTheme.shapes.pill),
+                                        color = ShroviaTheme.colors.bgElevated.copy(alpha = 0.7f),
+                                        border = BorderStroke(1.dp, ShroviaTheme.colors.borderColor)
+                                    ) {
+                                        Text(
+                                            text = "${seriesBooks.size} Books · ${formatDuration(totalDur)} · ${formatFileSize(seriesBooks.sumOf { it.file_size })}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ShroviaTheme.colors.textPrimary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Button(
+                                onClick = { onPlayClick(activeBook) },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(ShroviaTheme.shapes.pill),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = ShroviaTheme.colors.accentPrimary,
+                                    contentColor = ShroviaTheme.colors.onAccentPrimary
+                                )
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (activePos > 0L) {
+                                        "Resume Book #${activeIndex + 1} (${formatDuration(activeRem)} left)"
+                                    } else {
+                                        "Start Book #${activeIndex + 1} (${formatDuration(activeBook.duration_ms)})"
+                                    },
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (downloadManager != null) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            seriesBooks.filter { it.book_id !in downloadedBookIds }
+                                                .forEach { downloadManager.downloadBook(it) }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(ShroviaTheme.shapes.pill),
+                                        border = BorderStroke(1.dp, ShroviaTheme.colors.borderColor)
+                                    ) {
+                                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text("Download", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { seriesSortReversed = !seriesSortReversed },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(ShroviaTheme.shapes.pill),
+                                    border = BorderStroke(1.dp, ShroviaTheme.colors.borderColor)
+                                ) {
+                                    Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Sort", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
                         }
                     }
                 }
-                items(seriesBooks, key = { it.book_id }) { book ->
+
+                // Books Header + Filter Pill
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = ShroviaTheme.spacing.large),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Books (${orderedSeriesBooks.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = ShroviaTheme.colors.textPrimary
+                        )
+                        Box {
+                            Surface(
+                                onClick = { showFilterMenu = true },
+                                shape = RoundedCornerShape(ShroviaTheme.shapes.pill),
+                                color = ShroviaTheme.colors.bgCard,
+                                border = BorderStroke(1.dp, ShroviaTheme.colors.borderColor)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Filter: $seriesFilter",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ShroviaTheme.colors.textPrimary
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = ShroviaTheme.colors.textSecondary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = showFilterMenu,
+                                onDismissRequest = { showFilterMenu = false }
+                            ) {
+                                listOf("All", "In Progress", "Completed", "Unplayed").forEach { f ->
+                                    DropdownMenuItem(
+                                        text = { Text(f) },
+                                        onClick = {
+                                            seriesFilter = f
+                                            showFilterMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                items(orderedSeriesBooks, key = { it.book_id }) { book ->
                     ListBookItem(
                         book = if (book.series_position != null) {
                             val posLabel = if (book.series_position % 1.0 == 0.0) "#${book.series_position.toInt()}" else "#${book.series_position}"
@@ -824,6 +1012,71 @@ private fun LibraryContent(
                 }
             }
         } else {
+            // 1. Smart 2-Slot Spotlight + Fallback Logic
+            val slot1Series = recentSeriesOrdered.firstOrNull()
+            val slot2LocalBook = localSingleBooks.firstOrNull()
+            val slot2FallbackSeries = if (slot2LocalBook == null) recentSeriesOrdered.getOrNull(1) else null
+            val spotlightSeriesNames = remember(slot1Series, slot2FallbackSeries) {
+                setOfNotNull(slot1Series?.name, slot2FallbackSeries?.name)
+            }
+
+            // 2. Series-First Catalog with Deduplication vs. Alphabetical Integrity
+            val displayedSeries = remember(
+                allSeries,
+                seriesSortMode,
+                favoritesOnly,
+                downloadedOnly,
+                spotlightSeriesNames
+            ) {
+                val filtered = allSeries.filter { group ->
+                    (!favoritesOnly || group.hasFavorite) &&
+                        (!downloadedOnly || group.hasDownloaded) &&
+                        (seriesSortMode != SeriesSortMode.Unfinished || group.hasUnfinished)
+                }
+                // Deduplicate Recent spotlight series when sorted by Recent/Added (unless filtered),
+                // but keep ALL series when scanning A–Z, Book Count, or Unfinished.
+                val deduped = if (
+                    (seriesSortMode == SeriesSortMode.Recent || seriesSortMode == SeriesSortMode.RecentlyAdded) &&
+                    !favoritesOnly && !downloadedOnly
+                ) {
+                    filtered.filter { it.name !in spotlightSeriesNames }
+                } else {
+                    filtered
+                }
+                when (seriesSortMode) {
+                    SeriesSortMode.Recent -> deduped.sortedWith(
+                        compareByDescending<SeriesCatalogGroup> { it.lastPlayedAt }
+                            .thenByDescending { it.addedAt }
+                            .thenBy { it.name.lowercase() }
+                    )
+                    SeriesSortMode.RecentlyAdded -> deduped.sortedWith(
+                        compareByDescending<SeriesCatalogGroup> { it.addedAt }
+                            .thenBy { it.name.lowercase() }
+                    )
+                    SeriesSortMode.AZ -> deduped.sortedBy { it.name.lowercase() }
+                    SeriesSortMode.BookCount -> deduped.sortedWith(
+                        compareByDescending<SeriesCatalogGroup> { it.books.size }
+                            .thenBy { it.name.lowercase() }
+                    )
+                    SeriesSortMode.Unfinished -> deduped.sortedWith(
+                        compareByDescending<SeriesCatalogGroup> { it.lastPlayedAt }
+                            .thenBy { it.name.lowercase() }
+                    )
+                }
+            }
+
+            // 3. Conditional Local Audiobooks beyond Slot 2
+            val additionalLocalSingles = remember(localSingleBooks, slot2LocalBook, localSortAZ) {
+                val rest = if (slot2LocalBook != null) {
+                    localSingleBooks.filter { it.book_id != slot2LocalBook.book_id }
+                } else {
+                    emptyList()
+                }
+                if (localSortAZ) rest.sortedBy { it.title.lowercase() } else rest
+            }
+
+            val haptics = rememberShroviaHaptics()
+
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier.fillMaxSize(),
@@ -834,159 +1087,269 @@ private fun LibraryContent(
                     bottom = ShroviaTheme.glass.playerBar
                 ),
                 horizontalArrangement = Arrangement.spacedBy(ShroviaTheme.spacing.medium),
-                verticalArrangement = Arrangement.spacedBy(ShroviaTheme.spacing.large)
+                verticalArrangement = Arrangement.spacedBy(ShroviaTheme.spacing.medium)
             ) {
-                if (continueBooks.isNotEmpty()) {
+                // 2. Smart 2-Slot RECENT Spotlight
+                if (slot1Series != null) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        ContinueListeningSection(
-                            books = continueBooks,
-                            onBookClick = onBookClick,
-                            onSeeAll = onSeeAll
+                        Text(
+                            text = "RECENT",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.1.sp,
+                            color = ShroviaTheme.colors.textSecondary,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
                         )
                     }
-                }
-                items(groupedSeries, key = { "series_${it.first}" }) { (seriesName, seriesBooks, _) ->
-                    val firstBook = seriesBooks.first()
-                    val cardShape = RoundedCornerShape(22.dp)
-                    val specularChamferBorder = BorderStroke(
-                        width = 1.dp,
-                        brush = Brush.verticalGradient(
-                            0.00f to Color.White.copy(alpha = 0.95f),
-                            0.18f to Color.White.copy(alpha = 0.25f),
-                            0.80f to Color.White.copy(alpha = 0.02f),
-                            1.00f to Color.White.copy(alpha = 0.20f)
+                    item {
+                        SeriesCatalogCard(
+                            group = slot1Series,
+                            stackedGlassRim = true,
+                            showActiveBadge = slot1Series.isActive,
+                            onClick = {
+                                haptics.lightTick()
+                                selectedSeries = slot1Series.name
+                            }
                         )
-                    )
-                    val glassBodyBrush = Brush.verticalGradient(
-                        0.00f to Color.White.copy(alpha = 0.25f),
-                        0.28f to Color(0xB3182234),
-                        1.00f to Color(0xE60B101A)
-                    )
-                    val accentBloomColor = ShroviaTheme.colors.accentPrimary
-                    Surface(
-                        onClick = { selectedSeries = seriesName },
-                        shape = cardShape,
-                        color = Color.Transparent,
-                        border = specularChamferBorder,
+                    }
+                    if (slot2LocalBook != null) {
+                        item {
+                            LocalSingleSpotlightCard(
+                                book = slot2LocalBook,
+                                onClick = {
+                                    haptics.lightTick()
+                                    onBookClick(slot2LocalBook)
+                                }
+                            )
+                        }
+                    } else if (slot2FallbackSeries != null) {
+                        item {
+                            SeriesCatalogCard(
+                                group = slot2FallbackSeries,
+                                stackedGlassRim = true,
+                                showActiveBadge = slot2FallbackSeries.isActive,
+                                onClick = {
+                                    haptics.lightTick()
+                                    selectedSeries = slot2FallbackSeries.name
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // 3. SERIES (N) Header + Unified Control Bar ([★] [↓] [⇅ Recent ↓] [⊞])
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .shadow(
-                                elevation = 10.dp,
-                                shape = cardShape,
-                                ambientColor = Color.Black.copy(alpha = 0.45f),
-                                spotColor = Color.Black.copy(alpha = 0.65f)
-                            )
-                            .clip(cardShape)
+                            .padding(top = 8.dp, bottom = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(glassBodyBrush)
+                        Text(
+                            text = "SERIES (${displayedSeries.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.1.sp,
+                            color = ShroviaTheme.colors.textSecondary
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Ambient artwork bloom (intensity = 1.0f, glass blur radius = 34.dp)
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                Box(
-                                    modifier = Modifier
-                                        .matchParentSize()
-                                        .alpha(0.45f)
-                                        .blur(34.dp)
-                                ) {
-                                    BookCover(
-                                        coverPath = firstBook.cover_art_path,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                            }
+                            // Quick Favorites Toggle
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .height(96.dp)
-                                    .background(
-                                        Brush.radialGradient(
-                                            colors = listOf(
-                                                accentBloomColor.copy(alpha = 0.35f),
-                                                Color.Transparent
-                                            )
-                                        )
-                                    )
-                            )
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(1f)
-                                        .shadow(4.dp, RoundedCornerShape(14.dp))
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(Color(0xFF0F172A))
-                                ) {
-                                    BookCover(
-                                        coverPath = firstBook.cover_art_path,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = Color.Black.copy(alpha = 0.45f),
-                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(8.dp)
-                                    ) {
-                                        Text(
-                                            text = "${seriesBooks.size} ${if (seriesBooks.size == 1) "Book" else "Books"}",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 10.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                letterSpacing = 0.3.sp
-                                            ),
-                                            color = Color.White,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = seriesName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    .size(34.dp)
+                                    .frostedGlassPill(shape = CircleShape, active = favoritesOnly)
+                                    .clickable {
+                                        haptics.lightTick()
+                                        favoritesOnly = !favoritesOnly
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (favoritesOnly) Icons.Default.Star else Icons.Default.StarBorder,
+                                    contentDescription = "Favorites only",
+                                    tint = if (favoritesOnly) ShroviaTheme.colors.accentSecondary else ShroviaTheme.colors.textSecondary,
+                                    modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
+                            }
+                            // Quick Downloaded Only Toggle
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .frostedGlassPill(shape = CircleShape, active = downloadedOnly)
+                                    .clickable {
+                                        haptics.lightTick()
+                                        downloadedOnly = !downloadedOnly
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DownloadDone,
+                                    contentDescription = "Downloaded only",
+                                    tint = if (downloadedOnly) ShroviaTheme.colors.accentSecondary else ShroviaTheme.colors.textSecondary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            // Sort Pill
+                            val sortShape = RoundedCornerShape(ShroviaTheme.shapes.pill)
+                            Row(
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .frostedGlassPill(shape = sortShape, active = false)
+                                    .clickable {
+                                        haptics.lightTick()
+                                        showSeriesSortSheet = true
+                                    }
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SwapVert,
+                                    contentDescription = null,
+                                    tint = ShroviaTheme.colors.textSecondary,
+                                    modifier = Modifier.size(14.dp)
+                                )
                                 Text(
-                                    text = firstBook.author ?: "Series Collection",
+                                    text = "${seriesSortMode.shortLabel} ↓",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF94A3B8),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ShroviaTheme.colors.textPrimary,
+                                    maxLines = 1
+                                )
+                            }
+                            // View Toggle ([⊞] / [☰])
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .frostedGlassPill(shape = CircleShape, active = seriesListMode)
+                                    .clickable {
+                                        haptics.lightTick()
+                                        seriesListMode = !seriesListMode
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (seriesListMode) Icons.Default.ViewAgenda else Icons.Default.GridView,
+                                    contentDescription = "Toggle Series Layout",
+                                    tint = if (seriesListMode) ShroviaTheme.colors.accentSecondary else ShroviaTheme.colors.textSecondary,
+                                    modifier = Modifier.size(15.dp)
                                 )
                             }
                         }
                     }
                 }
-                if (standaloneBooks.isNotEmpty()) {
+
+                if (displayedSeries.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        Text(
-                            text = "Standalone Streams",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = ShroviaTheme.colors.textSecondary,
-                            modifier = Modifier.padding(top = 4.dp)
+                        GlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Text(
+                                text = "No series match the active filter.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ShroviaTheme.colors.textSecondary,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                    }
+                } else if (seriesListMode) {
+                    items(displayedSeries, key = { "series_row_${it.name}" }, span = { GridItemSpan(maxLineSpan) }) { group ->
+                        SeriesCatalogRow(
+                            group = group,
+                            onClick = {
+                                haptics.lightTick()
+                                selectedSeries = group.name
+                            }
                         )
                     }
-                    items(standaloneBooks, key = { it.book_id }) { book ->
-                        GridBookItem(
-                            book = book,
-                            onClick = { onDetailsClick(book) },
-                            onPlayClick = { onPlayClick(book) },
-                            onDeleteClick = { onDeleteClick(book) },
-                            onDetailsClick = { onDetailsClick(book) },
-                            onFavoriteClick = { onFavoriteClick(book) },
-                            isDownloaded = book.book_id in downloadedBookIds
+                } else {
+                    items(displayedSeries, key = { "series_${it.name}" }) { group ->
+                        SeriesCatalogCard(
+                            group = group,
+                            stackedGlassRim = true,
+                            showActiveBadge = false,
+                            onClick = {
+                                haptics.lightTick()
+                                selectedSeries = group.name
+                            }
                         )
                     }
                 }
+
+                // 4. Conditional LOCAL AUDIOBOOKS (N) Section (Hidden if count == 0)
+                if (additionalLocalSingles.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 12.dp, bottom = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "LOCAL AUDIOBOOKS (${additionalLocalSingles.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.1.sp,
+                                color = ShroviaTheme.colors.textSecondary
+                            )
+                            val localSortShape = RoundedCornerShape(ShroviaTheme.shapes.pill)
+                            Surface(
+                                onClick = {
+                                    haptics.lightTick()
+                                    localSortAZ = !localSortAZ
+                                },
+                                shape = localSortShape,
+                                color = Color.Transparent,
+                                modifier = Modifier
+                                    .height(30.dp)
+                                    .frostedGlassPill(shape = localSortShape, active = false)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.SwapVert,
+                                        contentDescription = null,
+                                        tint = ShroviaTheme.colors.textSecondary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = if (localSortAZ) "A–Z ↓" else "Recent ↓",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ShroviaTheme.colors.textPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    items(additionalLocalSingles, key = { "local_${it.book_id}" }, span = { GridItemSpan(maxLineSpan) }) { book ->
+                        LocalAudiobookRow(
+                            book = book,
+                            onClick = { onBookClick(book) },
+                            onDetailsClick = { onDetailsClick(book) }
+                        )
+                    }
+                }
+            }
+
+            if (showSeriesSortSheet) {
+                SeriesSortBottomSheet(
+                    currentMode = seriesSortMode,
+                    onSelectMode = {
+                        seriesSortMode = it
+                        showSeriesSortSheet = false
+                    },
+                    onDismiss = { showSeriesSortSheet = false }
+                )
             }
         }
         return
@@ -1936,10 +2299,421 @@ private fun EmptyLibraryView(
 }
 
 /** "3h 5m" / "42m". Shared with the Details sheet; kept unit-tested. */
-internal fun formatDuration(ms: Long): String {
-    val totalSeconds = ms / 1000
-    val hours = totalSeconds / 3600
-    val minutes = (totalSeconds % 3600) / 60
-    return if (hours > 0) "${hours}h ${minutes}m" else "${minutes}m"
+internal fun formatDuration(ms: Long): String = com.shrovia.player.util.formatDurationHm(ms)
+
+
+private enum class SeriesSortMode(val shortLabel: String, val fullLabel: String) {
+    Recent("Recent", "Recently Played"),
+    RecentlyAdded("Added", "Recently Added"),
+    AZ("A–Z", "Alphabetical (A–Z)"),
+    BookCount("Count", "Book Count"),
+    Unfinished("Unfinished", "Unfinished First")
 }
 
+private data class SeriesCatalogGroup(
+    val name: String,
+    val books: List<BookSummary>,
+    val totalDurationMs: Long,
+    val lastPlayedAt: Long,
+    val addedAt: Long,
+    val hasFavorite: Boolean,
+    val hasDownloaded: Boolean,
+    val isActive: Boolean,
+    val hasUnfinished: Boolean
+)
+
+/**
+ * Series Card with distinct physical stacked-glass rim at the top edge
+ * (hinting at multiple volumes inside) and frosted book-count pill.
+ */
+@Composable
+private fun SeriesCatalogCard(
+    group: SeriesCatalogGroup,
+    stackedGlassRim: Boolean = true,
+    showActiveBadge: Boolean = false,
+    onClick: () -> Unit
+) {
+    val firstBook = group.books.first()
+    val cardShape = RoundedCornerShape(22.dp)
+    val specularChamferBorder = BorderStroke(
+        width = 1.dp,
+        brush = Brush.verticalGradient(
+            0.00f to Color.White.copy(alpha = 0.85f),
+            0.18f to Color.White.copy(alpha = 0.22f),
+            0.80f to Color.White.copy(alpha = 0.04f),
+            1.00f to Color.White.copy(alpha = 0.18f)
+        )
+    )
+    val glassBodyBrush = Brush.verticalGradient(
+        0.00f to Color.White.copy(alpha = 0.20f),
+        0.28f to Color(0xB3182234),
+        1.00f to Color(0xE60B101A)
+    )
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // Subtle stacked glass rim sitting strictly ABOVE the card (never overlapping cover art)
+        if (stackedGlassRim) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
+                    .background(Color.White.copy(alpha = 0.16f))
+                    .border(
+                        width = 0.75.dp,
+                        color = Color.White.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
+                    )
+            )
+        }
+        Surface(
+            onClick = onClick,
+            shape = cardShape,
+            color = Color.Transparent,
+            border = specularChamferBorder,
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(
+                    elevation = 10.dp,
+                    shape = cardShape,
+                    ambientColor = Color.Black.copy(alpha = 0.45f),
+                    spotColor = Color.Black.copy(alpha = 0.65f)
+                )
+                .clip(cardShape)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(glassBodyBrush)
+            ) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .alpha(0.45f)
+                            .blur(34.dp)
+                    ) {
+                        BookCover(
+                            coverPath = firstBook.cover_art_path,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .shadow(4.dp, RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF0F172A))
+                    ) {
+                        BookCover(
+                            coverPath = firstBook.cover_art_path,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color.Black.copy(alpha = 0.50f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(8.dp)
+                        ) {
+                            Text(
+                                text = "${group.books.size} ${if (group.books.size == 1) "Book" else "Books"}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.3.sp
+                                ),
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = group.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (showActiveBadge) {
+                            "${group.books.size} Books • Active"
+                        } else {
+                            firstBook.author ?: "Series Collection"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (showActiveBadge) ShroviaTheme.colors.accentSecondary else Color(0xFF94A3B8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Local Single Book Spotlight Card: clean single-layer glass plate
+ * with subtle duration + Local ✓ pill (no stacked rim, no book-count badge).
+ */
+@Composable
+private fun LocalSingleSpotlightCard(
+    book: BookSummary,
+    onClick: () -> Unit
+) {
+    val cardShape = RoundedCornerShape(22.dp)
+    val glassBorder = BorderStroke(
+        width = 1.dp,
+        brush = Brush.verticalGradient(
+            0.00f to ShroviaTheme.colors.accentSecondary.copy(alpha = 0.65f),
+            0.25f to Color.White.copy(alpha = 0.20f),
+            1.00f to Color.White.copy(alpha = 0.14f)
+        )
+    )
+    val glassBodyBrush = Brush.verticalGradient(
+        0.00f to Color.White.copy(alpha = 0.16f),
+        0.28f to Color(0xB3182234),
+        1.00f to Color(0xE60B101A)
+    )
+    Surface(
+        onClick = onClick,
+        shape = cardShape,
+        color = Color.Transparent,
+        border = glassBorder,
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(10.dp, cardShape, ambientColor = Color.Black.copy(alpha = 0.45f))
+            .clip(cardShape)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(glassBodyBrush)
+        ) {
+            Column(modifier = Modifier.padding(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .shadow(4.dp, RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF0F172A))
+                ) {
+                    BookCover(
+                        coverPath = book.cover_art_path,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = book.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "${formatDuration(book.duration_ms)} • Local ✓",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ShroviaTheme.colors.accentSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeriesCatalogRow(
+    group: SeriesCatalogGroup,
+    onClick: () -> Unit
+) {
+    val firstBook = group.books.first()
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        onClick = onClick
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            BookCover(
+                coverPath = firstBook.cover_art_path,
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(10.dp))
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = group.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ShroviaTheme.colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${group.books.size} ${if (group.books.size == 1) "Book" else "Books"} • ${formatDuration(group.totalDurationMs)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ShroviaTheme.colors.textSecondary,
+                    maxLines = 1
+                )
+            }
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = ShroviaTheme.colors.textMuted,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Compact horizontal glass row for standalone Local Audiobooks,
+ * contrasting visually against the 2-column Series cards above.
+ */
+@Composable
+private fun LocalAudiobookRow(
+    book: BookSummary,
+    onClick: () -> Unit,
+    onDetailsClick: () -> Unit
+) {
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        onClick = onClick
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            BookCover(
+                coverPath = book.cover_art_path,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = listOfNotNull(book.title, book.author).joinToString(" • "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ShroviaTheme.colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                val ext = book.file_path.substringAfterLast('.', "M4B").substringBefore('?').uppercase()
+                Text(
+                    text = "${formatDuration(book.duration_ms)} • $ext • ${formatFileSize(book.file_size)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ShroviaTheme.colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Surface(
+                onClick = onDetailsClick,
+                shape = RoundedCornerShape(50),
+                color = ShroviaTheme.colors.accentSecondary.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, ShroviaTheme.colors.accentSecondary.copy(alpha = 0.45f))
+            ) {
+                Text(
+                    text = "Local ✓",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ShroviaTheme.colors.accentSecondary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SeriesSortBottomSheet(
+    currentMode: SeriesSortMode,
+    onSelectMode: (SeriesSortMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val haptics = rememberShroviaHaptics()
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = ShroviaTheme.colors.bgElevated,
+        contentColor = ShroviaTheme.colors.textPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Sort Series",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = ShroviaTheme.colors.textPrimary,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+            SeriesSortMode.entries.forEach { mode ->
+                val selected = mode == currentMode
+                val itemShape = RoundedCornerShape(14.dp)
+                Surface(
+                    onClick = {
+                        haptics.lightTick()
+                        onSelectMode(mode)
+                    },
+                    shape = itemShape,
+                    color = Color.Transparent,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .frostedGlassPill(shape = itemShape, active = selected)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = mode.fullLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) ShroviaTheme.colors.accentSecondary else ShroviaTheme.colors.textPrimary
+                        )
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = ShroviaTheme.colors.accentSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

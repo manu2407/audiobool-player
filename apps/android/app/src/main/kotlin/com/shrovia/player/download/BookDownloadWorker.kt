@@ -136,13 +136,11 @@ class BookDownloadWorker(
                 totalBytesDownloaded += trackFile.length()
             }
 
-            File(targetDir, "complete.marker")
-                .writeText("completed_at=${System.currentTimeMillis()}\ntracks=$totalTracks")
-
             val tracksJson = json.encodeToString(ListSerializer(KestrelPlugin.KestrelTrack.serializer()), tracks)
             val chapters = try {
                 KestrelPlugin.getChapters(httpClient, endpoint, token, bookId)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w("BookDownloadWorker", "Failed to fetch chapters for $bookId", e)
                 emptyList()
             }
             if (chapters.isNotEmpty()) {
@@ -154,6 +152,9 @@ class BookDownloadWorker(
                 tracksJson = tracksJson,
                 totalBytes = totalBytesDownloaded
             )
+
+            File(targetDir, "complete.marker")
+                .writeText("completed_at=${System.currentTimeMillis()}\ntracks=$totalTracks")
 
             downloadManager.reportState(bookId, DownloadState.Completed(targetDir))
             Log.d("BookDownloadWorker", "Successfully downloaded $bookId ($totalTracks tracks, $totalBytesDownloaded bytes)")

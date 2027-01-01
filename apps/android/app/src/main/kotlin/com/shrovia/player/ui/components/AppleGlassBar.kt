@@ -6,6 +6,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -18,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -46,7 +48,10 @@ import androidx.compose.ui.unit.sp
 import com.shrovia.player.Screen
 import com.shrovia.player.playback.PlayerController
 import com.shrovia.player.ui.library.components.BookCover
+import com.shrovia.player.ui.theme.ShroviaSprings
 import com.shrovia.player.ui.theme.ShroviaTheme
+import com.shrovia.player.ui.theme.rememberReducedMotion
+import com.shrovia.player.ui.theme.rememberShroviaHaptics
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeChild
 
@@ -397,23 +402,25 @@ fun AppleGlassBar(
                         val tabWidth = totalWidth / tabCount
 
                         val targetIndex = visibleScreens.indexOf(currentScreen).coerceAtLeast(0)
+                        val reducedMotion = rememberReducedMotion()
                         val animatedTarget by animateFloatAsState(
                             targetValue = targetIndex.toFloat(),
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioLowBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            ),
+                            animationSpec = if (reducedMotion) tween(0) else ShroviaSprings.LiquidSlide,
                             label = "dockPillPosition"
                         )
 
                         val pillShape = RoundedCornerShape(ShroviaTheme.shapes.pill)
                         val effectivePosition = pagerPosition ?: animatedTarget
-                        val pillOffset = tabWidth * effectivePosition
+                        val indicatorOffsetX by animateDpAsState(
+                            targetValue = tabWidth * effectivePosition,
+                            animationSpec = if (reducedMotion) tween(0) else ShroviaSprings.LiquidSlideDp,
+                            label = "dockIndicatorOffset"
+                        )
 
                         // Fluid Sliding Pill Indicator (glides continuously across dock track)
                         Box(
                             modifier = Modifier
-                                .offset(x = pillOffset)
+                                .offset(x = indicatorOffsetX)
                                 .width(tabWidth)
                                 .fillMaxHeight()
                                 .padding(horizontal = 4.dp, vertical = 5.dp)
@@ -474,6 +481,10 @@ private fun AppleGlassTab(
     modifier: Modifier = Modifier
 ) {
     val isLight = ShroviaTheme.colors.isLightTheme
+    val reducedMotion = rememberReducedMotion()
+    val haptics = rememberShroviaHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
 
     // Smooth icon and text color transition
     val contentColor by animateColorAsState(
@@ -486,13 +497,18 @@ private fun AppleGlassTab(
         label = "tabContentColor"
     )
 
-    // Tactile spring scale bounce on active selection
+    // Subtle 0.95f micro-squish on press + spring scale bounce on active selection
     val iconScale by animateFloatAsState(
-        targetValue = if (isSelected) 1.12f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        targetValue = when {
+            isPressed && !reducedMotion -> 0.95f
+            isSelected -> 1.10f
+            else -> 1.0f
+        },
+        animationSpec = when {
+            reducedMotion -> tween(0)
+            isPressed -> ShroviaSprings.PressDown
+            else -> ShroviaSprings.SpongeRebound
+        },
         label = "tabIconScale"
     )
 
@@ -502,9 +518,12 @@ private fun AppleGlassTab(
             .fillMaxHeight()
             .clip(pillShape)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = rememberRipple(bounded = true, radius = 24.dp),
-                onClick = onClick
+                onClick = {
+                    haptics.lightTick()
+                    onClick()
+                }
             )
             .padding(vertical = 4.dp),
         contentAlignment = Alignment.Center

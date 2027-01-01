@@ -34,8 +34,8 @@ android {
         applicationId = "com.SHROVIA.player"
         minSdk = 24
         targetSdk = 36
-        versionCode = 27
-        versionName = "0.6.0-alpha.3"
+        versionCode = 30
+        versionName = "0.6.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

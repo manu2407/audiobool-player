@@ -1321,6 +1321,8 @@ class PlaybackService : MediaSessionService() {
         PlayerRef.onRecoverPlayback = null
         buttonRouter.cancel()
         serviceScope.cancel()
+        // persistScope is intentionally not cancelled here so the final
+        // savePlaybackStateBlocking() launched above can finish on Dispatchers.IO.
         // Release AudioEffects BEFORE releasing ExoPlayer's audio session to prevent IllegalStateException.
         runCatching { AudioEngine.onPlayerReleased() }
         mediaSession?.run {

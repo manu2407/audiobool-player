@@ -9,7 +9,6 @@ import com.shrovia.player.bridge.M4bBookInfo
 import com.shrovia.player.bridge.M4bToolBridge
 import com.shrovia.player.model.BookSummary
 import com.shrovia.player.repository.ShroviaRepository
-import com.shrovia.player.repository.LibraryRepository
 import com.shrovia.player.util.StoragePathResolver
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*

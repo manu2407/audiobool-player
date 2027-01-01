@@ -1,27 +1,39 @@
 package com.shrovia.player.ui.player
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -31,6 +43,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.shrovia.player.model.Chapter
 import com.shrovia.player.playback.PlayerController
 import com.shrovia.player.playback.PlaybackState
@@ -54,7 +68,11 @@ import com.shrovia.player.ui.player.fluid.AmbientEngine
 import com.shrovia.player.ui.player.fluid.AmbientFluidBackdrop
 import com.shrovia.player.ui.player.fluid.CoverPalette
 import com.shrovia.player.ui.player.fluid.FluidPalette
+import com.shrovia.player.ui.theme.ShroviaSprings
 import com.shrovia.player.ui.theme.ShroviaTheme
+import com.shrovia.player.ui.theme.frostedGlassPill
+import com.shrovia.player.ui.theme.rememberReducedMotion
+import com.shrovia.player.ui.theme.rememberShroviaHaptics
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -139,6 +157,22 @@ fun PlayerScreen(
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showSleepSheet by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
+    var isTouchLocked by remember { mutableStateOf(false) }
+    var showZoneHints by remember { mutableStateOf(false) }
+    var lockPulseNonce by remember { mutableIntStateOf(0) }
+    val coroutineScopeForHaptics = rememberCoroutineScope()
+    val haptics = rememberShroviaHaptics(scope = coroutineScopeForHaptics)
+    val sleepMode by controller.sleepTimerMode.collectAsStateWithLifecycle()
+    val currentSpeed by controller.playbackState.map { it.speed }
+        .distinctUntilChanged().collectAsStateWithLifecycle(initialValue = 1f)
+
+    LaunchedEffect(book?.book_id) {
+        if (book != null) {
+            showZoneHints = true
+            kotlinx.coroutines.delay(3500)
+            showZoneHints = false
+        }
+    }
 
     // Settings deep-links: open Sleep / Bookmarks sheets on arrival.
     val sheetRequest by controller.sheetRequest.collectAsStateWithLifecycle()
@@ -247,78 +281,114 @@ fun PlayerScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = ShroviaTheme.spacing.large, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(ShroviaTheme.spacing.small),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        PillIconButton(onClick = onBackClick) {
-                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close", tint = ShroviaTheme.colors.textPrimary)
+                        PillIconButton(
+                            onClick = { if (!isTouchLocked) onBackClick() },
+                            enabled = !isTouchLocked
+                        ) {
+                            Icon(
+                                Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Close",
+                                tint = ShroviaTheme.colors.textPrimary.copy(alpha = if (isTouchLocked) 0.45f else 1f)
+                            )
                         }
                         Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = ShroviaTheme.spacing.xsmall),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Now Playing",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ShroviaTheme.colors.textSecondary,
-                                modifier = Modifier
-                                    .weight(1f, fill = false)
-                                    .padding(end = ShroviaTheme.spacing.small),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val isStream = book?.file_path?.let {
-                                com.shrovia.player.kestrel.KestrelPlugin.isStreamingUri(it)
-                            } == true
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = ShroviaTheme.colors.bgCard,
-                                border = BorderStroke(1.dp, ShroviaTheme.colors.borderColor)
+                            LiquidGlassPillButton(
+                                onClick = { if (!isTouchLocked) showSpeedSheet = true },
+                                enabled = !isTouchLocked,
+                                minWidth = 44.dp
                             ) {
                                 Text(
-                                    text = if (isStream) "Stream" else "Local",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ShroviaTheme.colors.accentPrimary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    text = "${formatSpeed(currentSpeed)}x",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ShroviaTheme.colors.textPrimary.copy(alpha = if (isTouchLocked) 0.45f else 1f),
+                                    modifier = Modifier.padding(horizontal = 10.dp)
+                                )
+                            }
+                            PillIconButton(
+                                onClick = { if (!isTouchLocked) showSleepSheet = true },
+                                enabled = !isTouchLocked,
+                                active = sleepMode != SleepTimerMode.Off
+                            ) {
+                                Icon(
+                                    Icons.Default.Bedtime,
+                                    contentDescription = "Sleep Timer",
+                                    tint = ShroviaTheme.colors.textPrimary.copy(alpha = if (isTouchLocked) 0.45f else 1f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            PillIconButton(
+                                onClick = { showBookmarkSheet = true },
+                                enabled = true,
+                                active = bookmarks.isNotEmpty()
+                            ) {
+                                Icon(
+                                    Icons.Default.BookmarkBorder,
+                                    contentDescription = "Bookmarks",
+                                    tint = ShroviaTheme.colors.textPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            PillIconButton(
+                                onClick = {
+                                    haptics.firmConfirm()
+                                    isTouchLocked = !isTouchLocked
+                                },
+                                active = isTouchLocked,
+                                useCustomHaptic = true,
+                                pulseNonce = lockPulseNonce
+                            ) {
+                                Icon(
+                                    imageVector = if (isTouchLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                                    contentDescription = if (isTouchLocked) "Unlock" else "Lock",
+                                    tint = if (isTouchLocked) ShroviaTheme.colors.accentSecondary else ShroviaTheme.colors.textPrimary,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            SleepChip(controller, onChipClick = { showSleepSheet = true })
-                            Box {
-                                PillIconButton(onClick = { showMoreMenu = true }) {
-                                    Icon(Icons.Default.MoreVert, contentDescription = "More", tint = ShroviaTheme.colors.textPrimary)
-                                }
-                                DropdownMenu(
-                                    expanded = showMoreMenu,
-                                    onDismissRequest = { showMoreMenu = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Chapters") },
-                                        leadingIcon = { Icon(Icons.Default.MenuBook, contentDescription = null) },
-                                        onClick = { showMoreMenu = false; showChapterSheet = true }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Playback Speed") },
-                                        leadingIcon = { Icon(Icons.Default.Speed, contentDescription = null) },
-                                        onClick = { showMoreMenu = false; showSpeedSheet = true }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Sleep Timer") },
-                                        leadingIcon = { Icon(Icons.Default.Bedtime, contentDescription = null) },
-                                        onClick = { showMoreMenu = false; showSleepSheet = true }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Bookmarks") },
-                                        leadingIcon = { Icon(Icons.Default.Bookmark, contentDescription = null) },
-                                        onClick = { showMoreMenu = false; showBookmarkSheet = true }
-                                    )
-                                    SkipSilenceMenuItem(controller)
-                                    ChapterMarksMenuItem(controller)
-                                }
+                        Box {
+                            PillIconButton(
+                                onClick = { if (!isTouchLocked) showMoreMenu = true },
+                                enabled = !isTouchLocked
+                            ) {
+                                Icon(
+                                    Icons.Default.MoreVert,
+                                    contentDescription = "More",
+                                    tint = ShroviaTheme.colors.textPrimary.copy(alpha = if (isTouchLocked) 0.45f else 1f)
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showMoreMenu,
+                                onDismissRequest = { showMoreMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Chapters") },
+                                    leadingIcon = { Icon(Icons.Default.MenuBook, contentDescription = null) },
+                                    onClick = { showMoreMenu = false; showChapterSheet = true }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Playback Speed") },
+                                    leadingIcon = { Icon(Icons.Default.Speed, contentDescription = null) },
+                                    onClick = { showMoreMenu = false; showSpeedSheet = true }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Sleep Timer") },
+                                    leadingIcon = { Icon(Icons.Default.Bedtime, contentDescription = null) },
+                                    onClick = { showMoreMenu = false; showSleepSheet = true }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Bookmarks") },
+                                    leadingIcon = { Icon(Icons.Default.Bookmark, contentDescription = null) },
+                                    onClick = { showMoreMenu = false; showBookmarkSheet = true }
+                                )
+                                SkipSilenceMenuItem(controller)
+                                ChapterMarksMenuItem(controller)
                             }
                         }
                     }
@@ -327,210 +397,188 @@ fun PlayerScreen(
                 // Playback error banner (self-collecting: recomposes only on error changes)
                 ErrorBanner(controller)
 
-                // Scrollable content
+                // Scrollable content (Title above artwork, gesture cover stage, scrubber, chapter pill)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = ShroviaTheme.spacing.large)
-                        .padding(top = 4.dp, bottom = ShroviaTheme.glass.dock),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .padding(top = 6.dp, bottom = ShroviaTheme.glass.dock),
+                    horizontalAlignment = Alignment.Start
                 ) {
-                    // Artwork with glow — also feeds the fluid's cover center.
-                    Box(
-                        modifier = Modifier.onGloballyPositioned { coords ->
-                            if (rootSize == IntSize.Zero) return@onGloballyPositioned
-                            val pos = coords.positionInRoot()
-                            val size = coords.size
-                            val cx = (pos.x + size.width / 2f) / rootSize.width
-                            val cy = (pos.y + size.height / 2f) / rootSize.height
-                            coverCenterX = cx.coerceIn(0f, 1f)
-                            coverCenterY = cy.coerceIn(0f, 1f)
-                            coverRadiusW = (size.width * 0.55f / rootSize.width).coerceIn(0.12f, 0.6f)
+                    // Metadata ABOVE Artwork + Sleep Timer Countdown Pill on the right
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = book?.series ?: book?.title ?: "",
+                                style = ShroviaTheme.typography.serifTitle,
+                                color = ShroviaTheme.colors.textPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (!book?.series.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = book?.title ?: "",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ShroviaTheme.colors.textPrimary.copy(alpha = 0.92f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = listOfNotNull(
+                                    "By ${book?.author ?: "Unknown Author"}",
+                                    book?.narrator?.let { "Narrated by $it" }
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ShroviaTheme.colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
+                        SleepChip(
+                            controller = controller,
+                            enabled = !isTouchLocked,
+                            onChipClick = { if (!isTouchLocked) showSleepSheet = true }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Interactive Gesture Cover Stage (Left -15s | Center Play/Pause | Right +30s)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { coords ->
+                                if (rootSize == IntSize.Zero) return@onGloballyPositioned
+                                val pos = coords.positionInRoot()
+                                val size = coords.size
+                                val cx = (pos.x + size.width / 2f) / rootSize.width
+                                val cy = (pos.y + size.height / 2f) / rootSize.height
+                                coverCenterX = cx.coerceIn(0f, 1f)
+                                coverCenterY = cy.coerceIn(0f, 1f)
+                                coverRadiusW = (size.width * 0.55f / rootSize.width).coerceIn(0.12f, 0.6f)
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
                         PlayerArtwork(
                             coverArtPath = book?.cover_art_path,
                             isPlaying = playing,
                             accentColor = Color(fluidPalette.ac1R, fluidPalette.ac1G, fluidPalette.ac1B),
-                            onRewind = { controller.skipBy(-15) },
+                            showZoneHints = showZoneHints,
+                            isTouchLocked = isTouchLocked,
+                            onDismissHint = { showZoneHints = false },
+                            onLockedReject = { lockPulseNonce++ },
+                            onPlayPause = { controller.onPlayPauseTapped() },
+                            onRewind = { controller.skipBy(-30) },
                             onForward = { controller.skipBy(30) }
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Metadata
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = book?.title ?: "",
-                            style = ShroviaTheme.typography.serifTitle,
-                            color = ShroviaTheme.colors.textPrimary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.clickable(onClick = {})
-                        ) {
-                            Text(
-                                text = book?.author ?: "Unknown Author",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium,
-                                color = ShroviaTheme.colors.accentPrimary
-                            )
-                            Icon(
-                                imageVector = Icons.Default.ChevronRight,
-                                contentDescription = null,
-                                tint = ShroviaTheme.colors.accentPrimary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                        if (book?.narrator != null || book?.series != null) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = listOfNotNull(
-                                    book?.series,
-                                    book?.narrator?.let { "Narrated by $it" }
-                                ).joinToString(" · "),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ShroviaTheme.colors.textMuted,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
                     Spacer(modifier = Modifier.height(14.dp))
+
+                    // Slim Seeker + timestamps (disabled when touch-locked)
+                    SeekSection(controller, enabled = !isTouchLocked)
+
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     val isStream = book?.file_path?.let {
                         com.shrovia.player.kestrel.KestrelPlugin.isStreamingUri(it)
                     } == true
                     if (isStream) {
                         StreamStatusStrip()
-                        Spacer(modifier = Modifier.height(ShroviaTheme.spacing.small))
+                        Spacer(modifier = Modifier.height(8.dp))
                     }
 
-                    // Chapter card (single entry point to the chapter sheet)
+                    // Bottom Chapter Selector Liquid Glass Card
                     if (chapters.isNotEmpty()) {
-                        GlassCard(
-                            onClick = { showChapterSheet = true },
-                            modifier = Modifier.fillMaxWidth()
+                        val chapShape = RoundedCornerShape(18.dp)
+                        val chapInteraction = remember { MutableInteractionSource() }
+                        val chapPressed by chapInteraction.collectIsPressedAsState()
+                        val reducedMotion = rememberReducedMotion()
+                        val chapScale by animateFloatAsState(
+                            targetValue = if (chapPressed && !isTouchLocked && !reducedMotion) 0.988f else 1f,
+                            animationSpec = when {
+                                reducedMotion -> tween(0)
+                                chapPressed -> ShroviaSprings.PressDown
+                                else -> ShroviaSprings.SpongeRebound
+                            },
+                            label = "chapPillScale"
+                        )
+                        val chapTranslatePx by animateFloatAsState(
+                            targetValue = if (chapPressed && !isTouchLocked && !reducedMotion) with(LocalDensity.current) { 1.dp.toPx() } else 0f,
+                            animationSpec = when {
+                                reducedMotion -> tween(0)
+                                chapPressed -> ShroviaSprings.PressDown
+                                else -> ShroviaSprings.SpongeRebound
+                            },
+                            label = "chapPillTranslate"
+                        )
+                        Surface(
+                            onClick = {
+                                if (!isTouchLocked) {
+                                    haptics.lightTick()
+                                    showChapterSheet = true
+                                }
+                            },
+                            enabled = !isTouchLocked,
+                            interactionSource = chapInteraction,
+                            shape = chapShape,
+                            color = Color.Transparent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    scaleX = chapScale
+                                    scaleY = chapScale
+                                    translationY = chapTranslatePx
+                                }
+                                .alpha(if (isTouchLocked) 0.55f else 1f)
+                                .shadow(14.dp, chapShape, ambientColor = Color.Black.copy(alpha = 0.45f))
+                                .frostedGlassPill(shape = chapShape, active = false)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                Surface(
+                                    shape = RoundedCornerShape(ShroviaTheme.shapes.pill),
+                                    color = ShroviaTheme.colors.accentPrimary.copy(alpha = 0.20f),
+                                    border = BorderStroke(1.dp, ShroviaTheme.colors.accentPrimary.copy(alpha = 0.45f))
+                                ) {
                                     Text(
-                                        text = "Chapter ${(currentChapter?.chapter_index ?: 0) + 1} of ${chapters.size}",
+                                        text = "Ch. ${(currentChapter?.chapter_index ?: 0) + 1} / ${chapters.size}",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = ShroviaTheme.colors.accentSecondary,
-                                        maxLines = 1
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = currentChapter?.title ?: chapters.firstOrNull()?.title ?: "",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        color = ShroviaTheme.colors.textPrimary
+                                        color = ShroviaTheme.colors.accentPrimaryLight,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
+                                Text(
+                                    text = currentChapter?.title ?: chapters.firstOrNull()?.title ?: "",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = ShroviaTheme.colors.textPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 Icon(
                                     imageVector = Icons.Default.KeyboardArrowDown,
                                     contentDescription = null,
-                                    tint = ShroviaTheme.colors.textMuted,
+                                    tint = ShroviaTheme.colors.textSecondary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(14.dp))
                     }
-
-                    // Slim Seeker + timestamps (self-collecting leaves)
-                    SeekSection(controller)
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Transport Controls
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        PlayerIconButton(Icons.Default.Replay30, "Rewind 30s") { controller.skipBy(-30) }
-                        PlayerIconButton(Icons.Default.SkipPrevious, "Previous Chapter", large = true) { controller.jumpToChapter(-1) }
-
-                        Surface(
-                            onClick = { controller.onPlayPauseTapped() },
-                            modifier = Modifier
-                                .size(72.dp)
-                                .shadow(
-                                    elevation = 20.dp,
-                                    shape = RoundedCornerShape(50),
-                                    ambientColor = ShroviaTheme.colors.accentSecondary.copy(alpha = 0.5f),
-                                    spotColor = ShroviaTheme.colors.accentSecondary.copy(alpha = 0.5f)
-                                ),
-                            shape = RoundedCornerShape(50),
-                            color = ShroviaTheme.colors.accentSecondary
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                if (buffering && !playing) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(32.dp),
-                                        color = ShroviaTheme.colors.onAccentSecondary,
-                                        strokeWidth = 3.dp
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                        contentDescription = "Play/Pause",
-                                        modifier = Modifier.size(36.dp),
-                                        tint = ShroviaTheme.colors.onAccentSecondary
-                                    )
-                                }
-                            }
-                        }
-
-                        PlayerIconButton(Icons.Default.SkipNext, "Next Chapter", large = true) { controller.jumpToChapter(1) }
-                        PlayerIconButton(Icons.Default.Forward30, "Forward 30s") { controller.skipBy(30) }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Secondary glass panel: speed / sleep / bookmark / chapters
-                    GlassCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SpeedPanelAction(controller, onOpen = { showSpeedSheet = true }, modifier = Modifier.weight(1f))
-                            PanelDivider()
-                            SleepPanelAction(controller, onOpen = { showSleepSheet = true }, modifier = Modifier.weight(1f))
-                            PanelDivider()
-                            PanelAction(
-                                icon = Icons.Default.BookmarkBorder,
-                                label = "Bookmarks",
-                                modifier = Modifier.weight(1f)
-                            ) { showBookmarkSheet = true }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Stats glass panel (self-collecting: position-driven values only)
-                    StatsPanel(
-                        controller = controller,
-                        totalMs = book?.duration_ms ?: 0L
-                    )
                 }
             }
         }
@@ -582,6 +630,10 @@ fun PlayerScreen(
         }
 
         completedBook?.let { finished ->
+            if (com.shrovia.player.kestrel.KestrelPlugin.isStreamingUri(finished.file_path)) {
+                LaunchedEffect(finished.book_id) { controller.consumeCompleted() }
+                return@let
+            }
             val sizeMb = finished.file_size / (1024 * 1024)
             AlertDialog(
                 onDismissRequest = { controller.consumeCompleted() },
@@ -666,20 +718,80 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun PillIconButton(
+private fun LiquidGlassPillButton(
     onClick: () -> Unit,
+    enabled: Boolean = true,
+    active: Boolean = false,
+    useCustomHaptic: Boolean = false,
+    pulseNonce: Int = 0,
+    minWidth: androidx.compose.ui.unit.Dp = 40.dp,
     content: @Composable () -> Unit
 ) {
+    val pillShape = RoundedCornerShape(ShroviaTheme.shapes.pill)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val reducedMotion = rememberReducedMotion()
+    val haptics = rememberShroviaHaptics()
+    val pulseScale = remember { Animatable(1f) }
+    LaunchedEffect(pulseNonce) {
+        if (pulseNonce > 0 && !reducedMotion) {
+            pulseScale.animateTo(1.18f, ShroviaSprings.PressDown)
+            pulseScale.animateTo(1f, ShroviaSprings.SpongeRebound)
+        }
+    }
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed && enabled && !reducedMotion) 0.96f else 1f,
+        animationSpec = when {
+            reducedMotion -> tween(0)
+            isPressed -> ShroviaSprings.PressDown
+            else -> ShroviaSprings.SpongeRebound
+        },
+        label = "glassPillScale"
+    )
     Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(ShroviaTheme.shapes.pill),
-        color = ShroviaTheme.colors.bgGlass,
-        border = BorderStroke(1.dp, ShroviaTheme.colors.borderColor)
+        onClick = {
+            if (!useCustomHaptic) haptics.lightTick()
+            onClick()
+        },
+        enabled = enabled,
+        interactionSource = interactionSource,
+        shape = pillShape,
+        color = Color.Transparent,
+        modifier = Modifier
+            .height(40.dp)
+            .widthIn(min = minWidth)
+            .graphicsLayer {
+                val combined = pressScale * pulseScale.value
+                scaleX = combined
+                scaleY = combined
+            }
+            .shadow(12.dp, pillShape, ambientColor = Color.Black.copy(alpha = 0.42f))
+            .frostedGlassPill(shape = pillShape, active = active)
     ) {
-        Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+        Box(contentAlignment = Alignment.Center) {
             content()
         }
     }
+}
+
+@Composable
+private fun PillIconButton(
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    active: Boolean = false,
+    useCustomHaptic: Boolean = false,
+    pulseNonce: Int = 0,
+    content: @Composable () -> Unit
+) {
+    LiquidGlassPillButton(
+        onClick = onClick,
+        enabled = enabled,
+        active = active,
+        useCustomHaptic = useCustomHaptic,
+        pulseNonce = pulseNonce,
+        minWidth = 40.dp,
+        content = content
+    )
 }
 
 @Composable
@@ -882,11 +994,18 @@ private fun EmptyPlayerView(onBackClick: () -> Unit) {
     }
 }
 
+private enum class CoverTapZone { REWIND, CENTER, FORWARD }
+
 @Composable
 private fun PlayerArtwork(
     coverArtPath: String?,
     isPlaying: Boolean,
     accentColor: Color = ShroviaTheme.colors.accentSecondary,
+    showZoneHints: Boolean = false,
+    isTouchLocked: Boolean = false,
+    onDismissHint: () -> Unit = {},
+    onLockedReject: () -> Unit = {},
+    onPlayPause: (() -> Unit)? = null,
     onRewind: (() -> Unit)? = null,
     onForward: (() -> Unit)? = null
 ) {
@@ -900,61 +1019,252 @@ private fun PlayerArtwork(
         animationSpec = tween(durationMillis = 400),
         label = "glow"
     )
-    val haptics = LocalHapticFeedback.current
-    var gestureHint by remember { mutableStateOf<String?>(null) }
-    var gestureSide by remember { mutableStateOf<Alignment>(Alignment.Center) }
+    val reducedMotion = rememberReducedMotion()
+    val coroutineScope = rememberCoroutineScope()
+    val haptics = rememberShroviaHaptics(scope = coroutineScope)
+    val density = LocalDensity.current
 
-    LaunchedEffect(gestureHint) {
-        if (gestureHint != null) {
-            kotlinx.coroutines.delay(650)
-            gestureHint = null
+    val scaleAnim = remember { Animatable(if (isPlaying || reducedMotion) 1f else 0.985f) }
+    val tiltYAnim = remember { Animatable(0f) }
+    val shakeXAnim = remember { Animatable(0f) }
+    var flashZone by remember { mutableStateOf<CoverTapZone?>(null) }
+    var skipAccumulatedSec by remember { mutableIntStateOf(0) }
+    var lastSkipZone by remember { mutableStateOf<CoverTapZone?>(null) }
+
+    LaunchedEffect(isPlaying, reducedMotion) {
+        val target = if (isPlaying || reducedMotion) 1f else 0.985f
+        if (reducedMotion) {
+            scaleAnim.snapTo(target)
+        } else {
+            scaleAnim.animateTo(target, ShroviaSprings.SpongeRebound)
         }
     }
 
+    LaunchedEffect(flashZone, skipAccumulatedSec) {
+        if (flashZone != null) {
+            kotlinx.coroutines.delay(450)
+            flashZone = null
+        }
+    }
+
+    LaunchedEffect(skipAccumulatedSec, lastSkipZone) {
+        if (skipAccumulatedSec != 0) {
+            kotlinx.coroutines.delay(700)
+            skipAccumulatedSec = 0
+            lastSkipZone = null
+        }
+    }
+
+    val cardShape = RoundedCornerShape(ShroviaTheme.shapes.card)
     Box(
         modifier = Modifier
-            .size(230.dp)
+            .fillMaxWidth()
+            .widthIn(max = 380.dp)
+            .aspectRatio(1f)
+            .graphicsLayer {
+                scaleX = scaleAnim.value
+                scaleY = scaleAnim.value
+                rotationY = tiltYAnim.value
+                translationX = shakeXAnim.value
+                cameraDistance = 16f * density.density
+            }
             .shadow(
                 elevation = glow.dp,
-                shape = RoundedCornerShape(ShroviaTheme.shapes.card),
+                shape = cardShape,
                 ambientColor = ringColor,
                 spotColor = ringColor
             )
-            .clip(RoundedCornerShape(ShroviaTheme.shapes.card))
+            .clip(cardShape)
             .background(
                 brush = Brush.verticalGradient(
                     listOf(ShroviaTheme.colors.bgElevated, ShroviaTheme.colors.bgCard)
                 ),
-                shape = RoundedCornerShape(ShroviaTheme.shapes.card)
+                shape = cardShape
             )
-            .pointerInput(onRewind, onForward) {
-                detectTapGestures(
-                    onDoubleTap = { offset ->
-                        if (offset.x < size.width / 2f) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            gestureHint = "-15s"
-                            gestureSide = Alignment.CenterStart
-                            onRewind?.invoke()
-                        } else {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            gestureHint = "+30s"
-                            gestureSide = Alignment.CenterEnd
-                            onForward?.invoke()
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.28f),
+                        Color.White.copy(alpha = 0.04f),
+                        Color.White.copy(alpha = 0.14f)
+                    )
+                ),
+                shape = cardShape
+            )
+            .pointerInput(isTouchLocked, isPlaying, reducedMotion, onPlayPause, onRewind, onForward) {
+                val shakePx = with(density) { 6.dp.toPx() }
+                val smallShakePx = with(density) { 3.dp.toPx() }
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val ratio = down.position.x / size.width.toFloat().coerceAtLeast(1f)
+                    val zone = when {
+                        ratio < 0.30f -> CoverTapZone.REWIND
+                        ratio > 0.70f -> CoverTapZone.FORWARD
+                        else -> CoverTapZone.CENTER
+                    }
+
+                    if (isTouchLocked && zone != CoverTapZone.CENTER) {
+                        haptics.lockedReject()
+                        onLockedReject()
+                        if (!reducedMotion) {
+                            coroutineScope.launch {
+                                shakeXAnim.animateTo(-shakePx, tween(45))
+                                shakeXAnim.animateTo(shakePx, tween(55))
+                                shakeXAnim.animateTo(-smallShakePx, tween(45))
+                                shakeXAnim.animateTo(0f, tween(45))
+                            }
+                        }
+                        waitForUpOrCancellation()?.consume()
+                        return@awaitEachGesture
+                    }
+
+                    // Immediate subtle micro-push on finger-DOWN (haptics carry the click)
+                    if (!reducedMotion) {
+                        coroutineScope.launch {
+                            val targetScale = if (zone == CoverTapZone.CENTER) 0.985f else 0.99f
+                            val targetTilt = when (zone) {
+                                CoverTapZone.REWIND -> -2.2f
+                                CoverTapZone.FORWARD -> 2.2f
+                                CoverTapZone.CENTER -> 0f
+                            }
+                            launch { scaleAnim.animateTo(targetScale, ShroviaSprings.PressDown) }
+                            launch { tiltYAnim.animateTo(targetTilt, ShroviaSprings.PressDown) }
+                        }
+                    }
+
+                    val up = waitForUpOrCancellation()
+                    val stayedInside = up != null &&
+                        up.position.x >= -24f && up.position.x <= size.width + 24f &&
+                        up.position.y >= -24f && up.position.y <= size.height + 24f
+
+                    if (stayedInside) {
+                        up?.consume()
+                        onDismissHint()
+                        when (zone) {
+                            CoverTapZone.REWIND -> {
+                                haptics.softPush()
+                                skipAccumulatedSec = if (lastSkipZone == CoverTapZone.REWIND) skipAccumulatedSec - 30 else -30
+                                lastSkipZone = CoverTapZone.REWIND
+                                flashZone = CoverTapZone.REWIND
+                                onRewind?.invoke()
+                            }
+                            CoverTapZone.FORWARD -> {
+                                haptics.softPush()
+                                skipAccumulatedSec = if (lastSkipZone == CoverTapZone.FORWARD) skipAccumulatedSec + 30 else 30
+                                lastSkipZone = CoverTapZone.FORWARD
+                                flashZone = CoverTapZone.FORWARD
+                                onForward?.invoke()
+                            }
+                            CoverTapZone.CENTER -> {
+                                haptics.firmConfirm()
+                                flashZone = CoverTapZone.CENTER
+                                onPlayPause?.invoke()
+                            }
+                        }
+                    }
+
+                    if (!reducedMotion) {
+                        val expectedPlaying = if (stayedInside && zone == CoverTapZone.CENTER) !isPlaying else isPlaying
+                        val reboundScale = if (expectedPlaying) 1.0f else 0.985f
+                        coroutineScope.launch {
+                            launch { tiltYAnim.animateTo(0f, ShroviaSprings.SpongeRebound) }
+                            launch { scaleAnim.animateTo(reboundScale, ShroviaSprings.SpongeRebound) }
+                        }
+                    }
+                }
+            }
+    ) {
+        if (coverFileExists(coverArtPath)) {
+            val ctx = LocalContext.current
+            val coverModel = remember(coverArtPath) {
+                com.shrovia.player.kestrel.KestrelPlugin.resolveUiCoverModel(coverArtPath)
+            }
+            val blurredBackdropRequest = remember(coverModel, ctx) {
+                ImageRequest.Builder(ctx)
+                    .data(coverModel)
+                    .size(24, 24)
+                    .crossfade(false)
+                    .build()
+            }
+            var isNonSquareCover by remember(coverArtPath) { mutableStateOf(false) }
+
+            // 1. Softly blurred ambient backdrop filling the 1:1 stage (works on all API levels)
+            AsyncImage(
+                model = blurredBackdropRequest,
+                contentDescription = null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .blur(20.dp)
+                    .alpha(0.82f),
+                contentScale = ContentScale.Crop
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.24f),
+                                Color.Black.copy(alpha = 0.38f)
+                            )
+                        )
+                    )
+            )
+
+            // 2. Crisp uncropped cover poster (edge-to-edge if 1:1, framed glass card if A4/portrait)
+            val posterPad by animateDpAsState(
+                targetValue = if (isNonSquareCover) 10.dp else 0.dp,
+                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                label = "posterPad"
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(posterPad),
+                contentAlignment = Alignment.Center
+            ) {
+                val posterShape = RoundedCornerShape(if (isNonSquareCover) 14.dp else ShroviaTheme.shapes.card)
+                AsyncImage(
+                    model = coverModel,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .then(
+                            if (isNonSquareCover) {
+                                Modifier
+                                    .shadow(
+                                        elevation = 14.dp,
+                                        shape = posterShape,
+                                        ambientColor = Color.Black.copy(alpha = 0.55f),
+                                        spotColor = Color.Black.copy(alpha = 0.55f)
+                                    )
+                                    .clip(posterShape)
+                                    .border(
+                                        width = 1.dp,
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.White.copy(alpha = 0.36f),
+                                                Color.White.copy(alpha = 0.12f)
+                                            )
+                                        ),
+                                        shape = posterShape
+                                    )
+                            } else {
+                                Modifier.fillMaxSize()
+                            }
+                        ),
+                    contentScale = if (isNonSquareCover) ContentScale.Fit else ContentScale.Crop,
+                    onSuccess = { state ->
+                        val d = state.result.drawable
+                        val w = d.intrinsicWidth
+                        val h = d.intrinsicHeight
+                        if (w > 0 && h > 0) {
+                            val ratio = w.toFloat() / h.toFloat()
+                            isNonSquareCover = ratio < 0.90f || ratio > 1.10f
                         }
                     }
                 )
             }
-    ) {
-        if (coverFileExists(coverArtPath)) {
-            val coverModel = remember(coverArtPath) {
-                com.shrovia.player.kestrel.KestrelPlugin.resolveUiCoverModel(coverArtPath)
-            }
-            AsyncImage(
-                model = coverModel,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
         } else {
             Box(
                 modifier = Modifier
@@ -975,58 +1285,166 @@ private fun PlayerArtwork(
             }
         }
 
-        // Double-tap visual feedback pill overlay
-        if (gestureHint != null) {
+        // 2. Paused cue (only when paused, melts away smoothly once playing)
+        AnimatedVisibility(
+            visible = !isPlaying && flashZone == null && !showZoneHints,
+            enter = fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                scaleIn(initialScale = 0.90f, animationSpec = tween(260, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(260, easing = FastOutSlowInEasing)) +
+                scaleOut(targetScale = 0.94f, animationSpec = tween(260, easing = FastOutSlowInEasing)),
+            modifier = Modifier.fillMaxSize()
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.35f)),
-                contentAlignment = gestureSide
+                    .background(Color.Black.copy(alpha = 0.25f)),
+                contentAlignment = Alignment.Center
             ) {
                 Surface(
-                    modifier = Modifier.padding(horizontal = 20.dp),
                     shape = RoundedCornerShape(50),
-                    color = ShroviaTheme.colors.bgElevated.copy(alpha = 0.92f),
-                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.6f))
+                    color = Color.Black.copy(alpha = 0.40f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (gestureHint == "-15s") Icons.Default.Replay else Icons.Default.FastForward,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = gestureHint ?: "",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = ShroviaTheme.colors.textPrimary
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = "Play",
+                        tint = Color.White.copy(alpha = 0.90f),
+                        modifier = Modifier
+                            .padding(18.dp)
+                            .size(34.dp)
+                    )
                 }
+            }
+        }
+
+        // 3. Tap-flash layer (radial dark scrim + frosted badge fading over 450ms)
+        Row(modifier = Modifier.fillMaxSize()) {
+            val rewindLabel = if (lastSkipZone == CoverTapZone.REWIND && skipAccumulatedSec < 0) {
+                "${skipAccumulatedSec}s"
+            } else {
+                "-30s"
+            }
+            val forwardLabel = if (lastSkipZone == CoverTapZone.FORWARD && skipAccumulatedSec > 0) {
+                "+${skipAccumulatedSec}s"
+            } else {
+                "+30s"
+            }
+            CoverZoneOverlay(
+                visible = flashZone == CoverTapZone.REWIND,
+                flashing = true,
+                tint = Color(0xFFE5A93C),
+                icon = Icons.Default.Replay30,
+                label = rewindLabel,
+                modifier = Modifier.weight(0.30f).fillMaxHeight()
+            )
+            CoverZoneOverlay(
+                visible = flashZone == CoverTapZone.CENTER,
+                flashing = true,
+                tint = ShroviaTheme.colors.accentPrimary,
+                icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                label = if (isPlaying) "Pause" else "Play",
+                modifier = Modifier.weight(0.40f).fillMaxHeight()
+            )
+            CoverZoneOverlay(
+                visible = flashZone == CoverTapZone.FORWARD,
+                flashing = true,
+                tint = Color(0xFF4EAE87),
+                icon = Icons.Default.Forward30,
+                label = forwardLabel,
+                modifier = Modifier.weight(0.30f).fillMaxHeight()
+            )
+        }
+
+        // 4. Color-graded onboarding overlay (auto-fades after 3.5s or on first tap)
+        AnimatedVisibility(
+            visible = showZoneHints,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(450)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                CoverZoneOverlay(
+                    visible = true,
+                    flashing = false,
+                    tint = Color(0xFFE5A93C),
+                    icon = Icons.Default.Replay30,
+                    label = "-30s",
+                    modifier = Modifier.weight(0.30f).fillMaxHeight()
+                )
+                CoverZoneOverlay(
+                    visible = true,
+                    flashing = false,
+                    tint = ShroviaTheme.colors.accentPrimary,
+                    icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    label = if (isPlaying) "Pause" else "Play",
+                    modifier = Modifier.weight(0.40f).fillMaxHeight()
+                )
+                CoverZoneOverlay(
+                    visible = true,
+                    flashing = false,
+                    tint = Color(0xFF4EAE87),
+                    icon = Icons.Default.Forward30,
+                    label = "+30s",
+                    modifier = Modifier.weight(0.30f).fillMaxHeight()
+                )
             }
         }
     }
 }
 
 @Composable
-private fun PlayerIconButton(
+private fun CoverZoneOverlay(
+    visible: Boolean,
+    flashing: Boolean,
+    tint: Color,
     icon: ImageVector,
-    description: String,
-    large: Boolean = false,
-    onClick: () -> Unit
+    label: String,
+    modifier: Modifier = Modifier
 ) {
-    IconButton(onClick = onClick) {
-        Icon(
-            imageVector = icon,
-            contentDescription = description,
-            modifier = Modifier.size(if (large) 38.dp else 30.dp),
-            tint = ShroviaTheme.colors.textPrimary
-        )
+    val bgAlpha by animateFloatAsState(
+        targetValue = if (visible) (if (flashing) 0.36f else 0.22f) else 0f,
+        animationSpec = tween(
+            durationMillis = if (visible) 180 else 420,
+            easing = FastOutSlowInEasing
+        ),
+        label = "zoneBg"
+    )
+    Box(
+        modifier = modifier.background(tint.copy(alpha = bgAlpha)),
+        contentAlignment = Alignment.Center
+    ) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                scaleIn(initialScale = 0.88f, animationSpec = ShroviaSprings.PressDown),
+            exit = fadeOut(tween(320, easing = FastOutSlowInEasing)) +
+                scaleOut(targetScale = 0.92f, animationSpec = tween(320, easing = FastOutSlowInEasing))
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color.Black.copy(alpha = 0.48f),
+                border = BorderStroke(1.5.dp, tint.copy(alpha = 0.85f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1044,40 +1462,63 @@ private fun FluidBinding(controller: PlayerController, engine: AmbientEngine) {
     }
 }
 
-/** Countdown chip in the top bar; recomposes only while a timer runs. */
+/** Liquid Glass sleep timer countdown pill; recomposes only while a timer runs. */
 @Composable
-private fun SleepChip(controller: PlayerController, onChipClick: () -> Unit) {
+private fun SleepChip(
+    controller: PlayerController,
+    enabled: Boolean = true,
+    onChipClick: () -> Unit
+) {
     val mode by controller.sleepTimerMode.collectAsStateWithLifecycle()
     val remaining by controller.sleepTimerRemaining.collectAsStateWithLifecycle()
-    if (mode == SleepTimerMode.Off || remaining <= 0) return
+    if (mode == SleepTimerMode.Off) return
+    val timerText = when {
+        remaining > 0 -> formatSleepTime(remaining)
+        mode == SleepTimerMode.EndOfChapter -> "End Ch."
+        else -> return
+    }
+    val pillShape = RoundedCornerShape(18.dp)
+    val glassRim = BorderStroke(
+        width = 1.25.dp,
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.42f),
+                Color.White.copy(alpha = 0.14f),
+                Color.White.copy(alpha = 0.05f)
+            )
+        )
+    )
     Surface(
         onClick = onChipClick,
-        shape = RoundedCornerShape(ShroviaTheme.shapes.pill),
-        color = ShroviaTheme.colors.accentSecondary.copy(alpha = 0.16f),
-        border = BorderStroke(1.dp, ShroviaTheme.colors.accentSecondary.copy(alpha = 0.3f))
+        enabled = enabled,
+        shape = pillShape,
+        color = ShroviaTheme.colors.bgSurface.copy(alpha = 0.86f),
+        border = glassRim,
+        modifier = Modifier
+            .alpha(if (enabled) 1f else 0.45f)
+            .shadow(12.dp, pillShape, ambientColor = Color.Black.copy(alpha = 0.45f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = Icons.Default.Bedtime,
-                contentDescription = null,
-                tint = ShroviaTheme.colors.accentPrimary,
-                modifier = Modifier.size(14.dp)
+                contentDescription = "Sleep Timer",
+                tint = ShroviaTheme.colors.accentPrimaryLight,
+                modifier = Modifier.size(15.dp)
             )
-            Spacer(modifier = Modifier.width(5.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = formatSleepTime(remaining),
-                style = MaterialTheme.typography.labelSmall,
+                text = timerText,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = ShroviaTheme.colors.accentPrimary,
+                color = ShroviaTheme.colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
     }
-    Spacer(modifier = Modifier.width(8.dp))
 }
 
 @Composable
@@ -1182,28 +1623,43 @@ private fun ErrorBanner(controller: PlayerController) {
 
 /** Seek bar + elapsed/remaining labels; the only per-tick UI on this screen. */
 @Composable
-private fun SeekSection(controller: PlayerController) {
+private fun SeekSection(controller: PlayerController, enabled: Boolean = true) {
     val state by controller.playbackState.collectAsStateWithLifecycle()
     val chapters by controller.chapters.collectAsStateWithLifecycle()
     val showChapterMarks by controller.showChapterMarks.collectAsStateWithLifecycle()
     val progress = if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else 0f
-    SlimSeekBar(
-        progress = progress,
-        onSeek = { controller.seek((it * state.durationMs).toLong()) },
-        durationMs = state.durationMs,
-        chapters = chapters,
-        showChapterMarks = showChapterMarks,
-        previewFormatter = ::formatTime
-    )
+    val pct = (progress * 100f).toInt().coerceIn(0, 100)
+    val remMs = (state.durationMs - state.positionMs).coerceAtLeast(0L)
 
-    Spacer(modifier = Modifier.height(6.dp))
+    Column(modifier = Modifier.alpha(if (enabled) 1f else 0.55f)) {
+        SlimSeekBar(
+            progress = progress,
+            onSeek = { if (enabled) controller.seek((it * state.durationMs).toLong()) },
+            durationMs = state.durationMs,
+            chapters = chapters,
+            showChapterMarks = showChapterMarks,
+            previewFormatter = ::formatTime
+        )
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(formatTime(state.positionMs), style = MaterialTheme.typography.labelSmall, color = ShroviaTheme.colors.textSecondary)
-        Text("-" + formatTime(maxOf(0, state.durationMs - state.positionMs)), style = MaterialTheme.typography.labelSmall, color = ShroviaTheme.colors.textMuted)
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(formatTime(state.positionMs), style = MaterialTheme.typography.labelSmall, color = ShroviaTheme.colors.textSecondary)
+            Text("-" + formatTime(remMs), style = MaterialTheme.typography.labelSmall, color = ShroviaTheme.colors.textMuted)
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = "$pct% Completed · ${formatTime(remMs)} remaining of ${formatTime(state.durationMs)}",
+            style = MaterialTheme.typography.labelSmall,
+            color = ShroviaTheme.colors.textSecondary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
@@ -1242,46 +1698,6 @@ private fun SleepPanelAction(
     ) { onOpen() }
 }
 
-@Composable
-private fun StatsPanel(
-    controller: PlayerController,
-    totalMs: Long
-) {
-    val state by controller.playbackState.collectAsStateWithLifecycle()
-    val effectiveTotalMs = if (state.durationMs > 0L) state.durationMs else totalMs
-    val completed = if (effectiveTotalMs > 0L) ((state.positionMs * 100) / effectiveTotalMs).toInt().coerceIn(0, 100) else 0
-    GlassCard(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            StatSegment(
-                icon = Icons.Default.Schedule,
-                value = formatTotal(effectiveTotalMs),
-                label = "Total Time",
-                modifier = Modifier.weight(1f)
-            )
-            PanelDivider()
-            StatSegment(
-                icon = Icons.Default.BarChart,
-                value = "$completed%",
-                label = "Completed",
-                showRing = completed,
-                modifier = Modifier.weight(1f)
-            )
-            PanelDivider()
-            StatSegment(
-                icon = Icons.Default.Headphones,
-                value = formatTotal(maxOf(0L, effectiveTotalMs - state.positionMs)),
-                label = "Left in Book",
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-}
-
 private fun formatSpeed(speed: Float): String {
     return if (speed == speed.toInt().toFloat()) speed.toInt().toString() else "%.2f".format(speed)
 }
@@ -1305,12 +1721,7 @@ private fun formatSleepTime(ms: Long): String {
     }
 }
 
-private fun formatTime(ms: Long): String {
-    val seconds = (ms / 1000) % 60
-    val minutes = (ms / (1000 * 60)) % 60
-    val hours = ms / (1000 * 60 * 60)
-    return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%02d:%02d".format(minutes, seconds)
-}
+private fun formatTime(ms: Long): String = com.shrovia.player.util.formatClockTime(ms)
 
 private fun formatTotal(ms: Long): String {
     val totalSeconds = ms / 1000

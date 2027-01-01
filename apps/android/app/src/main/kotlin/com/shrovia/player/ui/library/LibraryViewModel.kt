@@ -265,6 +265,14 @@ class LibraryViewModel(
         }
     }
 
+    fun setFinished(book: BookSummary, finished: Boolean) {
+        viewModelScope.launch {
+            val targetPos = if (finished && book.duration_ms > 0L) book.duration_ms else 0L
+            repository.savePlaybackState(book.book_id, targetPos, book.duration_ms)
+            refreshBooks()
+        }
+    }
+
     suspend fun fetchBookDetails(bookId: String): BookSummary? =
         repository.fetchBookDetails(bookId)
 

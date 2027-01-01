@@ -62,8 +62,8 @@ class AmbientEngine {
      *   not composed      -> loop is cancelled entirely by Compose
      */
     fun targetFps(): Int = when {
-        playing -> 30
-        pausedElapsed < FREEZE_AFTER_S -> 8
+        playing -> ACTIVE_FPS
+        pausedElapsed < FREEZE_AFTER_S -> PAUSED_FPS
         else -> 0
     }
 

@@ -217,7 +217,6 @@ fun ShroviaAppShell(
                             val homeBooks by appGraph.repository.books.collectAsStateWithLifecycle()
                             HomeScreen(
                                 books = homeBooks,
-                                averageSpeed = settingsState.defaultSpeed,
                                 onPlayBook = { book ->
                                     playerController.loadBook(book)
                                     navigateToScreen(Screen.Player)
@@ -272,13 +271,9 @@ fun ShroviaAppShell(
                                 onEqualizerClick = { activeOverlay = ModalOverlay.Equalizer },
                                 onEnhancementsClick = { activeOverlay = ModalOverlay.Enhancements },
                                 onMediaButtonsClick = { activeOverlay = ModalOverlay.MediaButtons },
-                                onPaywallClick = {},
-                                onDonateClick = {},
-                                onWhyProClick = {},
                                 onStatsClick = { activeOverlay = ModalOverlay.Stats },
                                 onBackupClick = onBackupClick,
                                 onRestoreClick = onRestoreClick,
-                                isProForAudio = true,
                                 onShowChapterMarksChanged = { playerController.setShowChapterMarks(it) },
                                 onSkipSilenceDefaultChanged = { playerController.setDefaultSkipSilence(it) },
                                 booksForCleanup = cleanupBooks,
@@ -287,14 +282,6 @@ fun ShroviaAppShell(
                                     scope.launch {
                                         snackbarHostState.showSnackbar("Rescan started — invalid entries clear automatically.")
                                     }
-                                },
-                                onOpenSleepTimer = {
-                                    playerController.requestSheet(PlayerController.PlayerSheetRequest.Sleep)
-                                    navigateToScreen(Screen.Player)
-                                },
-                                onOpenBookmarks = {
-                                    playerController.requestSheet(PlayerController.PlayerSheetRequest.Bookmarks)
-                                    navigateToScreen(Screen.Player)
                                 },
                                 onReplayOnboarding = { replayOnboarding = true }
                             )

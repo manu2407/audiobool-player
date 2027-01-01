@@ -49,7 +49,6 @@ private data class HomeSeriesGroup(
 @Composable
 fun HomeScreen(
     books: List<BookSummary>,
-    averageSpeed: Float = 1.0f,
     onPlayBook: (BookSummary) -> Unit,
     onOpenDetails: (BookSummary) -> Unit = onPlayBook
 ) {

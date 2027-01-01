@@ -14,6 +14,7 @@ import com.shrovia.player.playback.PlaybackPrepCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -154,14 +155,6 @@ class ShroviaRepository(
         routeResolver.invalidateEndpoint(failedUrl)
         NetworkSpeedometer.resetForEndpointChange()
         routeResolver.triggerAsyncReprobe("upstream_io_failure")
-    }
-
-    fun resolveFastestKestrelEndpointBlocking(timeoutMs: Long = 2_000L): String? {
-        return kotlinx.coroutines.runBlocking {
-            kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
-                resolveFastestKestrelEndpoint(forceReprobe = true)
-            }
-        }
     }
 
     fun getEffectiveKestrelEndpoint(fallback: String?): String {
@@ -972,6 +965,7 @@ class ShroviaRepository(
     }
 
     override fun dispose() {
+        scope.cancel()
         routeResolver.dispose()
         NativeBridge.stopWatchLibrary()
     }

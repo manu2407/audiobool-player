@@ -1,5 +1,6 @@
 package com.shrovia.player.bridge
 
+import android.util.Log
 import dev.m4btool.M4bTool
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -61,6 +62,7 @@ object M4bToolBridge {
             val result = json.decodeFromString<M4bBookInfo>(raw)
             result.takeIf { it.title != null || it.bytes > 0 }
         } catch (t: Throwable) {
+            Log.w("M4bToolBridge", "Failed to inspect M4B file: $path", t)
             null
         }
     }
@@ -110,7 +112,8 @@ object M4bToolBridge {
             val raw = M4bTool.fix(input, output)
             json.decodeFromString<M4bError>(raw)
         } catch (t: Throwable) {
-            null
+            Log.w("M4bToolBridge", "Failed to repair M4B file: $input", t)
+            M4bError(ok = false, reason = "Failed to repair file: ${t.localizedMessage}")
         }
     }
 

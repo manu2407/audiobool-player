@@ -290,12 +290,21 @@ class PlayerController(
                 if (book.book_id in completedBookIds) return@onEach
                 if (position >= duration - COMPLETION_WINDOW_MS) {
                     completedBookIds.add(book.book_id)
-                    _completedBook.value = book
-                    val sizeMb = book.file_size / (1024 * 1024)
-                    android.util.Log.d(
-                        "Completion",
-                        "Finished '${book.title}' — free $sizeMb MB? (position=$position duration=$duration)"
-                    )
+                    // Only prompt to delete local phone audiobooks — server books
+                    // (streamed or downloaded from Kestrel) should not show the delete prompt.
+                    if (!KestrelPlugin.isStreamingUri(book.file_path)) {
+                        _completedBook.value = book
+                        val sizeMb = book.file_size / (1024 * 1024)
+                        android.util.Log.d(
+                            "Completion",
+                            "Finished '${book.title}' — free $sizeMb MB? (position=$position duration=$duration)"
+                        )
+                    } else {
+                        android.util.Log.d(
+                            "Completion",
+                            "Finished server book '${book.title}' — skipping delete prompt (position=$position duration=$duration)"
+                        )
+                    }
                     // Best-effort archive snapshot; guarded internally so it can
                     // never break playback or the completion prompt.
                     viewModelScope.launch { snapshotFinishedBookArchive(book) }

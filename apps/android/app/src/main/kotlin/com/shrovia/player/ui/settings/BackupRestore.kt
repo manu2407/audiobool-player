@@ -3,6 +3,7 @@ package com.shrovia.player.ui.settings
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import android.util.Log
 import com.shrovia.player.ShroviaApp
 import com.shrovia.player.kestrel.KestrelKeys
 import com.shrovia.player.model.Bookmark
@@ -285,15 +286,18 @@ suspend fun buildBackup(repository: ShroviaRepository): LibraryBackup = withCont
     for (book in books) {
         try {
             bookmarks += repository.fetchBookmarks(book.book_id)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // One unreadable book must not fail the whole backup.
+            Log.w("BackupRestore", "Failed to fetch bookmarks for ${book.book_id} during backup", e)
         }
     }
     val settings = mutableMapOf<String, String>()
     for (key in BACKED_UP_SETTING_KEYS) {
         try {
             repository.getSetting(key)?.let { settings[key] = it }
-        } catch (_: Exception) { }
+        } catch (e: Exception) {
+            Log.w("BackupRestore", "Failed to read setting '$key' during backup", e)
+        }
     }
     for (book in books) {
         for (prefix in listOf(
@@ -303,14 +307,18 @@ suspend fun buildBackup(repository: ShroviaRepository): LibraryBackup = withCont
         )) {
             try {
                 repository.getSetting(prefix + book.book_id)?.let { settings[prefix + book.book_id] = it }
-            } catch (_: Exception) { }
+            } catch (e: Exception) {
+                Log.w("BackupRestore", "Failed to read setting '$prefix${book.book_id}' during backup", e)
+            }
         }
         try {
             val speed = repository.getPlaybackSpeed(book.book_id)
             if (speed > 0.0 && (speed < 0.999 || speed > 1.001)) {
                 settings[PlayerController.BOOK_SPEED_PREFIX + book.book_id] = speed.toString()
             }
-        } catch (_: Exception) { }
+        } catch (e: Exception) {
+            Log.w("BackupRestore", "Failed to read playback speed for ${book.book_id} during backup", e)
+        }
     }
     LibraryBackup(
         version = LIBRARY_BACKUP_VERSION,
@@ -373,7 +381,9 @@ suspend fun importBackup(
             repository.savePlaybackState(entry.book_id, entry.position_ms, entry.duration_ms)
             PlaybackPrepCache.invalidate(entry.book_id)
             positions++
-        } catch (_: Exception) { }
+        } catch (e: Exception) {
+            Log.w("BackupRestore", "Failed to restore position for ${entry.book_id}", e)
+        }
     }
     // Dedupe guard: (book_id, position_ms) identity, since row ids are not preserved.
     val seenByBook = mutableMapOf<String, MutableSet<Long>>()
@@ -389,7 +399,10 @@ suspend fun importBackup(
             } else {
                 bookmarksSkipped++
             }
-        } catch (_: Exception) { }
+        } catch (e: Exception) {
+            bookmarksSkipped++
+            Log.w("BackupRestore", "Failed to restore bookmark for ${bookmark.book_id} at ${bookmark.position_ms}ms", e)
+        }
     }
     for ((key, value) in backup.settings) {
         if (!isRestorableSettingKey(key)) continue
@@ -422,11 +435,15 @@ suspend fun importBackup(
                     PlayerRef.onBedtimeGuardChanged?.invoke(value.toIntOrNull() ?: 0)
                 }
             }
-        } catch (_: Exception) { }
+        } catch (e: Exception) {
+            Log.w("BackupRestore", "Failed to restore setting '$key'", e)
+        }
     }
     try {
         repository.fetchBooks()
-    } catch (_: Exception) { }
+    } catch (e: Exception) {
+        Log.w("BackupRestore", "Failed to refresh books after backup restore", e)
+    }
     RestoreSummary(
         positions = positions,
         bookmarksAdded = bookmarksAdded,

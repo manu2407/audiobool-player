@@ -30,34 +30,6 @@ import com.shrovia.player.ui.theme.ShroviaTheme
 import java.io.File
 
 @Composable
-fun StreamBadge(modifier: Modifier = Modifier) {
-    Surface(
-        shape = RoundedCornerShape(4.dp),
-        color = ShroviaTheme.colors.accentPrimary.copy(alpha = 0.18f),
-        border = BorderStroke(0.5.dp, ShroviaTheme.colors.accentPrimary.copy(alpha = 0.4f)),
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Default.CloudQueue,
-                contentDescription = null,
-                tint = ShroviaTheme.colors.accentPrimary,
-                modifier = Modifier.size(10.dp)
-            )
-            Spacer(modifier = Modifier.width(3.dp))
-            Text(
-                text = "STREAM",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                color = ShroviaTheme.colors.accentPrimary
-            )
-        }
-    }
-}
-
-@Composable
 fun BookCover(
     coverPath: String?,
     modifier: Modifier = Modifier

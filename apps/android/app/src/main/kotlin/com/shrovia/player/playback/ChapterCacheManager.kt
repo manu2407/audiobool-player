@@ -88,14 +88,16 @@ class PinningLruCacheEvictor(initialMaxBytes: Long) : CacheEvictor {
      * from zero while the cache keeps growing past the limit.
      */
     fun rebuildFrom(cache: Cache) {
+        val snapshot = mutableListOf<CacheSpan>()
+        for (key in cache.keys) {
+            snapshot.addAll(cache.getCachedSpans(key))
+        }
         synchronized(lock) {
             leastRecentlyUsed.clear()
             currentSize = 0L
-            for (key in cache.keys) {
-                for (span in cache.getCachedSpans(key)) {
-                    if (leastRecentlyUsed.add(span)) {
-                        currentSize += span.length
-                    }
+            for (span in snapshot) {
+                if (leastRecentlyUsed.add(span)) {
+                    currentSize += span.length
                 }
             }
         }
@@ -253,8 +255,12 @@ class ChapterCacheManager(
     val simpleCache = SimpleCache(cacheDir, evictor, dbProvider)
 
     init {
-        // Enforce the size cap against spans already on disk from prior runs.
-        evictor.rebuildFrom(simpleCache)
+        // Enforce the size cap against spans already on disk from prior runs
+        // without blocking Application.onCreate() on SimpleCache initialization.
+        scope.launch {
+            evictor.rebuildFrom(simpleCache)
+            _usedBytes.value = simpleCache.cacheSpace
+        }
     }
     private val seekIndexStore = M4bSeekIndexStore(File(appContext.cacheDir, "kestrel_seek_index"))
 
@@ -264,7 +270,7 @@ class ChapterCacheManager(
      */
     val priorityTaskManager = PriorityTaskManager()
 
-    private val _usedBytes = MutableStateFlow(simpleCache.cacheSpace)
+    private val _usedBytes = MutableStateFlow(0L)
     val usedBytes: StateFlow<Long> = _usedBytes.asStateFlow()
 
     @Volatile
@@ -915,9 +921,14 @@ class ChapterCacheManager(
         fun acquireLocksOnce(forceRenew: Boolean = false) {
             val now = System.currentTimeMillis()
             if (!locksHeld || forceRenew || now - lastWakeLockRenewAtMs >= 30_000L) {
-                locksHeld = true
                 lastWakeLockRenewAtMs = now
-                try { wakeLock?.acquire(PREFETCH_LOCK_TIMEOUT_MS) } catch (_: SecurityException) {}
+                try {
+                    wakeLock?.acquire(PREFETCH_LOCK_TIMEOUT_MS)
+                    locksHeld = wakeLock != null
+                } catch (e: SecurityException) {
+                    locksHeld = false
+                    Log.w(TAG, "Failed to acquire prefetch wake lock", e)
+                }
             }
         }
 

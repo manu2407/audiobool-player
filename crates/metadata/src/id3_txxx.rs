@@ -164,7 +164,7 @@ fn decode_utf16_be(bytes: &[u8]) -> Option<String> {
     String::from_utf16(&units.collect::<Vec<_>>()).ok()
 }
 
-fn synchsafe_u32(bytes: &[u8]) -> u32 {
+pub(crate) fn synchsafe_u32(bytes: &[u8]) -> u32 {
     ((bytes[0] as u32) << 21)
         | ((bytes[1] as u32) << 14)
         | ((bytes[2] as u32) << 7)

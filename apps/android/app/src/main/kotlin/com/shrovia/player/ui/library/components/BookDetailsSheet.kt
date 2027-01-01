@@ -32,6 +32,7 @@ import com.shrovia.player.download.DownloadState
 import com.shrovia.player.model.BookSummary
 import com.shrovia.player.ui.library.formatDuration
 import com.shrovia.player.ui.library.formatFileSize
+import com.shrovia.player.ui.library.isFinished
 import com.shrovia.player.ui.theme.ShroviaTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -52,6 +53,7 @@ fun BookDetailsSheet(
     onDownloadClick: (() -> Unit)? = null,
     onCancelDownloadClick: (() -> Unit)? = null,
     onRemoveDownloadClick: (() -> Unit)? = null,
+    onToggleFinishedClick: (() -> Unit)? = null,
     loadBookDetails: (suspend (String) -> BookSummary?)? = null
 ) {
     var fullBook by remember(book.book_id) { mutableStateOf(book) }
@@ -96,6 +98,13 @@ fun BookDetailsSheet(
             DetailsRow(label = "Year", value = fullBook.year?.takeIf { it.isNotBlank() })
             DetailsRow(label = "Description", value = fullBook.description?.takeIf { it.isNotBlank() })
             DetailsRow(label = "Duration", value = formatDuration(fullBook.duration_ms))
+            val finishedNow = isFinished(fullBook)
+            val statusLabel = when {
+                finishedNow -> "Finished ✓"
+                (fullBook.resume_position_ms ?: 0L) > 0L -> "In Progress"
+                else -> "Unplayed"
+            }
+            DetailsRow(label = "Status", value = statusLabel)
             DetailsRow(
                 label = "Audio",
                 value = formatAudioSpecs(fullBook.format, fullBook.bitrate_kbps, fullBook.sample_rate_hz)
@@ -170,6 +179,19 @@ fun BookDetailsSheet(
                             }
                         }
                     }
+                }
+            }
+            if (onToggleFinishedClick != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val finishedNow = isFinished(fullBook)
+                OutlinedButton(
+                    onClick = {
+                        onToggleFinishedClick()
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (finishedNow) "Mark as Unfinished" else "Mark as Finished ✓")
                 }
             }
         }

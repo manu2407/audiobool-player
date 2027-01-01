@@ -14,7 +14,7 @@ use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use crate::chapters::ParsedChapter;
-use crate::id3_txxx::{id3_frames, Id3Frame};
+use crate::id3_txxx::{id3_frames, synchsafe_u32, Id3Frame};
 
 /// Parses embedded chapters from an audio file, if the container has them.
 ///
@@ -246,13 +246,6 @@ fn chapter_start_ms(edit_offset: u64, sample_start: u64, timescale: u64) -> Opti
     }
     let ms = edit_offset.checked_add(sample_start)?.checked_mul(1000)? / timescale;
     i64::try_from(ms).ok()
-}
-
-fn synchsafe_u32(bytes: &[u8]) -> u32 {
-    ((bytes[0] as u32) << 21)
-        | ((bytes[1] as u32) << 14)
-        | ((bytes[2] as u32) << 7)
-        | (bytes[3] as u32)
 }
 
 /// Parses the Nero `chpl` chapter box from an MP4 file's top-level boxes.
