@@ -29,7 +29,7 @@ futures = "0.3"
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
 
 # Discovery protocol models (SearchResult, NormalizedMetadata, etc.)
-wddp-protocol = { path = "../wddp/crates/wddp-protocol" }
+wddp-protocol = { path = "../wddp-protocol" }
 
 # Shared metadata parsing (embedded chapters: ID3 CHAP/CTOC, MP4 chpl/chapter track).
 shrovia-metadata = { path = "../../crates/metadata" }

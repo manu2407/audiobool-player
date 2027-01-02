@@ -7,12 +7,11 @@ Self-hosted audiobook streaming & discovery backend for **Shrovia** (Android, iO
 | Path | Description |
 |---|---|
 | `kestrel-audio/` | Rust streaming server binary (`kestrel-audio`), `Dockerfile`, `docker-compose.yml`, `install.sh`, systemd unit, bundled Web UI |
-| `wddp/` | Embedded WDDP discovery protocol crates linked by `kestrel-audio` (`../wddp/crates/wddp-protocol`) |
+| `wddp-protocol/` | Minimal WDDP protocol schema crate linked by `kestrel-audio` (`../wddp-protocol`) |
 | `kestrel/` | Deployment configs (`kestrel.service`, `kestrel.env.example`, `app-version.example.json`) and `/app` Android download portal assets |
-| `codex-audio/` | Auxiliary web/Node app (uncleaned import; `node_modules/` and `dist/` are gitignored) |
 | `kestrel-autostruct.py` | Library folder auto-structuring helper script |
 
-> `server/kestrel-audio` and `server/wddp` are excluded from the root `Cargo.toml` workspace so their independent `Cargo.lock` and crate versions stay isolated from the Shrovia client crates.
+> `server/kestrel-audio` and `server/wddp-protocol` are excluded from the root `Cargo.toml` workspace so their independent `Cargo.lock` and crate versions stay isolated from the Shrovia client crates.
 
 ## Mode 1: CLI / Bare-Metal Daemon (lowest overhead)
 
@@ -33,7 +32,7 @@ Edit tuning profiles in `/etc/kestrel.env` (see `kestrel-audio/profiles.env.exam
 
 ## Mode 2: Docker (fast self-host setup)
 
-Builds with Alpine + musl from `server/` context (links `./wddp` automatically) and enforces a 100 MB memory limit:
+Builds with Alpine + musl from `server/` context (links `./wddp-protocol` automatically) and enforces a 100 MB memory limit:
 
 ```bash
 cd server/kestrel-audio

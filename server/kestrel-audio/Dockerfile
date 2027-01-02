@@ -5,7 +5,7 @@ WORKDIR /build
 
 # The unified server links the embedded WDDP crates, so the build context is
 # the repository root (see docker-compose.yml).
-COPY wddp ./wddp
+COPY wddp-protocol ./wddp-protocol
 COPY kestrel-audio/Cargo.toml kestrel-audio/Cargo.lock ./kestrel-audio/
 COPY kestrel-audio/src ./kestrel-audio/src
 RUN cargo build --release --locked --manifest-path kestrel-audio/Cargo.toml \

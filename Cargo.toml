@@ -9,7 +9,7 @@ members = [
 ]
 exclude = [
     "server/kestrel-audio",
-    "server/wddp",
+    "server/wddp-protocol",
 ]
 resolver = "2"
 

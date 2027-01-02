@@ -33,7 +33,7 @@ shrovia-audiobook/
 ├── server/
 │   ├── kestrel/                # Kestrel web portal (/app) & systemd/env deployment configs
 │   ├── kestrel-audio/          # Rust streaming server binary (Docker + bare-metal systemd)
-│   └── wddp/                   # Embedded WDDP discovery protocol & provider crates
+│   └── wddp-protocol/          # Minimal WDDP discovery schema crate used by kestrel-audio
 ├── scripts/
 │   ├── build_android_jni.sh    # Cross-compile & strip Android Rust JNI .so libraries
 │   ├── release_android.sh      # Test, assemble arm64 APK, copy release-beta.apk, deploy to Kestrel

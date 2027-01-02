@@ -11,8 +11,8 @@ if ! command -v cargo >/dev/null 2>&1; then
   exit 1
 fi
 
-if [[ ! -d ../wddp/crates ]]; then
-  echo "The embedded WDDP source tree is required at ../wddp (run this from the kestrel-audio folder)."
+if [[ ! -d ../wddp-protocol ]]; then
+  echo "The embedded wddp-protocol crate is required at ../wddp-protocol (run this from the kestrel-audio folder)."
   exit 1
 fi
 
