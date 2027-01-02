@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.shrovia.player.model.BookSummary
+import com.shrovia.player.util.isBookFinished
 import com.shrovia.player.ui.components.ShroviaBackground
 import com.shrovia.player.ui.components.SegmentItem
 import com.shrovia.player.ui.components.TactileSegmentedPillRow
@@ -112,7 +113,7 @@ fun HistoryScreen(
             if (uiState.recentBooks.isNotEmpty()) {
                 val totalPlayedMs = uiState.recentBooks.sumOf { (it.resume_position_ms ?: 0L).coerceAtLeast(0L) }
                 val finishedCount = uiState.recentBooks.count {
-                    it.duration_ms > 0L && (it.resume_position_ms ?: 0L) >= (it.duration_ms * 0.95).toLong()
+                    isBookFinished(it.resume_position_ms ?: 0L, it.duration_ms)
                 }
                 val activeCount = uiState.recentBooks.size
                 Row(

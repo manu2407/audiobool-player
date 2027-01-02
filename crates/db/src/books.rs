@@ -4,38 +4,25 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use crate::models::{BookRecord, BookSort, ChapterRecord, DatabaseError};
 use crate::Database;
 
-/// Full detail SELECT used for single-book inspection (includes description,
-/// publisher, genre, and year).
-const BOOK_DETAIL_SELECT: &str = "
-SELECT
-    b.book_id, f.file_path, f.fingerprint, b.title, b.author, b.album,
-    b.narrator, b.series, b.publisher, b.genre, b.year, b.description,
-    b.duration_ms, f.format, f.bitrate, f.sample_rate, b.cover_art_path,
+/// Builds the book projection SQL. Column order is fixed and positional —
+/// `book_from_row` indexes by column position, so it must not change.
+fn book_select_sql(detail: bool) -> String {
+    let cols = if detail {
+        "b.publisher, b.genre, b.year, b.description, "
+    } else {
+        "NULL AS publisher, NULL AS genre, NULL AS year, NULL AS description, "
+    };
+    format!(
+        "SELECT b.book_id, f.file_path, f.fingerprint, b.title, b.author, b.album, b.narrator, b.series, {cols}b.duration_ms, f.format, f.bitrate, f.sample_rate, b.cover_art_path,
     f.file_size, f.modified_at, b.added_at, b.last_played_at,
     ps.position_ms, b.is_favorite, b.series_position
 FROM books AS b
 JOIN book_files AS f ON f.file_path = (
     SELECT MIN(file_path) FROM book_files WHERE book_id = b.book_id
 )
-LEFT JOIN playback_state AS ps ON ps.book_id = b.book_id
-";
-
-/// Lean SELECT column list for library/search listings. Omits heavy metadata
-/// (`publisher`, `genre`, `year`, `description`) as `NULL` so list/search queries
-/// stay compact; fetch full fields via [`Database::book_details`] when needed.
-const BOOK_LIST_SELECT: &str = "
-SELECT
-    b.book_id, f.file_path, f.fingerprint, b.title, b.author, b.album,
-    b.narrator, b.series, NULL AS publisher, NULL AS genre, NULL AS year, NULL AS description,
-    b.duration_ms, f.format, f.bitrate, f.sample_rate, b.cover_art_path,
-    f.file_size, f.modified_at, b.added_at, b.last_played_at,
-    ps.position_ms, b.is_favorite, b.series_position
-FROM books AS b
-JOIN book_files AS f ON f.file_path = (
-    SELECT MIN(file_path) FROM book_files WHERE book_id = b.book_id
-)
-LEFT JOIN playback_state AS ps ON ps.book_id = b.book_id
-";
+LEFT JOIN playback_state AS ps ON ps.book_id = b.book_id "
+    )
+}
 
 impl Database {
     /// Inserts or updates one book and its current file record atomically.
@@ -69,7 +56,7 @@ impl Database {
         Ok(())
     }
 
-    /// Searches and pages the library entirely in SQL using [`BOOK_LIST_SELECT`].
+    /// Searches and pages the library entirely in SQL using [`book_select_sql`].
     pub fn search_books(
         &self,
         query: Option<&str>,
@@ -78,7 +65,7 @@ impl Database {
         limit: Option<u32>,
         offset: u32,
     ) -> Result<Vec<BookRecord>, DatabaseError> {
-        let mut sql = String::from(BOOK_LIST_SELECT);
+        let mut sql = book_select_sql(false);
         let mut values: Vec<Value> = Vec::new();
         let mut index = 1usize;
 
@@ -116,10 +103,11 @@ impl Database {
             .map_err(DatabaseError::from)
     }
 
-    /// Returns books ordered by most recently added, then title, using [`BOOK_LIST_SELECT`].
+    /// Returns books ordered by most recently added, then title, using [`book_select_sql`].
     pub fn list_books(&self) -> Result<Vec<BookRecord>, DatabaseError> {
         let mut statement = self.connection.prepare(&format!(
-            "{BOOK_LIST_SELECT}ORDER BY b.added_at DESC, b.title COLLATE NOCASE ASC"
+            "{}ORDER BY b.added_at DESC, b.title COLLATE NOCASE ASC",
+            book_select_sql(false)
         ))?;
         let rows = statement.query_map([], book_from_row)?;
         rows.collect::<Result<Vec<_>, _>>()
@@ -128,9 +116,10 @@ impl Database {
 
     /// Fetches full details (including `description`, `publisher`, `genre`, `year`) for one book.
     pub fn book_details(&self, book_id: &str) -> Result<Option<BookRecord>, DatabaseError> {
-        let mut statement = self
-            .connection
-            .prepare(&format!("{BOOK_DETAIL_SELECT}WHERE b.book_id = ?1 LIMIT 1"))?;
+        let mut statement = self.connection.prepare(&format!(
+            "{}WHERE b.book_id = ?1 LIMIT 1",
+            book_select_sql(true)
+        ))?;
         statement
             .query_row(params![book_id], book_from_row)
             .optional()
@@ -313,6 +302,9 @@ pub(crate) fn relocate_file_conn(
     file_size: i64,
     modified_at: i64,
 ) -> Result<(), DatabaseError> {
+    if old_path == new_path {
+        return Ok(());
+    }
     connection.execute(
         "DELETE FROM book_files WHERE file_path = ?1",
         params![new_path],

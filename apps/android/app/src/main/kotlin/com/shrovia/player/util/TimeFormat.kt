@@ -15,3 +15,7 @@ internal fun formatClockTime(ms: Long): String {
     val hours = ms / (1000 * 60 * 60)
     return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%02d:%02d".format(minutes, seconds)
 }
+
+/** Canonical "finished listening" test: within the last 2 seconds (or at end). */
+internal fun isBookFinished(positionMs: Long, durationMs: Long): Boolean =
+    durationMs > 0L && positionMs >= durationMs - 2_000L

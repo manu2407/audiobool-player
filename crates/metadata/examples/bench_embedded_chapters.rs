@@ -1,8 +1,8 @@
 use std::fs::{self, File};
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{Cursor, Seek, SeekFrom, Write};
 use std::time::Instant;
 
-use shrovia_metadata::embedded::{embedded_chapters, mp4_chapters};
+use shrovia_metadata::embedded::{embedded_chapters, mp4_chapters_from};
 
 fn boxed(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(8 + payload.len());
@@ -70,7 +70,10 @@ fn main() {
         let started = Instant::now();
         let chapter_count = if mode == "baseline" {
             let bytes = fs::read(&path).expect("read complete benchmark file");
-            mp4_chapters(&bytes).len()
+            let mut cursor = Cursor::new(&bytes);
+            mp4_chapters_from(&mut cursor, bytes.len() as u64)
+                .expect("parse chapters")
+                .len()
         } else {
             embedded_chapters(&path).expect("recognize MP4").len()
         };

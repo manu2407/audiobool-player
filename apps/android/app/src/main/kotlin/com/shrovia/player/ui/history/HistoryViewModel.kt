@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.shrovia.player.model.BookSummary
 import com.shrovia.player.repository.ShroviaRepository
 import com.shrovia.player.repository.LibraryRepository
+import com.shrovia.player.util.isBookFinished
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -35,13 +36,11 @@ class HistoryViewModel(
                     val savedPos = book.resume_position_ms
                     val duration = book.duration_ms
                     if (savedPos != null && duration > 0L) {
-                        val progress = savedPos.toDouble() / duration
-                        if (progress >= 0.98) finished++ else inProgress++
+                        if (isBookFinished(savedPos, duration)) finished++ else inProgress++
                     } else {
                         val resume = repo?.resumePlayback(book.book_id, 0L)
                         if (resume != null && resume.duration_ms > 0) {
-                            val progress = resume.saved_position_ms.toDouble() / resume.duration_ms
-                            if (progress >= 0.98) finished++ else inProgress++
+                            if (isBookFinished(resume.saved_position_ms, resume.duration_ms)) finished++ else inProgress++
                         } else {
                             inProgress++
                         }

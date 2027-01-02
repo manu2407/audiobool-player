@@ -21,19 +21,17 @@ import androidx.media3.session.SessionToken
 import com.shrovia.player.ShroviaApp
 import com.shrovia.player.MainActivity
 import com.shrovia.player.R
-import com.shrovia.player.bridge.JsonResponse
-import com.shrovia.player.bridge.NativeBridge
 import com.shrovia.player.model.BookSummary
 import com.shrovia.player.playback.PlaybackService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.Json
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
@@ -101,6 +99,16 @@ class ShroviaWidgetProvider : AppWidgetProvider() {
                 }
             }
         }
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        providerScope.cancel()
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        providerScope.cancel()
     }
 
     private fun setStaticButtons(
@@ -397,39 +405,7 @@ class ShroviaWidgetProvider : AppWidgetProvider() {
 
     private suspend fun resolveActiveOrLatestBook(context: Context): BookSummary? = withContext(Dispatchers.IO) {
         val app = context.applicationContext as? ShroviaApp ?: return@withContext null
-        var list = app.repository.books.value
-        if (list.isEmpty()) {
-            try {
-                app.repository.fetchBooks()
-                list = app.repository.books.value
-            } catch (_: Exception) {
-            }
-        }
-        if (list.isEmpty()) {
-            try {
-                val dbPath = ShroviaApp.migrateLegacyDatabaseIfNeeded(context.filesDir).absolutePath
-                NativeBridge.openLibraryStore(dbPath)
-                val jsonStr = NativeBridge.listBooks()
-                val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
-                val parsed = json.decodeFromString<JsonResponse<List<BookSummary>>>(jsonStr)
-                if (parsed.ok) {
-                    list = parsed.data ?: emptyList()
-                } else {
-                    android.util.Log.w("ShroviaWidget", "listBooks ok=false from Rust: ${parsed.error}")
-                    list = emptyList()
-                }
-            } catch (_: Exception) {
-            }
-        }
-        if (list.isEmpty()) return@withContext null
-
-        // Priority:
-        // 1. Most recently listened book
-        // 2. Newest added book
-        // 3. First available book
-        list.filter { (it.last_played_at ?: 0L) > 0L }.maxByOrNull { it.last_played_at ?: 0L }
-            ?: list.maxByOrNull { it.added_at }
-            ?: list.firstOrNull()
+        app.repository.latestPlayedBook()
     }
 
     private fun loadCoverBitmap(context: Context, coverPath: String?, audioPath: String?): Bitmap? {

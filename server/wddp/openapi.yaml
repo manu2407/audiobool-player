@@ -1,0 +1,681 @@
+openapi: 3.1.0
+info:
+  title: WDDP (Web Distributed Discovery Protocol) Server API
+  description: |
+    Lightweight, multi-provider book and audiobook discovery protocol.
+    Aggregates metadata, ranks results, and discovers magnet URIs.
+    Never downloads or hosts content files.
+  version: 1.0.0
+servers:
+  - url: http://localhost:8765
+    description: Local WDDP server
+
+paths:
+  /v1/capabilities:
+    get:
+      summary: Protocol capabilities and negotiation
+      description: Returns supported protocol versions, enabled media types, and server features.
+      responses:
+        '200':
+          description: Capabilities response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CapabilitiesResponse'
+
+  /v1/providers:
+    get:
+      summary: List available providers
+      description: Returns registered search providers, supported media types, and health states.
+      responses:
+        '200':
+          description: List of providers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProviderDescriptor'
+
+  /v1/search:
+    post:
+      summary: Initiate search query
+      description: Dispatches multi-provider search. Can return immediate results or an asynchronous search session ID for SSE streaming.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchRequest'
+      responses:
+        '200':
+          description: Search results or session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResponse'
+        '400':
+          description: Invalid request syntax or filters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /v1/search/{id}:
+    get:
+      summary: Get search snapshot
+      description: Retrieves the current cached results for an ongoing or completed search session.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Current search results snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResponse'
+        '404':
+          description: Search session expired or not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /v1/search/{id}/events:
+    get:
+      summary: Live Server-Sent Events stream for search
+      description: Streams real-time progress events, provider milestones, and incremental batches as providers complete.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Server-sent event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+
+  /v1/results/{id}:
+    get:
+      summary: Get detailed metadata for a single result
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Full normalized result item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResult'
+        '404':
+          description: Result not found or expired
+
+  /v1/results/{id}/magnet:
+    get:
+      summary: Get magnet URI for a result
+      description: |
+        Returns the magnet URI if the provider supplies one (e.g., AudiobookBay).
+        WDDP never initiates or manages the torrent download; the client is solely responsible.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Magnet URI response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MagnetResponse'
+        '404':
+          description: Magnet not available for this item
+
+  /v1/covers/{id}:
+    get:
+      summary: Safely proxy and cache a book cover
+      description: Fetches and caches remote covers through SSRF-safe network client.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Binary image stream (JPEG, PNG, WebP)
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Cover unavailable
+
+  /v1/library:
+    get:
+      summary: List saved metadata bookmarks
+      security:
+        - ApiKeyAuth: []
+        - CookieAuth: []
+      responses:
+        '200':
+          description: Collection of saved book metadata
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LibraryItem'
+    post:
+      summary: Save a metadata bookmark
+      security:
+        - ApiKeyAuth: []
+        - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LibraryItemInput'
+      responses:
+        '201':
+          description: Saved bookmark
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryItem'
+
+  /v1/library/{id}:
+    delete:
+      summary: Delete a saved metadata bookmark
+      security:
+        - ApiKeyAuth: []
+        - CookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Successfully deleted
+
+  /v1/status:
+    get:
+      summary: Server health, diagnostics, and SLUM mirror status
+      responses:
+        '200':
+          description: Server runtime and mirror status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+
+  /v1/settings:
+    get:
+      summary: Retrieve system configuration
+      security:
+        - ApiKeyAuth: []
+        - CookieAuth: []
+      responses:
+        '200':
+          description: Settings data (secrets masked for non-admins)
+    patch:
+      summary: Update configuration (Admin only)
+      security:
+        - ApiKeyAuth: []
+        - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Updated settings
+
+  /v1/auth/login:
+    post:
+      summary: Sign in with username and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                password:
+                  type: string
+      responses:
+        '200':
+          description: Logged in successfully; sets session cookie
+        '401':
+          description: Invalid credentials
+
+  /v1/auth/logout:
+    post:
+      summary: End active session
+      responses:
+        '200':
+          description: Session terminated
+
+  /v1/auth/session:
+    get:
+      summary: Inspect current session or visitor identity
+      responses:
+        '200':
+          description: Session details
+
+  /v1/auth/keys:
+    get:
+      summary: List registered API keys
+      responses:
+        '200':
+          description: Array of API key records (hashes omitted)
+    post:
+      summary: Generate a new API key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - label
+              properties:
+                label:
+                  type: string
+                user_id:
+                  type: string
+                  default: admin
+      responses:
+        '201':
+          description: Key generated successfully with raw secret key
+
+  /v1/auth/keys/{id}:
+    delete:
+      summary: Revoke an API key
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Key revoked successfully
+        '404':
+          description: Key not found
+
+  /:
+    get:
+      summary: Embedded WDDP Web Dashboard
+      responses:
+        '200':
+          description: HTML5 Single-Page Management Dashboard
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    CookieAuth:
+      type: apiKey
+      in: cookie
+      name: wddp_session
+
+  schemas:
+    CapabilitiesResponse:
+      type: object
+      required: [protocol, version, media_types, features]
+      properties:
+        protocol:
+          type: string
+          example: "WDDP/1.0"
+        version:
+          type: string
+          example: "0.1.0"
+        media_types:
+          type: array
+          items:
+            type: string
+            enum: [ebook, audiobook]
+        features:
+          type: object
+          properties:
+            magnets:
+              type: boolean
+              example: true
+            covers:
+              type: boolean
+              example: true
+            sse_streaming:
+              type: boolean
+              example: true
+            saved_library:
+              type: boolean
+              example: true
+            direct_downloads:
+              type: boolean
+              example: false
+
+    ProviderDescriptor:
+      type: object
+      required: [id, name, media_types, status]
+      properties:
+        id:
+          type: string
+          example: "audiobookbay"
+        name:
+          type: string
+          example: "AudiobookBay"
+        media_types:
+          type: array
+          items:
+            type: string
+            enum: [ebook, audiobook]
+        status:
+          type: string
+          enum: [online, degraded, protected, offline, disabled]
+        has_magnets:
+          type: boolean
+        latency_ms:
+          type: integer
+          nullable: true
+
+    SearchRequest:
+      type: object
+      required: [protocol, query]
+      properties:
+        protocol:
+          type: string
+          default: "WDDP/1.0"
+        query:
+          $ref: '#/components/schemas/SearchQuery'
+        filters:
+          $ref: '#/components/schemas/SearchFilters'
+        options:
+          $ref: '#/components/schemas/SearchOptions'
+
+    SearchQuery:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          example: "Brandon Sanderson Mistborn"
+        media_type:
+          type: string
+          enum: [all, ebook, audiobook]
+          default: "all"
+        title:
+          type: string
+          nullable: true
+        author:
+          type: string
+          nullable: true
+        isbn:
+          type: string
+          nullable: true
+        language:
+          type: array
+          items:
+            type: string
+
+    SearchFilters:
+      type: object
+      properties:
+        sources:
+          type: array
+          items:
+            type: string
+        formats:
+          type: array
+          items:
+            type: string
+        year_from:
+          type: integer
+          nullable: true
+        year_to:
+          type: integer
+          nullable: true
+        abridged:
+          type: boolean
+          nullable: true
+
+    SearchOptions:
+      type: object
+      properties:
+        max_results:
+          type: integer
+          default: 50
+        live:
+          type: boolean
+          default: false
+        resolve_magnets:
+          type: boolean
+          default: true
+        timeout_ms:
+          type: integer
+          default: 15000
+
+    SearchResponse:
+      type: object
+      required: [search_id, completed, results, total]
+      properties:
+        search_id:
+          type: string
+        completed:
+          type: boolean
+        total:
+          type: integer
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchResult'
+
+    SearchResult:
+      type: object
+      required: [id, metadata, provider, links, availability]
+      properties:
+        id:
+          type: string
+        metadata:
+          $ref: '#/components/schemas/NormalizedMetadata'
+        provider:
+          type: object
+          required: [id, name]
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+        links:
+          $ref: '#/components/schemas/ResultLinks'
+        availability:
+          $ref: '#/components/schemas/ResultAvailability'
+        score:
+          type: object
+          properties:
+            relevance_band:
+              type: integer
+            confidence_score:
+              type: number
+
+    NormalizedMetadata:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string
+        author:
+          type: string
+        narrator:
+          type: string
+          nullable: true
+        series:
+          type: string
+          nullable: true
+        series_number:
+          type: number
+          nullable: true
+        year:
+          type: integer
+          nullable: true
+        format:
+          type: string
+          nullable: true
+        filesize_bytes:
+          type: integer
+          nullable: true
+        filesize_display:
+          type: string
+          nullable: true
+        language:
+          type: string
+          nullable: true
+        isbn:
+          type: string
+          nullable: true
+        publisher:
+          type: string
+          nullable: true
+        abridged:
+          type: boolean
+          nullable: true
+        bitrate:
+          type: string
+          nullable: true
+
+    ResultLinks:
+      type: object
+      properties:
+        source_page:
+          type: string
+          format: uri
+          nullable: true
+        cover_url:
+          type: string
+          nullable: true
+        magnet_uri:
+          type: string
+          nullable: true
+
+    ResultAvailability:
+      type: object
+      required: [source_page, magnet]
+      properties:
+        source_page:
+          type: boolean
+        magnet:
+          type: boolean
+
+    MagnetResponse:
+      type: object
+      required: [result_id, magnet_uri]
+      properties:
+        result_id:
+          type: string
+        magnet_uri:
+          type: string
+        info_hash:
+          type: string
+          nullable: true
+        trackers:
+          type: array
+          items:
+            type: string
+
+    LibraryItem:
+      type: object
+      required: [id, metadata, reading_status, created_at]
+      properties:
+        id:
+          type: string
+        metadata:
+          $ref: '#/components/schemas/NormalizedMetadata'
+        reading_status:
+          type: string
+          enum: [want_to_read, reading, completed, dropped]
+        user_notes:
+          type: string
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        created_at:
+          type: string
+          format: date-time
+
+    LibraryItemInput:
+      type: object
+      required: [metadata, reading_status]
+      properties:
+        metadata:
+          $ref: '#/components/schemas/NormalizedMetadata'
+        reading_status:
+          type: string
+          enum: [want_to_read, reading, completed, dropped]
+        user_notes:
+          type: string
+        rating:
+          type: integer
+
+    StatusResponse:
+      type: object
+      required: [uptime_seconds, memory_mb, active_searches, providers]
+      properties:
+        uptime_seconds:
+          type: integer
+        memory_mb:
+          type: number
+        active_searches:
+          type: integer
+        providers:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              status:
+                type: string
+              avg_latency_ms:
+                type: integer
+                nullable: true
+              failures:
+                type: integer
+              cooldown_until:
+                type: string
+                format: date-time
+                nullable: true
+
+    ApiError:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          nullable: true

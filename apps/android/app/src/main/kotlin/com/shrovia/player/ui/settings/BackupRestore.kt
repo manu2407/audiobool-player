@@ -11,6 +11,7 @@ import com.shrovia.player.playback.PlaybackPrepCache
 import com.shrovia.player.playback.PlaybackService
 import com.shrovia.player.playback.PlayerController
 import com.shrovia.player.playback.PlayerRef
+import com.shrovia.player.repository.SettingsKeys
 import com.shrovia.player.repository.ShroviaRepository
 import com.shrovia.player.ui.theme.ThemePreset
 import kotlinx.coroutines.Dispatchers
@@ -35,24 +36,24 @@ private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII
 
 /** Global settings keys included in the backup (see exclusions above). */
 val BACKED_UP_SETTING_KEYS: List<String> = listOf(
-    "playback_speed",
-    "skip_silence",
-    "rewind_ms",
-    "show_chapter_marks",
-    "audio_eq_preset",
-    "audio_eq_bands",
-    "audio_loudness_enabled",
-    "audio_loudness_gain",
-    "audio_bass_boost_enabled",
-    "audio_bass_boost_strength",
-    "theme_preset",
-    "library_view_mode",
-    "default_library_tab",
-    "onboarding_completed",
-    "media_button_action_single",
-    "media_button_action_double",
-    "media_button_action_triple",
-    "plugin_enabled_kestrel",
+    SettingsKeys.PLAYBACK_SPEED,
+    SettingsKeys.SKIP_SILENCE,
+    SettingsKeys.REWIND_MS,
+    SettingsKeys.SHOW_CHAPTER_MARKS,
+    SettingsKeys.AUDIO_EQ_PRESET,
+    SettingsKeys.AUDIO_EQ_BANDS,
+    SettingsKeys.AUDIO_LOUDNESS_ENABLED,
+    SettingsKeys.AUDIO_LOUDNESS_GAIN,
+    SettingsKeys.AUDIO_BASS_BOOST_ENABLED,
+    SettingsKeys.AUDIO_BASS_BOOST_STRENGTH,
+    SettingsKeys.THEME_PRESET,
+    SettingsKeys.LIBRARY_VIEW_MODE,
+    SettingsKeys.DEFAULT_LIBRARY_TAB,
+    SettingsKeys.ONBOARDING_COMPLETED,
+    SettingsKeys.MEDIA_BUTTON_ACTION_SINGLE,
+    SettingsKeys.MEDIA_BUTTON_ACTION_DOUBLE,
+    SettingsKeys.MEDIA_BUTTON_ACTION_TRIPLE,
+    SettingsKeys.PLUGIN_ENABLED_KESTREL,
     KestrelKeys.STREAM_DELIVERY_MODE_KEY,
     KestrelKeys.STREAM_CACHE_CAP_MB_KEY,
     KestrelKeys.KESTREL_ADVANCED_UI_KEY,

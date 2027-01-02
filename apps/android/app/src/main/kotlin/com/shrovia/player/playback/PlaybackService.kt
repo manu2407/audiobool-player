@@ -377,7 +377,7 @@ class PlaybackService : MediaSessionService() {
             )
 
             // When UI / PlayerController is closed, PlaybackService handles periodic checkpoints itself.
-            if (!PlayerRef.vmHasCurrentBook && player.isPlaying) {
+            if (player.isPlaying) {
                 val nowElapsed = SystemClock.elapsedRealtime()
                 if (nowElapsed - lastBgPersistElapsedMs >= 15_000L) {
                     lastBgPersistElapsedMs = nowElapsed

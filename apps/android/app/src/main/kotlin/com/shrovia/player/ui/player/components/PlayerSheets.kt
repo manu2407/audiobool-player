@@ -20,6 +20,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.shrovia.player.playback.PlayerController
+import com.shrovia.player.playback.SleepTimerMode
 import com.shrovia.player.ui.theme.ShroviaTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -348,5 +351,22 @@ private fun SleepTimerOption(
             }
         },
         modifier = Modifier.clickable(onClick = onSelect)
+    )
+}
+
+@Composable
+internal fun SleepTimerSheetHost(controller: PlayerController, onDismiss: () -> Unit) {
+    val mode by controller.sleepTimerMode.collectAsStateWithLifecycle()
+    val remaining by controller.sleepTimerRemaining.collectAsStateWithLifecycle()
+    val shakeToSnoozeEnabled by controller.shakeToSnoozeEnabled.collectAsStateWithLifecycle()
+    SleepTimerSheet(
+        onSelectCountdown = { controller.setSleepTimer(it) },
+        onSelectEndOfChapter = { controller.setSleepTimerEndOfChapter() },
+        onTurnOff = { controller.cancelSleepTimer() },
+        shakeToSnoozeEnabled = shakeToSnoozeEnabled,
+        onToggleShakeToSnooze = { controller.setShakeToSnooze(it) },
+        isTimerActive = mode != SleepTimerMode.Off && remaining > 0,
+        onSnoozeClick = { controller.snoozeSleepTimer() },
+        onDismiss = onDismiss
     )
 }

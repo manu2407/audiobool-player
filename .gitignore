@@ -2,6 +2,9 @@
 /target/
 Cargo.lock.orig
 
+# Kestrel audio server build output
+server/kestrel-audio/target/
+
 # Flutter/Dart
 **/.dart_tool/
 **/build/

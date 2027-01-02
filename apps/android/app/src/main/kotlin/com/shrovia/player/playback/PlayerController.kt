@@ -187,7 +187,6 @@ class PlayerController(
     private var autoCacheCheckJob: Job? = null
 
     init {
-        PlayerRef.vmHasCurrentBook = false
         PlayerRef.onJumpChapter = { direction ->
             jumpToChapter(direction)
         }
@@ -266,7 +265,7 @@ class PlayerController(
             .sample(2000)
             .onEach { position ->
                 val nowElapsed = android.os.SystemClock.elapsedRealtime()
-                val minIntervalMs = if (!isScreenInteractive && PlayerRef.isSleepingForOffload) {
+                val minIntervalMs = if (!isScreenInteractive && PlayerRef.offloadSnapshot.value.isSleepingForOffload) {
                     150_000L // 2.5 minutes during screen-off hardware offload sleep
                 } else {
                     0L
@@ -385,7 +384,6 @@ class PlayerController(
             val tapMs = android.os.SystemClock.elapsedRealtime()
             android.util.Log.d("LoadPerf", "tap: loadBook(${book.title})")
             _currentBook.value = book
-            PlayerRef.vmHasCurrentBook = true
             // Per-book EQ: read eq_preset_<bookId> / eq_bands_<bookId> via repository.getSetting and apply to AudioEngine,
             // overriding global preset. If no per-book value, fall back to global. Pro-gated save, but apply reads existing.
             launch {
@@ -713,12 +711,10 @@ class PlayerController(
         val mediaId = playbackManager.currentMediaId() ?: return false
         val bookId = mediaId.substringBeforeLast(":").takeIf { it.isNotBlank() } ?: return false
         if (_currentBook.value?.book_id == bookId) {
-            PlayerRef.vmHasCurrentBook = true
             return true
         }
         val book = repository.books.value.firstOrNull { it.book_id == bookId } ?: return false
         _currentBook.value = book
-        PlayerRef.vmHasCurrentBook = true
         _totalBookDurationMs.value = book.duration_ms
         _chapters.value = emptyList()
         _bookmarks.value = emptyList()
@@ -1178,7 +1174,6 @@ class PlayerController(
         // tied to viewModelScope, so without this it would later fade/pause
         // whatever is playing while the UI shows the timer as Off.
         sleepTimer.cancelTimer()
-        PlayerRef.vmHasCurrentBook = false
         PlayerRef.onJumpChapter = null
         PlayerRef.onFlushPositionSync = null
         PlayerRef.onScreenInteractiveChanged = null

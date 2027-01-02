@@ -241,9 +241,13 @@ class ShroviaRepository(
         trackMetaCache["$realId:$trackIndex"]?.let { return it }
         // Cold-start fallback (e.g., lockscreen resume or 304 startup): hydrate from SQLite settings.
         return try {
-            val raw = parseResponse<String>(
+            val raw = when (val r = parseResult<String>(
                 NativeBridge.setting(KestrelKeys.kestrelTracksKey("kestrel-$realId"))
-            )?.takeIf { it.isNotBlank() } ?: return null
+            )) {
+                is JniResult.Success -> r.data ?: null
+                is JniResult.TransportError -> { Log.w("ShroviaJNI", "getCachedTrackMetaSync: transport error", r.cause); null }
+                is JniResult.RustError -> { Log.w("ShroviaJNI", "getCachedTrackMetaSync: rust error ${r.message}"); null }
+            }?.takeIf { it.isNotBlank() } ?: return null
             val list = json.decodeFromString<List<KestrelPlugin.KestrelTrack>>(raw)
             list.forEach { t -> trackMetaCache["$realId:${t.index}"] = t }
             trackMetaCache["$realId:$trackIndex"]
@@ -255,7 +259,11 @@ class ShroviaRepository(
     fun getCachedKestrelTokenSync(): String? {
         cachedApiToken?.let { return it }
         return try {
-            val raw = parseResponse<String>(NativeBridge.setting(KestrelKeys.KESTREL_API_KEY_KEY))
+            val raw = when (val r = parseResult<String>(NativeBridge.setting(KestrelKeys.KESTREL_API_KEY_KEY))) {
+                is JniResult.Success -> r.data ?: null
+                is JniResult.TransportError -> { Log.w("ShroviaJNI", "getCachedKestrelTokenSync: transport error", r.cause); null }
+                is JniResult.RustError -> { Log.w("ShroviaJNI", "getCachedKestrelTokenSync: rust error ${r.message}"); null }
+            }
             if (raw != null) {
                 cachedApiToken = raw
             }
@@ -366,7 +374,11 @@ class ShroviaRepository(
 
     init {
         val result = NativeBridge.openLibraryStore(dbPath)
-        parseResponse<String>(result)
+        when (val r = parseResult<String>(result)) {
+            is JniResult.Success -> r.data ?: null
+            is JniResult.TransportError -> { Log.w("ShroviaJNI", "init: transport error", r.cause); null }
+            is JniResult.RustError -> { Log.w("ShroviaJNI", "init: rust error ${r.message}"); null }
+        }
         
         scope.launch {
             refreshDownloadedBookIds()
@@ -376,9 +388,12 @@ class ShroviaRepository(
     }
 
     private suspend fun refreshDownloadedBookIds(): Set<String> = withContext(Dispatchers.IO) {
-        val ids = parseResponse<List<String>>(NativeBridge.listDownloadedBookIds())?.toSet() ?: emptySet()
-        _downloadedBookIds.value = ids
-        ids
+        val result = NativeBridge.listDownloadedBookIds()
+        return@withContext when (val r = parseResult<List<String>>(result)) {
+            is JniResult.Success -> r.data?.toSet() ?: emptySet()
+            is JniResult.TransportError -> { Log.w("ShroviaJNI", "refreshDownloadedBookIds: transport error", r.cause); emptySet() }
+            is JniResult.RustError -> { Log.w("ShroviaJNI", "refreshDownloadedBookIds: rust error ${r.message}"); emptySet() }
+        }
     }
 
     override suspend fun fetchBooks() {
@@ -391,7 +406,11 @@ class ShroviaRepository(
             // 1. Instantly load local books from DB without waiting for network,
             // normalizing any legacy hardcoded-IP URLs to route-independent `kestrel://` URIs.
             val localResult = NativeBridge.listBooks()
-            val rawExistingBooks = parseResponse<List<BookSummary>>(localResult) ?: emptyList()
+            val rawExistingBooks = when (val r = parseResult<List<BookSummary>>(localResult)) {
+                is JniResult.Success -> r.data ?: emptyList()
+                is JniResult.TransportError -> { Log.w("ShroviaJNI", "fetchBooks: transport error", r.cause); emptyList() }
+                is JniResult.RustError -> { Log.w("ShroviaJNI", "fetchBooks: rust error ${r.message}"); emptyList() }
+            }
             val existingBooks = normalizeLegacyKestrelRows(rawExistingBooks, downloadedIds)
             val filtered = if (kestrelEnabled) {
                 existingBooks
@@ -514,7 +533,11 @@ class ShroviaRepository(
                     }
 
                     val refreshedResult = NativeBridge.listBooks()
-                    val refreshed = parseResponse<List<BookSummary>>(refreshedResult) ?: emptyList()
+                    val refreshed = when (val r = parseResult<List<BookSummary>>(refreshedResult)) {
+                        is JniResult.Success -> r.data ?: emptyList()
+                        is JniResult.TransportError -> { Log.w("ShroviaJNI", "fetchBooks: transport error", r.cause); emptyList() }
+                        is JniResult.RustError -> { Log.w("ShroviaJNI", "fetchBooks: rust error ${r.message}"); emptyList() }
+                    }
                     val merged = if (refreshed.none { it.book_id.startsWith("kestrel-") } && remoteBooks.isNotEmpty()) {
                         Log.w("Shrovia", "fetchBooks: DB did not return Kestrel books after upsert; using in-memory fallback")
                         val localOnly = refreshed.filter { !it.book_id.startsWith("kestrel-") }
@@ -536,6 +559,14 @@ class ShroviaRepository(
                 }
             }
         }
+    }
+
+    suspend fun latestPlayedBook(): BookSummary? {
+        if (books.value.isEmpty()) fetchBooks()
+        val all = books.value
+        return all.filter { (it.last_played_at ?: 0L) > 0L }.maxByOrNull { it.last_played_at ?: 0L }
+            ?: all.maxByOrNull { it.added_at }
+            ?: all.firstOrNull()
     }
 
     private suspend fun normalizeLegacyKestrelRows(
@@ -629,7 +660,11 @@ class ShroviaRepository(
             }
         }
         if (updatedAny) {
-            val refreshed = parseResponse<List<BookSummary>>(NativeBridge.listBooks())
+            val refreshed = when (val r = parseResult<List<BookSummary>>(NativeBridge.listBooks())) {
+                is JniResult.Success -> r.data ?: null
+                is JniResult.TransportError -> { Log.w("ShroviaJNI", "ensureKestrelCoversCached: transport error", r.cause); null }
+                is JniResult.RustError -> { Log.w("ShroviaJNI", "ensureKestrelCoversCached: rust error ${r.message}"); null }
+            }
             if (!refreshed.isNullOrEmpty()) {
                 _books.value = refreshed
             }
@@ -669,8 +704,13 @@ class ShroviaRepository(
                 getSetting(KestrelKeys.pluginKey(KestrelKeys.PLUGIN_KESTREL))
             )
             val result = NativeBridge.searchBooks(query, sort, desc, limit, offset)
-            parseResponse<List<BookSummary>>(result).let { books ->
-                val list = books ?: emptyList()
+            val parsedBooks = when (val r = parseResult<List<BookSummary>>(result)) {
+                is JniResult.Success -> r.data ?: emptyList()
+                is JniResult.TransportError -> { Log.w("ShroviaJNI", "searchBooks: transport error", r.cause); emptyList() }
+                is JniResult.RustError -> { Log.w("ShroviaJNI", "searchBooks: rust error ${r.message}"); emptyList() }
+            }
+            parsedBooks.let { books ->
+                val list = books
                 val filtered = if (kestrelEnabled) list else list.filter { !it.book_id.startsWith("kestrel-") }
                 if (query != null) {
                     // Return results first; cover healing must not delay them.
@@ -732,7 +772,11 @@ class ShroviaRepository(
 
     override suspend fun fetchChapters(bookId: String): List<Chapter> = withContext(Dispatchers.IO) {
         val cachedResult = NativeBridge.listChapters(bookId)
-        val cachedChapters = parseResponse<List<Chapter>>(cachedResult) ?: emptyList()
+        val cachedChapters = when (val r = parseResult<List<Chapter>>(cachedResult)) {
+            is JniResult.Success -> r.data ?: emptyList()
+            is JniResult.TransportError -> { Log.w("ShroviaJNI", "fetchChapters: transport error", r.cause); emptyList() }
+            is JniResult.RustError -> { Log.w("ShroviaJNI", "fetchChapters: rust error ${r.message}"); emptyList() }
+        }
         if (cachedChapters.isNotEmpty() || !bookId.startsWith("kestrel-")) {
             return@withContext cachedChapters
         }
@@ -791,13 +835,21 @@ class ShroviaRepository(
     }
 
     suspend fun getBookDownload(bookId: String): BookDownloadRecord? = withContext(Dispatchers.IO) {
-        val res = NativeBridge.getBookDownload(bookId)
-        parseResponse<BookDownloadRecord>(res)
+        val result = NativeBridge.getBookDownload(bookId)
+        return@withContext when (val r = parseResult<BookDownloadRecord>(result)) {
+            is JniResult.Success -> r.data ?: null
+            is JniResult.TransportError -> { Log.w("ShroviaJNI", "getBookDownload: transport error", r.cause); null }
+            is JniResult.RustError -> { Log.w("ShroviaJNI", "getBookDownload: rust error ${r.message}"); null }
+        }
     }
 
     suspend fun listBookDownloads(): List<BookDownloadEntry> = withContext(Dispatchers.IO) {
-        val res = NativeBridge.listBookDownloads()
-        parseResponse<List<BookDownloadEntry>>(res) ?: emptyList()
+        val result = NativeBridge.listBookDownloads()
+        return@withContext when (val r = parseResult<List<BookDownloadEntry>>(result)) {
+            is JniResult.Success -> r.data ?: emptyList()
+            is JniResult.TransportError -> { Log.w("ShroviaJNI", "listBookDownloads: transport error", r.cause); emptyList() }
+            is JniResult.RustError -> { Log.w("ShroviaJNI", "listBookDownloads: rust error ${r.message}"); emptyList() }
+        }
     }
 
     suspend fun upsertBook(book: BookSummary) = withContext(Dispatchers.IO) {
@@ -813,7 +865,11 @@ class ShroviaRepository(
 
     override suspend fun getSelectedFolder(): LibraryFolder? = withContext(Dispatchers.IO) {
         val result = NativeBridge.libraryFolder()
-        return@withContext parseResponse<LibraryFolder>(result)
+        return@withContext when (val r = parseResult<LibraryFolder>(result)) {
+            is JniResult.Success -> r.data ?: null
+            is JniResult.TransportError -> { Log.w("ShroviaJNI", "getSelectedFolder: transport error", r.cause); null }
+            is JniResult.RustError -> { Log.w("ShroviaJNI", "getSelectedFolder: rust error ${r.message}"); null }
+        }
     }
 
     override suspend fun setSelectedFolder(folder: LibraryFolder) {
@@ -836,10 +892,14 @@ class ShroviaRepository(
                         }
                     }
                 })
-                // parseResponse already logs the Rust error string (ok=false)
+                // parseResult already logs the Rust error string (ok=false)
                 // or a parse failure; add the folder context here. A failed
                 // watcher must never crash startup, so warn only.
-                if (parseResponse<String>(result) == null) {
+                if (when (val r = parseResult<String>(result)) {
+                    is JniResult.Success -> r.data == null
+                    is JniResult.TransportError -> { Log.w("ShroviaJNI", "startWatcher: transport error", r.cause); true }
+                    is JniResult.RustError -> { Log.w("ShroviaJNI", "startWatcher: rust error ${r.message}"); true }
+                }) {
                     Log.w("Shrovia", "startWatchLibrary failed for folder ${folder.path}")
                 }
             }
@@ -858,24 +918,40 @@ class ShroviaRepository(
 
     suspend fun resumePlayback(bookId: String, smartRewindMs: Long): PlaybackResume? = withContext(Dispatchers.IO) {
         val result = NativeBridge.resumePlayback(bookId, smartRewindMs)
-        return@withContext parseResponse<PlaybackResume>(result)
+        return@withContext when (val r = parseResult<PlaybackResume>(result)) {
+            is JniResult.Success -> r.data ?: null
+            is JniResult.TransportError -> { Log.w("ShroviaJNI", "resumePlayback: transport error", r.cause); null }
+            is JniResult.RustError -> { Log.w("ShroviaJNI", "resumePlayback: rust error ${r.message}"); null }
+        }
     }
 
     /** One native round trip: rewind preference + resume position + saved speed. */
     suspend fun preparePlayback(bookId: String, rewindKey: String, fallbackRewindMs: Long): PrepareResume? =
         withContext(Dispatchers.IO) {
             val result = NativeBridge.preparePlayback(bookId, rewindKey, fallbackRewindMs)
-            return@withContext parseResponse<PrepareResume>(result)
+            return@withContext when (val r = parseResult<PrepareResume>(result)) {
+                is JniResult.Success -> r.data ?: null
+                is JniResult.TransportError -> { Log.w("ShroviaJNI", "preparePlayback: transport error", r.cause); null }
+                is JniResult.RustError -> { Log.w("ShroviaJNI", "preparePlayback: rust error ${r.message}"); null }
+            }
         }
 
     suspend fun waveformForBook(bookId: String): List<Float>? = withContext(Dispatchers.IO) {
         val result = NativeBridge.waveformForBook(bookId)
-        return@withContext parseResponse<List<Float>>(result)
+        return@withContext when (val r = parseResult<List<Float>>(result)) {
+            is JniResult.Success -> r.data ?: null
+            is JniResult.TransportError -> { Log.w("ShroviaJNI", "waveformForBook: transport error", r.cause); null }
+            is JniResult.RustError -> { Log.w("ShroviaJNI", "waveformForBook: rust error ${r.message}"); null }
+        }
     }
 
     suspend fun generateWaveform(bookId: String): List<Float>? = withContext(Dispatchers.IO) {
         val result = NativeBridge.generateWaveform(bookId)
-        return@withContext parseResponse<List<Float>>(result)
+        return@withContext when (val r = parseResult<List<Float>>(result)) {
+            is JniResult.Success -> r.data ?: null
+            is JniResult.TransportError -> { Log.w("ShroviaJNI", "generateWaveform: transport error", r.cause); null }
+            is JniResult.RustError -> { Log.w("ShroviaJNI", "generateWaveform: rust error ${r.message}"); null }
+        }
     }
 
     override suspend fun savePlaybackState(bookId: String, positionMs: Long, durationMs: Long) {
@@ -907,12 +983,20 @@ class ShroviaRepository(
 
     override suspend fun fetchBookmarks(bookId: String): List<Bookmark> = withContext(Dispatchers.IO) {
         val result = NativeBridge.listBookmarks(bookId)
-        return@withContext parseResponse<List<Bookmark>>(result) ?: emptyList()
+        return@withContext when (val r = parseResult<List<Bookmark>>(result)) {
+            is JniResult.Success -> r.data ?: emptyList()
+            is JniResult.TransportError -> { Log.w("ShroviaJNI", "fetchBookmarks: transport error", r.cause); emptyList() }
+            is JniResult.RustError -> { Log.w("ShroviaJNI", "fetchBookmarks: rust error ${r.message}"); emptyList() }
+        }
     }
 
     override suspend fun addBookmark(bookId: String, positionMs: Long, note: String?): Long = withContext(Dispatchers.IO) {
         val result = NativeBridge.addBookmark(bookId, positionMs, note)
-        return@withContext parseResponse<Long>(result) ?: -1L
+        return@withContext when (val r = parseResult<Long>(result)) {
+            is JniResult.Success -> r.data ?: -1L
+            is JniResult.TransportError -> { Log.w("ShroviaJNI", "addBookmark: transport error", r.cause); -1L }
+            is JniResult.RustError -> { Log.w("ShroviaJNI", "addBookmark: rust error ${r.message}"); -1L }
+        }
     }
 
     override suspend fun deleteBookmark(id: Long) {
@@ -935,22 +1019,38 @@ class ShroviaRepository(
 
     override suspend fun getPlaybackSpeed(bookId: String): Double = withContext(Dispatchers.IO) {
         val result = NativeBridge.playbackSpeed(bookId)
-        return@withContext parseResponse<Double>(result) ?: 1.0
+        return@withContext when (val r = parseResult<Double>(result)) {
+            is JniResult.Success -> r.data ?: 1.0
+            is JniResult.TransportError -> { Log.w("ShroviaJNI", "getPlaybackSpeed: transport error", r.cause); 1.0 }
+            is JniResult.RustError -> { Log.w("ShroviaJNI", "getPlaybackSpeed: rust error ${r.message}"); 1.0 }
+        }
     }
 
     override suspend fun getSetting(key: String): String? = withContext(Dispatchers.IO) {
         val result = NativeBridge.setting(key)
-        return@withContext parseResponse<String>(result)
+        return@withContext when (val r = parseResult<String>(result)) {
+            is JniResult.Success -> r.data ?: null
+            is JniResult.TransportError -> { Log.w("ShroviaJNI", "getSetting: transport error", r.cause); null }
+            is JniResult.RustError -> { Log.w("ShroviaJNI", "getSetting: rust error ${r.message}"); null }
+        }
     }
 
     override suspend fun getAllSettings(): Map<String, String> = withContext(Dispatchers.IO) {
         val result = NativeBridge.allSettings()
-        return@withContext parseResponse<Map<String, String>>(result) ?: emptyMap()
+        return@withContext when (val r = parseResult<Map<String, String>>(result)) {
+            is JniResult.Success -> r.data ?: emptyMap()
+            is JniResult.TransportError -> { Log.w("ShroviaJNI", "getAllSettings: transport error", r.cause); emptyMap() }
+            is JniResult.RustError -> { Log.w("ShroviaJNI", "getAllSettings: rust error ${r.message}"); emptyMap() }
+        }
     }
 
     suspend fun fetchBookDetails(bookId: String): BookSummary? = withContext(Dispatchers.IO) {
         val result = NativeBridge.bookDetails(bookId)
-        return@withContext parseResponse<BookSummary>(result)
+        return@withContext when (val r = parseResult<BookSummary>(result)) {
+            is JniResult.Success -> r.data ?: null
+            is JniResult.TransportError -> { Log.w("ShroviaJNI", "fetchBookDetails: transport error", r.cause); null }
+            is JniResult.RustError -> { Log.w("ShroviaJNI", "fetchBookDetails: rust error ${r.message}"); null }
+        }
     }
 
     override suspend fun setSetting(key: String, value: String) {
@@ -970,27 +1070,28 @@ class ShroviaRepository(
         NativeBridge.stopWatchLibrary()
     }
 
-    private inline fun <reified T> parseResponse(jsonStr: String): T? {
+    sealed interface JniResult<out T> {
+        data class Success<T>(val data: T?) : JniResult<T>
+        data class TransportError(val cause: Throwable) : JniResult<Nothing>
+        data class RustError(val message: String?) : JniResult<Nothing>
+    }
+
+    private inline fun <reified T> parseResult(jsonStr: String): JniResult<T> {
         val response = try {
             json.decodeFromString<JsonResponse<T>>(jsonStr)
         } catch (e: SerializationException) {
-            // Malformed envelope or payload from Rust: distinct tag so logcat
-            // searches can separate transport corruption from Rust errors.
-            Log.w("ShroviaJNI", "parseResponse parse failed: ${e::class.simpleName}: ${e.message}")
-            return null
+            Log.w("ShroviaJNI", "parseResult parse failed: ${e::class.simpleName}: ${e.message}")
+            return JniResult.TransportError(e)
         } catch (e: Exception) {
-            Log.w(
-                "ShroviaJNI",
-                "parseResponse parse failed (unexpected ${e::class.simpleName}): ${e.message}"
-            )
-            return null
+            Log.w("ShroviaJNI", "parseResult parse failed (unexpected ${e::class.simpleName}): ${e.message}")
+            return JniResult.TransportError(e)
         }
-        if (response.ok) {
-            return response.data
+        return if (response.ok) {
+            JniResult.Success(response.data)
+        } else {
+            Log.w("Shrovia", "parseResult ok=false from Rust: ${response.error}")
+            JniResult.RustError(response.error)
         }
-        // Rust returned a well-formed error envelope; surface its message.
-        Log.w("Shrovia", "parseResponse ok=false from Rust: ${response.error}")
-        return null
     }
 }
 

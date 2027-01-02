@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Kestrel — Modern Audiobook Server</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="shell">
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-title">
+          <div class="brand-icon">K</div>
+          <span>Kestrel</span>
+        </div>
+        <div class="brand-status-pill" title="Server healthy & RaveBSD discovery connected">
+          <span class="pulse-dot"></span>
+          <span>Online</span>
+        </div>
+      </div>
+
+      <nav class="nav" id="nav">
+        <div class="nav-section-label">Audiobooks</div>
+        <button class="nav-btn active" data-tab="library">
+          <div class="nav-btn-content">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path></svg>
+            <span>Library</span>
+          </div>
+          <span class="nav-badge" id="nav-books-count">0</span>
+        </button>
+
+        <button class="nav-btn" data-tab="discover">
+          <div class="nav-btn-content">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+            <span>Discover & Search</span>
+          </div>
+          <span class="nav-badge" style="background:var(--accent-soft);color:var(--accent);">RaveBSD</span>
+        </button>
+
+        <button class="nav-btn" data-tab="downloads">
+          <div class="nav-btn-content">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+            <span>Downloads</span>
+          </div>
+          <span class="nav-badge" id="nav-downloads-count">0</span>
+        </button>
+
+        <button class="nav-btn" data-tab="wishlist">
+          <div class="nav-btn-content">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"></path></svg>
+            <span>Wishlist</span>
+          </div>
+          <span class="nav-badge" id="nav-wish-count">0</span>
+        </button>
+
+        <div class="nav-section-label" style="margin-top:12px;">System</div>
+        <button class="nav-btn" data-tab="settings">
+          <div class="nav-btn-content">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            <span>Server & Auth</span>
+          </div>
+        </button>
+      </nav>
+
+      <div class="side-meta">
+        <div class="stat-chip">
+          <span>RAM Budget</span>
+          <strong id="meta-rss">— / 64 MB</strong>
+        </div>
+        <div class="stat-chip">
+          <span>Discovery API</span>
+          <strong style="color:var(--info);">RaveBSD Docker</strong>
+        </div>
+        <div class="stat-chip">
+          <span>Engine</span>
+          <strong>rqbit + HTTP</strong>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN COLUMN -->
+    <div class="main-col">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 id="page-title">Library</h1>
+          <span class="topbar-subtitle" id="page-subtitle">Your collection</span>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-secondary" id="btn-rescan" title="Scan /srv/audiobooks on disk">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+            <span>Rescan Library</span>
+          </button>
+          <button class="btn btn-primary" id="btn-open-upload">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 4v16m8-8H4"></path></svg>
+            <span>Upload Audiobook</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- 1. LIBRARY VIEW -->
+        <section id="view-library" class="view active">
+          <div id="client-resume-bar" class="panel hidden"></div>
+
+          <div class="toolbar">
+            <div class="search-input-box">
+              <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+              <input type="search" id="lib-search" placeholder="Filter by title, author, narrator, or series..." />
+            </div>
+
+            <div class="segmented" id="format-tabs">
+              <button class="seg-btn active" data-fmt="all">All Formats</button>
+              <button class="seg-btn" data-fmt="m4b">M4B</button>
+              <button class="seg-btn" data-fmt="m4a">M4A</button>
+              <button class="seg-btn" data-fmt="mp3">MP3</button>
+              <button class="seg-btn" data-fmt="opus">OPUS</button>
+            </div>
+
+            <select id="lib-sort">
+              <option value="series">Sort: Series Order</option>
+              <option value="author">Sort: Author</option>
+              <option value="title">Sort: Title</option>
+              <option value="duration">Sort: Duration</option>
+              <option value="added">Sort: Recently Added</option>
+            </select>
+          </div>
+
+          <div id="library-grid" class="book-grid"></div>
+        </section>
+
+        <!-- 2. DISCOVER VIEW (POWERED BY RAVEBSD) -->
+        <section id="view-discover" class="view">
+          <div class="search-hero">
+            <div class="search-hero-head">
+              <h2>Find & Download Audiobooks</h2>
+              <p>Direct live search across AudiobookBay, Internet Archive & LibriVox via the integrated RaveBSD engine. One-click acquire downloads and imports straight into your server.</p>
+            </div>
+
+            <form id="discover-form" class="big-search-bar">
+              <input type="text" id="disc-q" value="Dune" placeholder="Search by title, author, or keyword (e.g. Dune, Tolkien, Project Hail Mary)..." required />
+              <button type="submit" class="btn btn-primary" id="btn-run-search">
+                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                <span>Search</span>
+              </button>
+            </form>
+
+            <div class="search-filter-pills" id="source-filter-pills">
+              <button type="button" class="filter-pill active" data-provider="all">
+                <span>All Sources</span>
+              </button>
+              <button type="button" class="filter-pill" data-provider="audiobookbay">
+                <span style="color:#38bdf8;">⚡ AudiobookBay</span>
+              </button>
+              <button type="button" class="filter-pill" data-provider="archive">
+                <span style="color:#34d399;">📦 Direct Archives</span>
+              </button>
+              <button type="button" class="filter-pill" data-provider="libexdb">
+                <span>📖 LibexDB Catalog</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="discover-results-area" class="results-grid"></div>
+        </section>
+
+        <!-- 3. DOWNLOADS VIEW -->
+        <section id="view-downloads" class="view">
+          <div class="banner-card">
+            <div class="banner-text">
+              <h3>Native Background Download Engine</h3>
+              <p>Powered by Rust BitTorrent (librqbit) and multi-stream HTTP. Torrents and archives download directly to the SSD storage and auto-import into your audiobooks library.</p>
+            </div>
+            <button class="btn btn-secondary" id="btn-refresh-downloads">
+              <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+              <span>Refresh Queue</span>
+            </button>
+          </div>
+
+          <!-- DIRECT MAGNET DOWNLOAD CARD -->
+          <div class="panel" style="margin-bottom: 20px; display: flex; flex-direction: column; gap: 14px;">
+            <div style="display: flex; align-items: center; justify-content: space-between;">
+              <div>
+                <h3 style="font-size: 15px; font-weight: 700; margin: 0 0 4px 0; color: var(--ink);">Direct Magnet / Torrent Downloader</h3>
+                <p class="muted" style="margin: 0; font-size: 13px;">Paste any magnet link to start downloading directly onto the server without searching.</p>
+              </div>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 12px;">
+              <div style="display: flex; gap: 10px; align-items: center;">
+                <input type="text" id="magnet-input" style="flex: 1;" placeholder="magnet:?xt=urn:btih:... (paste magnet link here)" autocomplete="off" />
+                <button class="btn btn-primary" id="btn-start-magnet-download" style="white-space: nowrap; display: flex; align-items: center; gap: 6px;">
+                  <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="width: 16px; height: 16px;"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                  <span>Start Download</span>
+                </button>
+              </div>
+
+              <div id="magnet-details-row" style="display: flex; gap: 10px; align-items: center;">
+                <input type="text" id="magnet-title-input" style="flex: 2;" placeholder="Audiobook Title (auto-detected from magnet)" />
+                <input type="text" id="magnet-author-input" style="flex: 1;" placeholder="Author (optional)" />
+              </div>
+              <div id="magnet-status-msg" style="font-size: 13px; font-weight: 500; display: none;"></div>
+            </div>
+          </div>
+
+          <div id="downloads-list" class="downloads-container"></div>
+        </section>
+
+        <!-- 4. WISHLIST VIEW -->
+        <section id="view-wishlist" class="view">
+          <div class="toolbar">
+            <div class="muted">Saved audiobooks to acquire when available</div>
+            <div style="flex:1;"></div>
+            <select id="wish-sort">
+              <option value="priority">Sort: Priority</option>
+              <option value="series">Sort: Series Order</option>
+              <option value="title">Sort: Title</option>
+            </select>
+          </div>
+          <div id="wishlist-list" class="results-grid"></div>
+        </section>
+
+        <!-- 5. SERVER & AUTH VIEW -->
+        <section id="view-settings" class="view">
+          <div class="panel" style="display:flex;flex-direction:column;gap:18px;">
+            <div>
+              <h2 style="font-size:16px;font-weight:700;margin-bottom:6px;">API & Security Authentication</h2>
+              <p class="muted">If you configure <code>KESTREL_API_TOKEN</code> on your server, save the token below so your browser can authenticate API calls and audio Range requests.</p>
+            </div>
+
+            <div style="display:flex;gap:10px;max-width:600px;">
+              <input type="password" id="token-input" class="grow" placeholder="Paste KESTREL_API_TOKEN (leave blank for open LAN access)" />
+              <button class="btn btn-primary" id="btn-save-token">Save Token</button>
+            </div>
+
+            <div style="height:1px;background:var(--line);margin:8px 0;"></div>
+
+            <div>
+              <h2 style="font-size:16px;font-weight:700;margin-bottom:6px;">Active Server Runtime Details</h2>
+              <p class="muted">Live status reported directly by the Kestrel Rust daemon and RaveBSD container.</p>
+            </div>
+
+            <pre id="server-config-json" style="background:#0b0e14;border:1px solid var(--line);border-radius:var(--radius-md);padding:16px;font-family:var(--mono);font-size:12px;color:#94a3b8;overflow:auto;margin:0;">Loading runtime status...</pre>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- DOCKED MODERN AUDIO PLAYER -->
+  <footer id="player-bar" class="player hidden">
+    <audio id="audio-el" preload="metadata"></audio>
+
+    <div class="player-left">
+      <img id="player-thumb" class="player-thumb" src="" alt="Cover" />
+      <div class="player-track-info">
+        <div id="player-title" class="player-title truncate">—</div>
+        <div id="player-sub" class="player-sub truncate">—</div>
+      </div>
+    </div>
+
+    <div class="player-center">
+      <div class="player-controls">
+        <button id="btn-back-15" class="transport-btn" title="Back 15s">
+          <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12.066 11.2a1 1 0 000 1.6l5.334 4A1 1 0 0019 16V8a1 1 0 00-1.6-.8l-5.333 4zM4.066 11.2a1 1 0 000 1.6l5.334 4A1 1 0 0011 16V8a1 1 0 00-1.6-.8l-5.334 4z"></path></svg>
+        </button>
+
+        <button id="btn-play-pause" class="main-play-btn" title="Play / Pause">
+          <svg id="play-icon" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"></path></svg>
+          <svg id="pause-icon" class="hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"></path></svg>
+        </button>
+
+        <button id="btn-fwd-30" class="transport-btn" title="Forward 30s">
+          <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11.934 12.8a1 1 0 000-1.6l-5.334-4A1 1 0 005 8v8a1 1 0 001.6.8l5.334-4zm8 0a1 1 0 000-1.6l-5.334-4A1 1 0 0013 8v8a1 1 0 001.6.8l5.334-4z"></path></svg>
+        </button>
+      </div>
+
+      <div class="scrubber-bar">
+        <span id="time-cur" class="mono">0:00</span>
+        <input type="range" id="scrubber" min="0" max="100" value="0" step="1" />
+        <span id="time-dur" class="mono">0:00</span>
+      </div>
+    </div>
+
+    <div class="player-right">
+      <button id="btn-chapters-toggle" class="btn-icon" title="View Chapters">
+        <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h7"></path></svg>
+      </button>
+      <button id="btn-rate" class="speed-chip" title="Playback speed">1x</button>
+      <button id="btn-close-player" class="btn-icon" title="Close player">✕</button>
+    </div>
+  </footer>
+
+  <!-- UPLOAD MODAL -->
+  <div id="upload-modal" class="modal-backdrop hidden">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2>Upload Audiobook</h2>
+        <button id="btn-close-upload" class="btn-icon">✕</button>
+      </div>
+      <form id="upload-form">
+        <div class="modal-body">
+          <p class="muted">Upload an existing audiobook (.m4b, .m4a, .mp3, .opus). Files are streamed directly to SSD disk and indexed with chapter metadata automatically.</p>
+          <input type="file" id="upload-file" accept=".m4b,.m4a,.mp3,.opus" required style="padding:16px;background:#0d1017;border:2px dashed var(--line);" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btn-cancel-upload" class="btn btn-secondary">Cancel</button>
+          <button type="submit" class="btn btn-primary">Upload & Index</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- BOOK EDIT & CHAPTERS MODAL -->
+  <div id="book-modal" class="modal-backdrop hidden">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="edit-modal-heading">Book Details & Chapters</h2>
+        <button id="btn-close-edit" class="btn-icon">✕</button>
+      </div>
+      <form id="edit-form">
+        <div class="modal-body">
+          <input type="hidden" id="edit-id" />
+          <div style="display:flex;flex-direction:column;gap:5px;">
+            <label class="muted" style="font-size:12px;">Title</label>
+            <input type="text" id="edit-title" required />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:5px;">
+            <label class="muted" style="font-size:12px;">Author</label>
+            <input type="text" id="edit-author" required />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:5px;">
+            <label class="muted" style="font-size:12px;">Narrator</label>
+            <input type="text" id="edit-narrator" />
+          </div>
+          <div style="display:flex;gap:12px;">
+            <div style="flex:1;display:flex;flex-direction:column;gap:5px;">
+              <label class="muted" style="font-size:12px;">Series</label>
+              <input type="text" id="edit-series" />
+            </div>
+            <div style="width:120px;display:flex;flex-direction:column;gap:5px;">
+              <label class="muted" style="font-size:12px;">Book #</label>
+              <input type="number" step="0.5" id="edit-pos" />
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:5px;">
+            <label class="muted" style="font-size:12px;">Description</label>
+            <textarea id="edit-desc" rows="3"></textarea>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:5px;">
+            <label class="muted" style="font-size:12px;">Chapters (click to jump)</label>
+            <div id="edit-chapters" class="chapter-scroll-area"></div>
+          </div>
+        </div>
+        <div class="modal-footer" style="justify-content:space-between;">
+          <button type="button" id="btn-delete-book" class="btn btn-danger">Delete Book</button>
+          <div style="display:flex;gap:8px;">
+            <button type="button" id="btn-cancel-edit" class="btn btn-secondary">Close</button>
+            <button type="submit" class="btn btn-primary">Save Changes</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="toast-notice hidden"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

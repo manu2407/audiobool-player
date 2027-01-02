@@ -1,0 +1,23 @@
+services:
+  wddp:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: wddp
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    volumes:
+      - wddp-data:/data
+    environment:
+      - PORT=8765
+      - DATA_DIR=/data
+      - RUST_LOG=info
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  wddp-data:

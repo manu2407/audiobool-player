@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shrovia.player.model.BookSummary
+import com.shrovia.player.util.isBookFinished
 import com.shrovia.player.ui.components.ShroviaBackground
 import com.shrovia.player.ui.components.ShroviaLogo
 import com.shrovia.player.ui.library.components.BookCover
@@ -106,12 +107,12 @@ fun HomeScreen(
         (ms / 3_600_000L).toInt()
     }
     val finishedCount = remember(books) {
-        books.count { it.duration_ms > 0L && (it.resume_position_ms ?: 0L) >= (it.duration_ms * 0.95).toLong() }
+        books.count { isBookFinished(it.resume_position_ms ?: 0L, it.duration_ms) }
     }
     val inProgressCount = remember(books) {
         books.count {
             val pos = it.resume_position_ms ?: 0L
-            pos > 0L && (it.duration_ms <= 0L || pos < (it.duration_ms * 0.95).toLong())
+            pos > 0L && !isBookFinished(pos, it.duration_ms)
         }
     }
 
@@ -629,19 +630,27 @@ private fun AnimatedStatsRow(
         AnimatedStatTile(
             value = "${animHours}h",
             label = "Listened",
-            fill = (animFill * 0.78f).coerceIn(0f, 1f),
+            fill = if (totalHours > 0) (animFill * 0.78f).coerceIn(0f, 1f) else 0f,
             modifier = Modifier.weight(1f)
         )
         AnimatedStatTile(
             value = "$animActive",
             label = "In Progress",
-            fill = (animFill * if (totalBooks > 0) (inProgressCount.toFloat() / totalBooks).coerceAtLeast(0.18f) else 0.15f).coerceIn(0f, 1f),
+            fill = if (inProgressCount > 0 && totalBooks > 0) {
+                (animFill * (inProgressCount.toFloat() / totalBooks).coerceAtLeast(0.18f)).coerceIn(0f, 1f)
+            } else {
+                0f
+            },
             modifier = Modifier.weight(1f)
         )
         AnimatedStatTile(
             value = "$animFinished",
             label = "Finished",
-            fill = (animFill * if (finishedCount > 0) 0.65f else 0.15f).coerceIn(0f, 1f),
+            fill = if (finishedCount > 0 && totalBooks > 0) {
+                (animFill * (finishedCount.toFloat() / totalBooks).coerceAtLeast(0.18f)).coerceIn(0f, 1f)
+            } else {
+                0f
+            },
             modifier = Modifier.weight(1f)
         )
     }

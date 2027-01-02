@@ -10,11 +10,18 @@
 //! empty list instead of partial or garbage chapters.
 
 use std::fs::File;
-use std::io::{self, Cursor, Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom};
+
+#[cfg(test)]
+use std::io::Cursor;
 use std::path::Path;
 
 use crate::chapters::ParsedChapter;
-use crate::id3_txxx::{id3_frames, synchsafe_u32, Id3Frame};
+use crate::id3_txxx::synchsafe_u32;
+use crate::mp4_chpl::parse_chpl;
+use crate::mp4_track::mp4_chapter_track_from;
+
+pub use crate::id3_txxx::id3_chapters;
 
 /// Parses embedded chapters from an audio file, if the container has them.
 ///
@@ -69,152 +76,22 @@ fn is_mp4(bytes: &[u8]) -> bool {
     bytes.get(4..8) == Some(b"ftyp") || bytes.get(4..8) == Some(b"moov")
 }
 
-/// Parses ID3v2 `CTOC`/`CHAP` frames into ordered chapters.
-///
-/// Chapters are ordered by the children of the top-level `CTOC` when one
-/// exists; otherwise `CHAP` frames are used in file order. Titles come from
-/// each `CHAP`'s `TIT2` subframe, falling back to the chapter element id.
-pub fn id3_chapters(bytes: &[u8]) -> Vec<ParsedChapter> {
-    let frames = id3_frames(bytes);
-    let ctocs: Vec<&Id3Frame<'_>> = frames.iter().filter(|f| f.id == b"CTOC").collect();
-    let mut chaps: std::collections::HashMap<Vec<u8>, ParsedChapter> =
-        std::collections::HashMap::new();
-    for frame in frames.iter().filter(|f| f.id == b"CHAP") {
-        if let Some(chapter) = parse_chap(frame.payload) {
-            chaps.insert(chapter.0, chapter.1);
-        }
-    }
-
-    // Prefer the top-level table of contents: it defines the listening order.
-    for ctoc in ctocs {
-        if let Some(children) = parse_ctoc(ctoc.payload) {
-            if children.1 {
-                let ordered = children
-                    .0
-                    .iter()
-                    .filter_map(|id| chaps.get(id.as_slice()).cloned())
-                    .collect::<Vec<_>>();
-                if !ordered.is_empty() {
-                    return ordered;
-                }
-            }
-        }
-    }
-
-    // Fall back to CHAP frames in file order.
-    frames
-        .iter()
-        .filter(|f| f.id == b"CHAP")
-        .filter_map(|f| parse_chap(f.payload).map(|(_, ch)| ch))
-        .collect()
-}
-
-/// Parses one `CHAP` frame payload into `(element_id, chapter)`.
-fn parse_chap(payload: &[u8]) -> Option<(Vec<u8>, ParsedChapter)> {
-    let (element_id, rest) = split_terminated(payload)?;
-    if rest.len() < 8 {
-        return None;
-    }
-    let start_ms = u32::from_be_bytes(rest[0..4].try_into().ok()?) as i64;
-    let end_ms = u32::from_be_bytes(rest[4..8].try_into().ok()?) as i64;
-    // FFmpeg writes two extra u32 fields (0xFFFFFFFF) after start/end,
-    // left over from the ID3v2.3 draft; skip them if present.
-    let mut subframes = &rest[8..];
-    if subframes.len() >= 8 && subframes[..8] == [0xff; 8] {
-        subframes = &subframes[8..];
-    }
-    let title = subframe_title(subframes)
-        .unwrap_or_else(|| String::from_utf8_lossy(element_id).into_owned());
-    Some((
-        element_id.to_vec(),
-        ParsedChapter {
-            title,
-            start_ms,
-            end_ms,
-        },
-    ))
-}
-
-/// Parses one `CTOC` frame payload into `(child_element_ids, is_top_level)`.
-fn parse_ctoc(payload: &[u8]) -> Option<(Vec<Vec<u8>>, bool)> {
-    let (_, rest) = split_terminated(payload)?;
-    if rest.len() < 2 {
-        return None;
-    }
-    // Flags: 0x02 = top level, 0x01 = ordered.
-    let top_level = rest[0] & 0x02 != 0;
-    let child_count = rest[1] as usize;
-    let mut children = Vec::with_capacity(child_count);
-    let mut position = 2;
-    for _ in 0..child_count {
-        let (id, _) = split_terminated(&rest[position..])?;
-        children.push(id.to_vec());
-        position += id.len() + 1;
-    }
-    Some((children, top_level))
-}
-
-/// Reads the `TIT2` subframe title from a `CHAP` payload, if present.
-fn subframe_title(bytes: &[u8]) -> Option<String> {
-    for frame in subframes(bytes) {
-        if frame.id == b"TIT2" {
-            let payload = frame.payload;
-            let (encoding, text) = payload.split_first()?;
-            // Skip the leading encoding byte; text may be UTF-8, ISO-8859-1,
-            // or UTF-16 with a BOM.
-            let text = strip_text_terminator(text);
-            let title = match encoding {
-                0 | 3 => String::from_utf8_lossy(text).into_owned(),
-                1 => decode_utf16(text)?,
-                _ => return None,
-            };
-            if !title.is_empty() {
-                return Some(title);
-            }
-        }
-    }
-    None
-}
-
-/// Iterates subframes inside a `CHAP` payload (same layout as tag frames).
-fn subframes(bytes: &[u8]) -> Vec<Id3Frame<'_>> {
-    let mut frames = Vec::new();
-    let mut position = 0;
-    while position + 10 <= bytes.len() {
-        let id = &bytes[position..position + 4];
-        if id == b"\0\0\0\0" {
-            break;
-        }
-        let size = synchsafe_u32(&bytes[position + 4..position + 8]) as usize;
-        let payload_start = position + 10;
-        let frame_end = payload_start.saturating_add(size);
-        if frame_end > bytes.len() {
-            break;
-        }
-        frames.push(Id3Frame {
-            id: id.try_into().expect("four-byte frame id"),
-            payload: &bytes[payload_start..frame_end],
-        });
-        position = frame_end;
-    }
-    frames
-}
-
 /// Splits at the first NUL; returns `(before, bytes_after_terminator)`.
-fn split_terminated(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+///
+/// Kept in `embedded` (and `pub(crate)`) because `id3_txxx` already defines
+/// its own encoding-aware `split_terminated` for `TXXX` text, so the two must
+/// not share a name. Called by `id3_txxx` via `crate::embedded::split_terminated`.
+pub(crate) fn split_terminated(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
     let pos = bytes.iter().position(|&b| b == 0)?;
     Some((&bytes[..pos], &bytes[pos + 1..]))
 }
 
-/// Drops a trailing NUL (some muxers pad text values).
-fn strip_text_terminator(bytes: &[u8]) -> &[u8] {
-    match bytes.split_last() {
-        Some((&0, rest)) => rest,
-        _ => bytes,
-    }
-}
-
-fn decode_utf16(bytes: &[u8]) -> Option<String> {
+/// Decodes UTF-16 (little-endian, optional BOM) text into a `String`.
+///
+/// Kept in `embedded` (and `pub(crate)`) because it is also used by the MP4
+/// chapter-track sample reader below. Called by `id3_txxx` via
+/// `crate::embedded::decode_utf16`.
+pub(crate) fn decode_utf16(bytes: &[u8]) -> Option<String> {
     let units = bytes
         .as_chunks::<2>()
         .0
@@ -225,10 +102,6 @@ fn decode_utf16(bytes: &[u8]) -> Option<String> {
 
 /// Upper bound for upfront allocations driven by untrusted length fields.
 const MAX_PREALLOC_BYTES: usize = 1024 * 1024;
-/// Upper bound for upfront sample-vector capacities driven by a declared
-/// sample count before that count is corroborated by the boxes that carry
-/// the samples. Vectors grow to their real size as entries are read.
-const MAX_PREALLOC_SAMPLES: usize = 1024 * 1024;
 
 /// Capacity hint for the whole-ID3-tag buffer: the claimed length capped
 /// at 1 MiB so a hostile header cannot force a giant allocation.
@@ -238,22 +111,11 @@ fn tag_capacity_hint(readable_len: u64) -> usize {
         .min(MAX_PREALLOC_BYTES as u64) as usize
 }
 
-/// Chapter start in milliseconds for a QuickTime text-track sample, or
-/// `None` when the timescale is zero or the arithmetic overflows (checked
-/// u64 multiply, then checked conversion to i64). Overflowing chapters are
-/// skipped by the caller rather than wrapping to a bogus timestamp.
-fn chapter_start_ms(edit_offset: u64, sample_start: u64, timescale: u64) -> Option<i64> {
-    if timescale == 0 {
-        return None;
-    }
-    let ms = edit_offset.checked_add(sample_start)?.checked_mul(1000)? / timescale;
-    i64::try_from(ms).ok()
-}
-
 /// Parses the Nero `chpl` chapter box from an MP4 file's top-level boxes.
 ///
 /// The box lives inside `moov`. Times are stored in 100 ns units, which this
 /// function converts to milliseconds.
+#[cfg(test)]
 pub fn mp4_chapters(bytes: &[u8]) -> Vec<ParsedChapter> {
     let Some(moov) = find_box(bytes, b"moov") else {
         return Vec::new();
@@ -265,7 +127,7 @@ pub fn mp4_chapters(bytes: &[u8]) -> Vec<ParsedChapter> {
     parse_chpl(&mut Cursor::new(chpl), chpl.len() as u64)
 }
 
-fn mp4_chapters_from<R: Read + Seek>(
+pub fn mp4_chapters_from<R: Read + Seek>(
     reader: &mut R,
     file_len: u64,
 ) -> io::Result<Vec<ParsedChapter>> {
@@ -283,197 +145,8 @@ fn mp4_chapters_from<R: Read + Seek>(
     ))
 }
 
-fn parse_chpl<R: Read>(mut reader: R, payload_len: u64) -> Vec<ParsedChapter> {
-    if payload_len < 12 {
-        return Vec::new();
-    }
-
-    let mut header = [0_u8; 8];
-    if reader.read_exact(&mut header).is_err() {
-        return Vec::new();
-    }
-    // Two layouts appear in the wild:
-    //  - FFmpeg:   u32 version+flags, u32 zero, u8 count, then entries.
-    //  - Spec:     u32 version+flags, u32 count, then entries.
-    let (count, mut remaining) = if header[4..8] == [0, 0, 0, 0] {
-        let mut count = [0_u8; 1];
-        if reader.read_exact(&mut count).is_err() {
-            return Vec::new();
-        }
-        (count[0] as u64, payload_len - 9)
-    } else {
-        (
-            u32::from_be_bytes(header[4..8].try_into().expect("four-byte slice")) as u64,
-            payload_len - 8,
-        )
-    };
-
-    let mut chapters = Vec::new();
-    for _ in 0..count {
-        if remaining < 9 {
-            break;
-        }
-        let mut start_units = [0_u8; 8];
-        let mut title_len = [0_u8; 1];
-        if reader.read_exact(&mut start_units).is_err()
-            || reader.read_exact(&mut title_len).is_err()
-        {
-            break;
-        }
-        remaining -= 9;
-        let title_len = title_len[0] as u64;
-        if remaining < title_len {
-            break;
-        }
-        let mut title = vec![0_u8; title_len as usize];
-        if reader.read_exact(&mut title).is_err() {
-            break;
-        }
-        remaining -= title_len;
-        let start_ms = u64::from_be_bytes(start_units) / 10_000;
-        chapters.push(ParsedChapter {
-            title: String::from_utf8_lossy(&title).into_owned(),
-            start_ms: start_ms as i64,
-            end_ms: 0, // Filled in by the caller from the next start.
-        });
-    }
-    fill_ends(chapters)
-}
-
-/// Parses a QuickTime/iTunes chapter track (`tref`/`chap` + companion text
-/// track) from an MP4 file's `moov` box.
-///
-/// Chapter boundaries live in a dedicated text track: each sample is a
-/// length-prefixed title, and its timestamp (in the track's timescale) is the
-/// chapter start time. The media track's `tref`/`chap` box lists the text
-/// track ids. Returns an empty list when the container has no chapter track.
-fn mp4_chapter_track_from<R: Read + Seek>(
-    reader: &mut R,
-    file_len: u64,
-) -> io::Result<Vec<ParsedChapter>> {
-    let Some(moov) = find_box_in(reader, 0, file_len, b"moov")? else {
-        return Ok(Vec::new());
-    };
-
-    // Map every trak id to its box and collect the `tref`/`chap` references.
-    let mut tracks: std::collections::HashMap<u32, BoxPayload> = std::collections::HashMap::new();
-    let mut chapter_track_ids: Vec<u32> = Vec::new();
-    for (kind, trak) in children_in(reader, moov)? {
-        if kind != *b"trak" {
-            continue;
-        }
-        let Some(track_id) = track_id(reader, trak)? else {
-            continue;
-        };
-        tracks.insert(track_id, trak);
-        if let Some(refs) = chap_refs_in(reader, trak)? {
-            chapter_track_ids.extend(refs);
-        }
-    }
-    if chapter_track_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let mut seen: Vec<u32> = Vec::new();
-    for id in chapter_track_ids {
-        if id == 0 || seen.contains(&id) {
-            continue;
-        }
-        seen.push(id);
-        let Some(trak) = tracks.get(&id) else {
-            continue;
-        };
-        if let Some(chapters) = read_text_track_chapters(reader, *trak)? {
-            if !chapters.is_empty() {
-                return Ok(fill_ends(chapters));
-            }
-        }
-    }
-    Ok(Vec::new())
-}
-
-/// Reads every chapter from one text track, if it looks like a chapter track.
-fn read_text_track_chapters<R: Read + Seek>(
-    reader: &mut R,
-    trak: BoxPayload,
-) -> io::Result<Option<Vec<ParsedChapter>>> {
-    let Some(mdia) = find_box_in(reader, trak.start, trak.end, b"mdia")? else {
-        return Ok(None);
-    };
-    // Only QuickTime text/subtitle handlers carry chapter titles.
-    let Some(handler) = track_handler(reader, mdia)? else {
-        return Ok(None);
-    };
-    if handler != *b"text" && handler != *b"sbtl" && handler != *b"subt" {
-        return Ok(None);
-    }
-    let Some(timescale) = track_timescale(reader, mdia)? else {
-        return Ok(None);
-    };
-    if timescale == 0 {
-        return Ok(None);
-    }
-    let Some(minf) = find_box_in(reader, mdia.start, mdia.end, b"minf")? else {
-        return Ok(None);
-    };
-    let Some(stbl) = find_box_in(reader, minf.start, minf.end, b"stbl")? else {
-        return Ok(None);
-    };
-
-    let (sample_count, sizes) = sample_sizes(reader, stbl)?;
-    if sample_count == 0 {
-        return Ok(None);
-    }
-    let starts = sample_starts(reader, stbl, sample_count)?;
-    if starts.len() != sample_count {
-        return Ok(None);
-    }
-    let chunk_offsets = chunk_offsets_in(reader, stbl)?;
-    if chunk_offsets.is_empty() {
-        return Ok(None);
-    }
-    let chunk_first = chunk_first_sample(reader, stbl, chunk_offsets.len(), sample_count)?;
-    if chunk_first.len() != chunk_offsets.len() {
-        return Ok(None);
-    }
-    let edit_offset = edit_list_media_time(reader, trak)?;
-
-    let mut chapters = Vec::with_capacity(sample_count.min(MAX_PREALLOC_SAMPLES));
-    let mut chunk = 0usize;
-    let mut sum_in_chunk = 0u64;
-    for i in 0..sample_count {
-        // Advance to the chunk containing sample i; chunk payloads are
-        // contiguous, so the file offset is the chunk start plus the sum of
-        // the sizes of the preceding samples in the same chunk.
-        while chunk + 1 < chunk_offsets.len() && chunk_first[chunk + 1] <= i as u32 {
-            chunk += 1;
-            sum_in_chunk = 0;
-        }
-        let size = sizes[i] as u64;
-        let offset = chunk_offsets[chunk].saturating_add(sum_in_chunk);
-        let title = read_sample_title(reader, offset, size).unwrap_or_default();
-        let title = if title.is_empty() {
-            format!("Chapter {}", i + 1)
-        } else {
-            title
-        };
-        let start_ms = chapter_start_ms(edit_offset, starts[i], timescale);
-        sum_in_chunk = sum_in_chunk.saturating_add(size);
-        // Skip chapters whose start time overflows instead of wrapping.
-        let Some(start_ms) = start_ms else {
-            continue;
-        };
-        chapters.push(ParsedChapter {
-            title,
-            start_ms,
-            end_ms: 0, // Filled in by the caller from the next start.
-        });
-    }
-    Ok(Some(chapters))
-}
-
 /// Iterates the direct children of a container box, in file order.
-fn children_in<R: Read + Seek>(
+pub(crate) fn children_in<R: Read + Seek>(
     reader: &mut R,
     parent: BoxPayload,
 ) -> io::Result<Vec<([u8; 4], BoxPayload)>> {
@@ -490,356 +163,14 @@ fn children_in<R: Read + Seek>(
 }
 
 /// Reads a trak's `tkhd` track id, if the track has one.
-fn track_id<R: Read + Seek>(reader: &mut R, trak: BoxPayload) -> io::Result<Option<u32>> {
-    let Some(tkhd) = find_box_in(reader, trak.start, trak.end, b"tkhd")? else {
-        return Ok(None);
-    };
-    let version = version_byte(reader, tkhd)?;
-    let id_offset = if version == 1 { 20 } else { 12 };
-    let Some(id_at) = tkhd.start.checked_add(id_offset) else {
-        return Ok(None);
-    };
-    if id_at.saturating_add(4) > tkhd.end {
-        return Ok(None);
-    }
-    read_u32_at(reader, id_at).map(Some)
-}
-
-/// Reads the chapter-track ids from a trak's `tref`/`chap` box, if any.
-fn chap_refs_in<R: Read + Seek>(reader: &mut R, trak: BoxPayload) -> io::Result<Option<Vec<u32>>> {
-    let Some(tref) = find_box_in(reader, trak.start, trak.end, b"tref")? else {
-        return Ok(None);
-    };
-    let mut ids = Vec::new();
-    for (kind, chap) in children_in(reader, tref)? {
-        if kind != *b"chap" {
-            continue;
-        }
-        let mut position = chap.start;
-        while position.saturating_add(4) <= chap.end {
-            let Some(id) = read_u32_at(reader, position).ok() else {
-                break;
-            };
-            ids.push(id);
-            position += 4;
-        }
-    }
-    if ids.is_empty() {
-        Ok(None)
-    } else {
-        Ok(Some(ids))
-    }
-}
-
-/// Reads the handler type from a trak's `mdia`/`hdlr` box, if present.
-fn track_handler<R: Read + Seek>(reader: &mut R, mdia: BoxPayload) -> io::Result<Option<[u8; 4]>> {
-    let Some(hdlr) = find_box_in(reader, mdia.start, mdia.end, b"hdlr")? else {
-        return Ok(None);
-    };
-    if hdlr.end.saturating_sub(hdlr.start) < 12 {
-        return Ok(None);
-    }
-    reader.seek(SeekFrom::Start(hdlr.start + 8))?;
-    let mut handler = [0u8; 4];
-    reader.read_exact(&mut handler)?;
-    Ok(Some(handler))
-}
-
-/// Reads the media timescale from a trak's `mdia`/`mdhd` box, if present.
-fn track_timescale<R: Read + Seek>(reader: &mut R, mdia: BoxPayload) -> io::Result<Option<u64>> {
-    let Some(mdhd) = find_box_in(reader, mdia.start, mdia.end, b"mdhd")? else {
-        return Ok(None);
-    };
-    let version = version_byte(reader, mdhd)?;
-    let ts_at = if version == 1 { 20 } else { 12 };
-    let Some(ts_at) = mdhd.start.checked_add(ts_at) else {
-        return Ok(None);
-    };
-    if ts_at.saturating_add(4) > mdhd.end {
-        return Ok(None);
-    }
-    read_u32_at(reader, ts_at).map(|t| Some(t as u64))
-}
-
-/// Returns the `elst` media-time offset of the first non-empty edit, in track
-/// timescale units. 0 when the track has no edit list.
-fn edit_list_media_time<R: Read + Seek>(reader: &mut R, trak: BoxPayload) -> io::Result<u64> {
-    let Some(edts) = find_box_in(reader, trak.start, trak.end, b"edts")? else {
-        return Ok(0);
-    };
-    let Some(elst) = find_box_in(reader, edts.start, edts.end, b"elst")? else {
-        return Ok(0);
-    };
-    if elst.end.saturating_sub(elst.start) < 8 {
-        return Ok(0);
-    }
-    let version = version_byte(reader, elst)?;
-    let entry_size = if version == 1 { 20 } else { 12 };
-    let media_time_offset = if version == 1 { 8 } else { 4 };
-    let count = read_u32_at(reader, elst.start + 4)?.min(64);
-    let Some(mut entry_at) = elst.start.checked_add(8) else {
-        return Ok(0);
-    };
-    for _ in 0..count {
-        if entry_at.saturating_add(entry_size) > elst.end {
-            break;
-        }
-        let media_time = if version == 1 {
-            read_u64_at(reader, entry_at + media_time_offset)?
-        } else {
-            read_u32_at(reader, entry_at + media_time_offset)? as u64
-        };
-        // -1 marks an empty edit; skip to the next entry.
-        if media_time != u64::MAX {
-            return Ok(media_time);
-        }
-        entry_at += entry_size;
-    }
-    Ok(0)
-}
-
-/// Total sample count declared by a track's `stbl`/`stts` box, summing only
-/// entries that actually fit in the box payload. `None` when the track has
-/// no `stts` box.
-fn stts_total_samples<R: Read + Seek>(reader: &mut R, stbl: BoxPayload) -> io::Result<Option<u64>> {
-    let Some(stts) = find_box_in(reader, stbl.start, stbl.end, b"stts")? else {
-        return Ok(None);
-    };
-    let payload_len = stts.end.saturating_sub(stts.start);
-    if payload_len < 8 {
-        return Ok(Some(0));
-    }
-    let entry_count = read_u32_at(reader, stts.start + 4)? as u64;
-    // Entries are 8 bytes each; never read beyond the declared payload.
-    let entries_fit = (payload_len - 8) / 8;
-    let effective = entry_count.min(entries_fit);
-    let mut total = 0u64;
-    let mut position = stts.start + 8;
-    for _ in 0..effective {
-        let samples = read_u32_at(reader, position)? as u64;
-        total = total.saturating_add(samples);
-        position += 8;
-    }
-    Ok(Some(total))
-}
-
-/// Reads per-sample byte sizes from a track's `stbl`/`stsz` box.
-fn sample_sizes<R: Read + Seek>(reader: &mut R, stbl: BoxPayload) -> io::Result<(usize, Vec<u32>)> {
-    let Some(stsz) = find_box_in(reader, stbl.start, stbl.end, b"stsz")? else {
-        return Ok((0, Vec::new()));
-    };
-    if stsz.end.saturating_sub(stsz.start) < 12 {
-        return Ok((0, Vec::new()));
-    }
-    let uniform = read_u32_at(reader, stsz.start + 4)?;
-    let count = read_u32_at(reader, stsz.start + 8)? as usize;
-    if count > 10_000_000 {
-        return Ok((0, Vec::new()));
-    }
-    let sizes = if uniform > 0 {
-        if count == 0 {
-            return Ok((0, Vec::new()));
-        }
-        // A uniform-size table carries no per-sample bytes to validate the
-        // declared count against, so corroborate it against the track's
-        // `stts` entries (bounded by the actual `stts` payload bytes)
-        // before allocating a vector of that many sizes. Valid chapter
-        // tracks always have `stts` totals equal to the `stsz` count (the
-        // caller already requires the derived starts to match exactly).
-        match stts_total_samples(reader, stbl)? {
-            Some(total) if total == count as u64 => {}
-            _ => return Ok((0, Vec::new())),
-        }
-        let mut sizes = Vec::with_capacity(count.min(MAX_PREALLOC_SAMPLES));
-        sizes.resize(count, uniform);
-        sizes
-    } else {
-        let table_len = stsz.end.saturating_sub(stsz.start + 12);
-        let Some(table_bytes_needed) = (count as u64).checked_mul(4) else {
-            return Ok((0, Vec::new()));
-        };
-        if table_len < table_bytes_needed {
-            return Ok((0, Vec::new()));
-        }
-        (0..count)
-            .map(|i| read_u32_at(reader, stsz.start + 12 + i as u64 * 4))
-            .collect::<io::Result<Vec<_>>>()?
-    };
-    Ok((count, sizes))
-}
-
-/// Returns each sample's cumulative start time in track timescale units, from
-/// the track's `stbl`/`stts` box.
-fn sample_starts<R: Read + Seek>(
-    reader: &mut R,
-    stbl: BoxPayload,
-    sample_count: usize,
-) -> io::Result<Vec<u64>> {
-    let Some(stts) = find_box_in(reader, stbl.start, stbl.end, b"stts")? else {
-        return Ok(Vec::new());
-    };
-    if stts.end.saturating_sub(stts.start) < 8 {
-        return Ok(Vec::new());
-    }
-    let entry_count_raw = read_u32_at(reader, stts.start + 4)? as u64;
-    if entry_count_raw > 100_000 {
-        return Ok(Vec::new());
-    }
-    // Entries are 8 bytes each; only entries fitting the actual box
-    // payload may be read (the loop's bounds check remains as a guard).
-    let payload_len = stts.end.saturating_sub(stts.start);
-    let entries_fit = payload_len.saturating_sub(8) / 8;
-    let entry_count = entry_count_raw.min(entries_fit) as usize;
-    // Cap the upfront hint: `sample_count` is a declared value, so do not
-    // allocate for all of it before any `stts` entry is read.
-    let mut starts = Vec::with_capacity(sample_count.min(MAX_PREALLOC_SAMPLES));
-    let mut time = 0u64;
-    let mut position = stts.start + 8;
-    for _ in 0..entry_count {
-        if position.saturating_add(8) > stts.end {
-            break;
-        }
-        let samples = read_u32_at(reader, position)? as usize;
-        let delta = read_u32_at(reader, position + 4)? as u64;
-        position += 8;
-        if starts.len().saturating_add(samples) > sample_count {
-            break;
-        }
-        for _ in 0..samples {
-            starts.push(time);
-            time = time.saturating_add(delta);
-        }
-    }
-    Ok(starts)
-}
-
-/// Reads chunk file offsets from a track's `stbl`/`stco` or `stco64` box.
-fn chunk_offsets_in<R: Read + Seek>(reader: &mut R, stbl: BoxPayload) -> io::Result<Vec<u64>> {
-    let co64 = find_box_in(reader, stbl.start, stbl.end, b"co64")?;
-    let stco = find_box_in(reader, stbl.start, stbl.end, b"stco")?;
-    let (payload, wide) = match (co64, stco) {
-        (Some(b), _) => (b, true),
-        (None, Some(b)) => (b, false),
-        (None, None) => return Ok(Vec::new()),
-    };
-    if payload.end.saturating_sub(payload.start) < 8 {
-        return Ok(Vec::new());
-    }
-    let count = read_u32_at(reader, payload.start + 4)? as usize;
-    if count > 10_000_000 {
-        return Ok(Vec::new());
-    }
-    let entry_size = if wide { 8 } else { 4 };
-    if payload.end.saturating_sub(payload.start + 8) < count as u64 * entry_size {
-        return Ok(Vec::new());
-    }
-    let mut offsets = Vec::with_capacity(count);
-    let mut position = payload.start + 8;
-    for _ in 0..count {
-        let offset = if wide {
-            read_u64_at(reader, position)?
-        } else {
-            read_u32_at(reader, position)? as u64
-        };
-        offsets.push(offset);
-        position += entry_size;
-    }
-    Ok(offsets)
-}
-
-/// Maps each chunk (0-based) to the index of its first sample, from the
-/// track's `stbl`/`stsc` box.
-fn chunk_first_sample<R: Read + Seek>(
-    reader: &mut R,
-    stbl: BoxPayload,
-    chunk_count: usize,
-    sample_count: usize,
-) -> io::Result<Vec<u32>> {
-    let Some(stsc) = find_box_in(reader, stbl.start, stbl.end, b"stsc")? else {
-        return Ok(Vec::new());
-    };
-    if stsc.end.saturating_sub(stsc.start) < 8 {
-        return Ok(Vec::new());
-    }
-    let run_count = read_u32_at(reader, stsc.start + 4)? as usize;
-    if run_count > 100_000 {
-        return Ok(Vec::new());
-    }
-    let mut runs = Vec::with_capacity(run_count);
-    let mut position = stsc.start + 8;
-    for _ in 0..run_count {
-        if position.saturating_add(12) > stsc.end {
-            break;
-        }
-        runs.push((
-            read_u32_at(reader, position)?,
-            read_u32_at(reader, position + 4)?,
-        ));
-        position += 12;
-    }
-    if runs.is_empty() || runs[0].0 != 1 {
-        return Ok(Vec::new());
-    }
-    let mut first = Vec::with_capacity(chunk_count);
-    let mut sample = 0u32;
-    let mut run = 0usize;
-    for chunk in 0..chunk_count {
-        while run + 1 < runs.len() && runs[run + 1].0 <= chunk as u32 + 1 {
-            run += 1;
-        }
-        first.push(sample);
-        sample = sample.saturating_add(runs[run].1);
-        if sample as usize > sample_count {
-            return Ok(Vec::new());
-        }
-    }
-    Ok(first)
-}
-
-/// Reads one chapter-track sample: a length-prefixed title (QuickTime text
-/// samples are `u16 BE length` + text; some muxers wrap it in a `name` box).
-fn read_sample_title<R: Read + Seek>(reader: &mut R, offset: u64, size: u64) -> io::Result<String> {
-    if size == 0 || size > 4096 {
-        return Ok(String::new());
-    }
-    reader.seek(SeekFrom::Start(offset))?;
-    let mut bytes = vec![0u8; size as usize];
-    reader.read_exact(&mut bytes)?;
-    // Strip a full box header when the sample itself is a `name` box.
-    if bytes.len() >= 8 && &bytes[4..8] == b"name" {
-        bytes.drain(..8);
-    }
-    if bytes.len() < 2 {
-        return Ok(String::new());
-    }
-    let text_len = u16::from_be_bytes([bytes[0], bytes[1]]) as usize;
-    let text = &bytes[2..(2 + text_len).min(bytes.len())];
-    if text.starts_with(&[0xFE, 0xFF]) {
-        return Ok(decode_utf16_be(&text[2..]).unwrap_or_default());
-    }
-    if text.starts_with(&[0xFF, 0xFE]) {
-        return Ok(decode_utf16(&text[2..]).unwrap_or_default());
-    }
-    Ok(String::from_utf8_lossy(text).into_owned())
-}
-
-fn decode_utf16_be(bytes: &[u8]) -> Option<String> {
-    let units = bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u16::from_be_bytes(*pair));
-    String::from_utf16(&units.collect::<Vec<_>>()).ok()
-}
-
-fn read_u32_at<R: Read + Seek>(reader: &mut R, position: u64) -> io::Result<u32> {
+pub(crate) fn read_u32_at<R: Read + Seek>(reader: &mut R, position: u64) -> io::Result<u32> {
     reader.seek(SeekFrom::Start(position))?;
     let mut bytes = [0u8; 4];
     reader.read_exact(&mut bytes)?;
     Ok(u32::from_be_bytes(bytes))
 }
 
-fn read_u64_at<R: Read + Seek>(reader: &mut R, position: u64) -> io::Result<u64> {
+pub(crate) fn read_u64_at<R: Read + Seek>(reader: &mut R, position: u64) -> io::Result<u64> {
     reader.seek(SeekFrom::Start(position))?;
     let mut bytes = [0u8; 8];
     reader.read_exact(&mut bytes)?;
@@ -847,7 +178,7 @@ fn read_u64_at<R: Read + Seek>(reader: &mut R, position: u64) -> io::Result<u64>
 }
 
 /// Reads the version byte from the start of a box payload.
-fn version_byte<R: Read + Seek>(reader: &mut R, payload: BoxPayload) -> io::Result<u8> {
+pub(crate) fn version_byte<R: Read + Seek>(reader: &mut R, payload: BoxPayload) -> io::Result<u8> {
     reader.seek(SeekFrom::Start(payload.start))?;
     let mut byte = [0u8; 1];
     reader.read_exact(&mut byte)?;
@@ -855,12 +186,12 @@ fn version_byte<R: Read + Seek>(reader: &mut R, payload: BoxPayload) -> io::Resu
 }
 
 #[derive(Clone, Copy)]
-struct BoxPayload {
-    start: u64,
-    end: u64,
+pub(crate) struct BoxPayload {
+    pub(crate) start: u64,
+    pub(crate) end: u64,
 }
 
-fn find_box_in<R: Read + Seek>(
+pub(crate) fn find_box_in<R: Read + Seek>(
     reader: &mut R,
     start: u64,
     end: u64,
@@ -884,8 +215,8 @@ fn find_box_recursive_in<R: Read + Seek>(
     root: BoxPayload,
     kind: &[u8; 4],
 ) -> io::Result<Option<BoxPayload>> {
-    let mut pending = vec![(root.start, root.end)];
-    while let Some((position, parent_end)) = pending.pop() {
+    let mut pending = vec![(root.start, root.end, 0)];
+    while let Some((position, parent_end, depth)) = pending.pop() {
         let Some((box_kind, payload)) = read_box_at(reader, position, parent_end)? else {
             continue;
         };
@@ -895,10 +226,10 @@ fn find_box_recursive_in<R: Read + Seek>(
         // Push the sibling first so the child is visited next, preserving the
         // old parser's depth-first discovery order without recursive calls.
         if payload.end < parent_end {
-            pending.push((payload.end, parent_end));
+            pending.push((payload.end, parent_end, depth));
         }
-        if payload.start < payload.end {
-            pending.push((payload.start, payload.end));
+        if depth < MAX_BOX_DEPTH && payload.start < payload.end {
+            pending.push((payload.start, payload.end, depth + 1));
         }
     }
     Ok(None)
@@ -957,7 +288,7 @@ fn read_box_at<R: Read + Seek>(
 }
 
 /// Fills the `end_ms` of each chapter from the next chapter's start.
-fn fill_ends(chapters: Vec<ParsedChapter>) -> Vec<ParsedChapter> {
+pub(crate) fn fill_ends_from_next_start(chapters: Vec<ParsedChapter>) -> Vec<ParsedChapter> {
     let mut chapters = chapters;
     for i in 0..chapters.len() {
         // The last chapter has no next start; leave end_ms at 0 so the
@@ -968,11 +299,10 @@ fn fill_ends(chapters: Vec<ParsedChapter>) -> Vec<ParsedChapter> {
     chapters
 }
 
-/// Maximum container nesting depth descended by the slice-based MP4 box
-/// search. Real MP4 chapter layouts nest at most a handful of levels
+/// Maximum container nesting depth descended by both MP4 box searches. Real
+/// chapter layouts nest at most a handful of levels
 /// (`moov/udta/chpl` is 3; `moov/trak/mdia/minf/stbl` is 5), so 32 leaves
-/// generous headroom while bounding recursion on crafted deeply-nested
-/// boxes that would otherwise overflow the stack.
+/// generous headroom while bounding traversal of crafted deeply nested boxes.
 const MAX_BOX_DEPTH: usize = 32;
 
 /// Parses one box header at `position` in a byte slice, returning
@@ -980,6 +310,7 @@ const MAX_BOX_DEPTH: usize = 32;
 /// `None` for truncated headers, malformed sizes (< header length), and
 /// boxes whose claimed end runs past the end of the slice -- overflow
 /// yields `None`, never a wrapped position.
+#[cfg(test)]
 fn slice_box_header(bytes: &[u8], position: usize) -> Option<([u8; 4], usize, usize)> {
     let header_end = position.checked_add(8)?;
     let header = bytes.get(position..header_end)?;
@@ -1025,6 +356,7 @@ fn slice_box_header(bytes: &[u8], position: usize) -> Option<([u8; 4], usize, us
 /// Finds the payload of the first box with `kind` at the current level.
 ///
 /// Handles the 64-bit size variant (`size == 1`).
+#[cfg(test)]
 fn find_box<'a>(bytes: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
     let mut position = 0;
     while position < bytes.len() {
@@ -1043,10 +375,12 @@ fn find_box<'a>(bytes: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
 /// Finds the payload of the first box with `kind`, descending into any
 /// container boxes along the way (FFmpeg writes chapters as
 /// `moov/udta/chpl`).
+#[cfg(test)]
 fn find_box_recursive<'a>(bytes: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
     find_box_recursive_depth(bytes, kind, 0)
 }
 
+#[cfg(test)]
 fn find_box_recursive_depth<'a>(bytes: &'a [u8], kind: &[u8; 4], depth: usize) -> Option<&'a [u8]> {
     let mut position = 0;
     while position < bytes.len() {
@@ -1072,6 +406,8 @@ fn find_box_recursive_depth<'a>(bytes: &'a [u8], kind: &[u8; 4], depth: usize) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use crate::mp4_track::{chapter_start_ms, sample_sizes};
 
     struct CountingReader {
         inner: Cursor<Vec<u8>>,
@@ -1153,19 +489,6 @@ mod tests {
         frame(b"CHAP", &payload)
     }
 
-    fn ctoc_frame(element_id: &str, top_level: bool, children: &[&str]) -> Vec<u8> {
-        let mut payload = Vec::new();
-        payload.extend_from_slice(element_id.as_bytes());
-        payload.push(0);
-        payload.push(if top_level { 0x03 } else { 0x00 });
-        payload.push(children.len() as u8);
-        for child in children {
-            payload.extend_from_slice(child.as_bytes());
-            payload.push(0);
-        }
-        frame(b"CTOC", &payload)
-    }
-
     fn id3v2_with_frames(frames: &[Vec<u8>]) -> Vec<u8> {
         let mut bytes = vec![b'I', b'D', b'3', 4, 0, 0];
         let body_len: usize = frames.iter().map(|f| f.len()).sum();
@@ -1180,54 +503,6 @@ mod tests {
             bytes.extend_from_slice(f);
         }
         bytes
-    }
-
-    #[test]
-    fn orders_chapters_by_top_level_ctoc_children() {
-        let bytes = id3v2_with_frames(&[
-            chap_frame("ch2", 2000, 3000, "Chapter Two"),
-            chap_frame("ch0", 0, 1000, "Chapter Zero"),
-            chap_frame("ch1", 1000, 2000, "Chapter One"),
-            ctoc_frame("toc", true, &["ch0", "ch1", "ch2"]),
-        ]);
-        let chapters = id3_chapters(&bytes);
-        let titles: Vec<&str> = chapters.iter().map(|c| c.title.as_str()).collect();
-        assert_eq!(titles, ["Chapter Zero", "Chapter One", "Chapter Two"]);
-        assert_eq!(chapters[0].start_ms, 0);
-        assert_eq!(chapters[0].end_ms, 1000);
-    }
-
-    #[test]
-    fn falls_back_to_chap_file_order_without_ctoc() {
-        let bytes = id3v2_with_frames(&[
-            chap_frame("ch1", 1000, 2000, "One"),
-            chap_frame("ch0", 0, 1000, "Zero"),
-        ]);
-        let chapters = id3_chapters(&bytes);
-        let titles: Vec<&str> = chapters.iter().map(|c| c.title.as_str()).collect();
-        assert_eq!(titles, ["One", "Zero"]);
-    }
-
-    #[test]
-    fn uses_element_id_when_title_subframe_is_missing() {
-        let mut payload = Vec::new();
-        payload.extend_from_slice(b"ch5");
-        payload.push(0);
-        payload.extend_from_slice(&5000u32.to_be_bytes());
-        payload.extend_from_slice(&6000u32.to_be_bytes());
-        let bytes = id3v2_with_frames(&[frame(b"CHAP", &payload)]);
-        let chapters = id3_chapters(&bytes);
-        assert_eq!(chapters.len(), 1);
-        assert_eq!(chapters[0].title, "ch5");
-        assert_eq!(chapters[0].start_ms, 5000);
-    }
-
-    #[test]
-    fn malformed_input_yields_no_chapters() {
-        assert!(id3_chapters(b"not id3").is_empty());
-        assert!(id3_chapters(b"ID3").is_empty());
-        let truncated = id3v2_with_frames(&[chap_frame("c0", 0, 1000, "A")]);
-        assert!(id3_chapters(&truncated[..truncated.len() - 3]).is_empty());
     }
 
     /// Builds a chpl box exactly as FFmpeg's mov muxer does:
@@ -1371,6 +646,26 @@ mod tests {
 
         assert_eq!(actual, expected);
         assert_eq!(actual[0].title, "Nested");
+    }
+
+    #[test]
+    fn streaming_mp4_parser_bounds_nesting_depth() {
+        let mut nested = chpl_box(&[(0, "Too Deep")]);
+        for _ in 0..=MAX_BOX_DEPTH {
+            nested = box_with(b"nest", &nested);
+        }
+        let moov = moov_with(&[&nested]);
+        let bytes = mp4_file_with_moov(&moov);
+        let expected = mp4_chapters(&bytes);
+        let mut reader = CountingReader::new(bytes);
+        let file_len = reader.len();
+
+        let actual = embedded_chapters_from(&mut reader, file_len)
+            .unwrap()
+            .unwrap();
+
+        assert!(expected.is_empty());
+        assert_eq!(actual, expected);
     }
 
     #[test]

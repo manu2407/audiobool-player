@@ -1,0 +1,41 @@
+services:
+  kestrel:
+    build:
+      context: ..
+      dockerfile: kestrel-audio/Dockerfile
+    container_name: kestrel-audio
+    restart: unless-stopped
+    mem_limit: 100m
+    memswap_limit: 100m
+    ports:
+      - "8484:8484"
+    environment:
+      - KESTREL_BIND=0.0.0.0
+      - KESTREL_PORT=8484
+      - KESTREL_WEB_DIR=/app/web
+      - KESTREL_LIBEX_REGION=us
+      # Hardware tuning (adjust using profiles.env.example):
+      - KESTREL_WORKERS=2
+      - KESTREL_BLOCKING_THREADS=4
+      - KESTREL_CHUNK_KB=64
+      - KESTREL_SQLITE_CACHE_KB=4096
+      - KESTREL_MMAP_MB=0
+      - KESTREL_LIBEX_CACHE_MAX=200
+      # Native download engine (librqbit + segmented HTTP):
+      - KESTREL_INCOMING_DIR=/data/incoming
+      - KESTREL_TORRENT_STATE_DIR=/data/torrents
+      - KESTREL_MAX_DOWNLOADS=1
+      - KESTREL_DOWNLOAD_CONNECTIONS=4
+      - KESTREL_DOWNLOAD_PEERS=50
+      - KESTREL_DOWNLOAD_IDLE_STOP_SECS=600
+      - KESTREL_MAX_DOWNLOAD_BYTES=21474836480
+      # Leave empty on trusted Tailscale tailnets, or set a strong Bearer token:
+      - KESTREL_API_TOKEN=
+    volumes:
+      # Imports write into the library, so this mount must be read-write.
+      - /path/to/your/audiobooks:/audiobooks
+      - ./web:/app/web:ro
+      - kestrel_data:/data
+
+volumes:
+  kestrel_data:

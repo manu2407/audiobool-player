@@ -584,13 +584,9 @@ class ChapterCacheManager(
     fun onNetworkRestored() {
         scope.launch {
             var resetAny = false
-            activeSegments = activeSegments.map { seg ->
-                if (seg.state == SegmentCacheState.FAILED_RETRYING) {
-                    resetAny = true
-                    seg.copy(retryCount = 0, nextRetryAtMs = 0L, state = SegmentCacheState.QUEUED)
-                } else {
-                    seg
-                }
+            mutateSegment(predicate = { it.state == SegmentCacheState.FAILED_RETRYING }) { seg ->
+                resetAny = true
+                seg.copy(retryCount = 0, nextRetryAtMs = 0L, state = SegmentCacheState.QUEUED)
             }
             if (resetAny || (isPlayingNow && !isBufferingPreempted)) {
                 kickHorizonSchedulerIfNeeded()
@@ -677,13 +673,11 @@ class ChapterCacheManager(
         deferredRetryJob = null
         prefetchJob?.cancel()
         prefetchJob = null
-        activeSegments = activeSegments.map { seg ->
-            if (seg.state == SegmentCacheState.DOWNLOADING || seg.state == SegmentCacheState.VERIFYING) {
-                seg.copy(state = SegmentCacheState.QUEUED)
-            } else {
-                seg
+        mutateSegment(
+            predicate = {
+                it.state == SegmentCacheState.DOWNLOADING || it.state == SegmentCacheState.VERIFYING
             }
-        }
+        ) { it.copy(state = SegmentCacheState.QUEUED) }
     }
 
     private fun scheduleDeferredHorizonRetry(delayMs: Long) {
@@ -963,10 +957,9 @@ class ChapterCacheManager(
                 acquireLocksOnce()
 
                 // QUEUED -> DOWNLOADING
-                segments = updateSegmentState(segments, target.index) {
+                segments = mutateSegment(target.index) {
                     it.copy(state = SegmentCacheState.DOWNLOADING)
                 }
-                activeSegments = segments
                 publishDiagnosticsSnapshot(
                     segmentsOverride = segments,
                     contiguousAheadOverrideMs = eval.contiguousAheadMs,
@@ -1030,10 +1023,9 @@ class ChapterCacheManager(
                 }
 
                 if (outcomePreempted) {
-                    segments = updateSegmentState(segments, target.index) {
+                    segments = mutateSegment(target.index) {
                         it.copy(state = SegmentCacheState.QUEUED)
                     }
-                    activeSegments = segments
                     publishDiagnosticsSnapshot(segmentsOverride = segments)
                     if (isPlayingNow && !isBufferingPreempted) {
                         scheduleDeferredHorizonRetry(1_500L)
@@ -1043,17 +1035,16 @@ class ChapterCacheManager(
 
                 if (outcomeError == null) {
                     // DOWNLOADING -> VERIFYING -> READY
-                    segments = updateSegmentState(segments, target.index) {
+                    segments = mutateSegment(target.index) {
                         it.copy(state = SegmentCacheState.VERIFYING)
                     }
-                    activeSegments = segments
                     val ranges = target.effectiveRanges
                     val allVerified = ranges.all { r ->
                         simpleCache.getCachedBytes(cacheKey, r.startByte, r.lengthBytes) >= r.lengthBytes
                     }
                     if (allVerified) {
                         val totalSpanBytes = ranges.sumOf { it.lengthBytes }
-                        segments = updateSegmentState(segments, target.index) {
+                        segments = mutateSegment(target.index) {
                             it.copy(
                                 state = SegmentCacheState.READY,
                                 retryCount = 0,
@@ -1074,7 +1065,7 @@ class ChapterCacheManager(
                         val expectedBytes = ranges.sumOf { it.lengthBytes }
                         val nextRetry = target.retryCount + 1
                         val backoffMs = RollingSegmentPlanner.retryBackoffMs(nextRetry)
-                        segments = updateSegmentState(segments, target.index) {
+                        segments = mutateSegment(target.index) {
                             it.copy(
                                 state = SegmentCacheState.FAILED_RETRYING,
                                 retryCount = nextRetry,
@@ -1082,8 +1073,6 @@ class ChapterCacheManager(
                                 lastError = "Verified $verifiedBytes/$expectedBytes bytes"
                             )
                         }
-                        activeSegments = segments
-                        _usedBytes.value = simpleCache.cacheSpace
                         publishDiagnosticsSnapshot(segmentsOverride = segments)
                         scheduleDeferredHorizonRetry(backoffMs)
                         break
@@ -1092,7 +1081,7 @@ class ChapterCacheManager(
                     val nextRetry = target.retryCount + 1
                     val backoffMs = RollingSegmentPlanner.retryBackoffMs(nextRetry)
                     val errMsg = outcomeError.message ?: outcomeError::class.java.simpleName
-                    segments = updateSegmentState(segments, target.index) {
+                    segments = mutateSegment(target.index) {
                         it.copy(
                             state = SegmentCacheState.FAILED_RETRYING,
                             retryCount = nextRetry,
@@ -1105,15 +1094,11 @@ class ChapterCacheManager(
                         "Seg #${target.index + 1} retry #$nextRetry",
                         errMsg
                     )
-                    activeSegments = segments
-                    _usedBytes.value = simpleCache.cacheSpace
                     publishDiagnosticsSnapshot(segmentsOverride = segments)
                     scheduleDeferredHorizonRetry(backoffMs)
                     break
                 }
 
-                activeSegments = segments
-                _usedBytes.value = simpleCache.cacheSpace
                 publishDiagnosticsSnapshot(segmentsOverride = segments)
             }
         } finally {
@@ -1305,12 +1290,26 @@ class ChapterCacheManager(
         }
     }
 
-    private fun updateSegmentState(
-        list: List<RollingSegment>,
-        index: Int,
+    /**
+     * Single funnel for segment-state transitions on [activeSegments]: applies
+     * [transform] to segments matching [predicate] (by default the segment whose
+     * `index` field equals [index], as the former `updateSegmentState` did),
+     * stores the result, and refreshes [_usedBytes] from `simpleCache.cacheSpace`
+     * (the mechanism this class already uses; state copies do not change segment
+     * byte lengths, so a per-segment size delta would not track whole-cache usage).
+     * Returns the stored list so callers holding a local mirror stay in sync.
+     * Wholesale replacement (clear/rebuild) does not go through here.
+     */
+    private fun mutateSegment(
+        index: Int? = null,
+        predicate: (RollingSegment) -> Boolean = { seg -> index == null || seg.index == index },
         transform: (RollingSegment) -> RollingSegment
-    ): List<RollingSegment> = list.map { seg ->
-        if (seg.index == index) transform(seg) else seg
+    ): List<RollingSegment> {
+        activeSegments = activeSegments.map { seg ->
+            if (predicate(seg)) transform(seg) else seg
+        }
+        _usedBytes.value = simpleCache.cacheSpace
+        return activeSegments
     }
 
     private fun estimateCurrentContiguousAheadMs(): Long {

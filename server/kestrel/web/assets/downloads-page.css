@@ -230,12 +230,6 @@
   min-height: 460px;
 }
 
-@media (max-width: 960px) {
-  .kd-body {
-    grid-template-columns: 1fr;
-  }
-}
-
 .kd-results-pane {
   padding: 1.3rem 1.5rem;
   border-right: 1px solid rgba(148, 163, 214, 0.14);

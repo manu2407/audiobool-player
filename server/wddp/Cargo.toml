@@ -1,0 +1,57 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/wddp-protocol",
+    "crates/wddp-core",
+    "crates/wddp-network",
+    "crates/wddp-storage",
+    "crates/wddp-auth",
+    "crates/wddp-providers",
+    "crates/wddp-api",
+    "apps/server",
+    "apps/android/jni",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["WDDP Contributors"]
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+tokio = { version = "1.43", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+axum = { version = "0.8", features = ["macros"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+rusqlite = { version = "0.33", features = ["bundled"] }
+scraper = "0.22"
+governor = "0.8"
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+argon2 = "0.5"
+scrypt = "0.11"
+sha2 = "0.10"
+hmac = "0.12"
+url = "2.5"
+uuid = { version = "1.12", features = ["v4", "serde"] }
+async-trait = "0.1"
+chrono = { version = "0.4", features = ["serde"] }
+regex = "1.11"
+subtle = "2.6"
+futures = "0.3"
+thiserror = "2.0"
+urlencoding = "2.1"
+jni = "0.21"
+
+# Internal workspace crates
+wddp-protocol = { path = "crates/wddp-protocol" }
+wddp-core = { path = "crates/wddp-core" }
+wddp-network = { path = "crates/wddp-network" }
+wddp-storage = { path = "crates/wddp-storage" }
+wddp-auth = { path = "crates/wddp-auth" }
+wddp-providers = { path = "crates/wddp-providers" }
+wddp-api = { path = "crates/wddp-api" }

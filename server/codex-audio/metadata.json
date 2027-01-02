@@ -1,0 +1,6 @@
+{
+  "name": "LibexDB — Audiobook Discovery Environment",
+  "description": "A desktop-first audiobook metadata research, multi-dimensional ranking, and relationship discovery environment powered by LibexDB.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

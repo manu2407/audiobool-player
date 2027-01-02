@@ -946,3 +946,87 @@ fn transaction_commits_all_writes_together() {
     );
     assert_eq!(database.setting("k").unwrap().as_deref(), Some("v"));
 }
+
+#[test]
+fn relocate_same_path_is_noop_preserves_file_row() {
+    let mut database = Database::open_in_memory().unwrap();
+    let book = sample_book();
+    database.upsert_book(&book).unwrap();
+
+    database
+        .relocate_file(&book.file_path, &book.file_path, 999, 999)
+        .unwrap();
+
+    assert_eq!(
+        database.book_file_path(&book.book_id).unwrap(),
+        Some(book.file_path.clone())
+    );
+    assert_eq!(database.list_books().unwrap().len(), 1);
+    assert_eq!(database.list_books().unwrap()[0].file_size, 42);
+}
+
+#[test]
+fn chapterless_book_ids_tracks_books_without_chapters() {
+    let mut database = Database::open_in_memory().unwrap();
+    let book = sample_book();
+    database.upsert_book(&book).unwrap();
+
+    assert!(database
+        .chapterless_book_ids()
+        .unwrap()
+        .contains(&book.book_id));
+
+    database
+        .save_chapters(&book.book_id, &[sample_chapter("ch-1", &book.book_id, 0)])
+        .unwrap();
+
+    assert!(!database
+        .chapterless_book_ids()
+        .unwrap()
+        .contains(&book.book_id));
+}
+
+#[test]
+fn book_file_path_returns_canonical_path() {
+    let mut database = Database::open_in_memory().unwrap();
+    let book = sample_book();
+    database.upsert_book(&book).unwrap();
+
+    assert_eq!(
+        database.book_file_path(&book.book_id).unwrap(),
+        Some(book.file_path.clone())
+    );
+}
+
+#[test]
+fn set_favorite_missing_book_is_noop() {
+    let mut database = Database::open_in_memory().unwrap();
+
+    assert!(database.set_favorite("no-such-book", true).is_ok());
+    assert_eq!(database.book_details("no-such-book").unwrap(), None);
+}
+
+#[test]
+fn open_on_disk_roundtrip() {
+    let dir = std::env::temp_dir().join(format!("shrovia-db-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("test.db");
+
+    {
+        let mut database = Database::open(&db_path).unwrap();
+        let book = sample_book();
+        database.upsert_book(&book).unwrap();
+        assert_eq!(database.list_books().unwrap().len(), 1);
+    }
+
+    let database = Database::open(&db_path).unwrap();
+    assert!(database
+        .list_books()
+        .unwrap()
+        .iter()
+        .any(|b| b.book_id == "book-1"));
+
+    drop(database);
+    let _ = std::fs::remove_dir_all(&dir);
+}

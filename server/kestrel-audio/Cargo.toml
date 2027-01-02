@@ -1,0 +1,45 @@
+[package]
+name = "kestrel-audio"
+version = "0.1.0"
+edition = "2021"
+description = "Sub-100MB RAM pure streaming-first audiobook server with bundled editable Web UI and LibexDB discovery"
+license = "MIT"
+
+[dependencies]
+axum = { version = "0.7", features = ["macros", "multipart"] }
+tokio = { version = "1.43", features = ["rt-multi-thread", "fs", "io-util", "macros", "signal", "net", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tower-http = { version = "0.5", features = ["cors", "fs", "trace"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+lofty = "0.21"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+lru = "0.12"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+walkdir = "2.5"
+uuid = { version = "1.12", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+http = "1.1"
+bytes = "1.7"
+url = "2.5"
+urlencoding = "2.1"
+futures = "0.3"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+
+# Discovery protocol models (SearchResult, NormalizedMetadata, etc.)
+wddp-protocol = { path = "../wddp/crates/wddp-protocol" }
+
+# Shared metadata parsing (embedded chapters: ID3 CHAP/CTOC, MP4 chpl/chapter track).
+shrovia-metadata = { path = "../../crates/metadata" }
+
+# Native Rust BitTorrent engine (replaces the Python Ghost/libtorrent sidecar)
+librqbit = { version = "9.1", default-features = false, features = ["rust-tls"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

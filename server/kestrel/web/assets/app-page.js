@@ -23,9 +23,8 @@ window.__KESTREL_APP_PAGE__ = function (React, jsxRuntime, icons) {
   var benchTab = _benchTab[0];
   var setBenchTab = _benchTab[1];
 
-  var tailscaleUrl = "http://100.126.177.17:8484";
-  var originUrl = typeof window !== "undefined" ? window.location.origin : tailscaleUrl;
-  var showLocalUrl = originUrl && originUrl !== tailscaleUrl;
+  var originUrl = typeof window !== "undefined" ? window.location.origin : "";
+  var serverUrl = originUrl;
   var apkPath = (info && info.apkUrl) || "/BookPlayer.apk";
   var directApkUrl = originUrl + apkPath;
   var versionText = info ? "v" + info.versionName : "v0.5.0";
@@ -37,7 +36,7 @@ window.__KESTREL_APP_PAGE__ = function (React, jsxRuntime, icons) {
     fetch("/app-version.json", { cache: "no-store" })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) { if (d) setInfo(d); })
-      .catch(function () {});
+      .catch(function (err) { if (window.console && console.warn) console.warn("app version fetch failed", err); });
 
     fetch("/BookPlayer.apk", { method: "HEAD", cache: "no-store" })
       .then(function (r) {
@@ -46,7 +45,7 @@ window.__KESTREL_APP_PAGE__ = function (React, jsxRuntime, icons) {
           setSizeLabel((len / (1024 * 1024)).toFixed(1) + " MB");
         }
       })
-      .catch(function () {});
+      .catch(function (err) { if (window.console && console.warn) console.warn("apk size fetch failed", err); });
   }, []);
 
   function copyText(key, text) {
@@ -71,7 +70,7 @@ window.__KESTREL_APP_PAGE__ = function (React, jsxRuntime, icons) {
         document.execCommand("copy");
         document.body.removeChild(el);
         markCopied();
-      } catch (_) {}
+      } catch (e) { if (window.console && console.warn) console.warn("clipboard fallback failed", e); }
     }
   }
 
@@ -360,40 +359,24 @@ window.__KESTREL_APP_PAGE__ = function (React, jsxRuntime, icons) {
     /* Quick Connect Endpoints */
     h("section", { className: "sv-section", key: "connect" }, [
       h("div", { className: "sv-section-head" }, [
-        h("h2", { className: "sv-section-title" }, "Server Addresses"),
+        h("h2", { className: "sv-section-title" }, "Server Address"),
         h("span", { className: "sv-section-hint" }, "Tap to copy into Settings → Kestrel Server")
       ]),
       h("div", { className: "sv-endpoint-grid" }, [
         h("button", {
           type: "button",
           className: "sv-endpoint-tile",
-          onClick: function () { copyText("ts", tailscaleUrl); }
+          onClick: function () { copyText("server", serverUrl); }
         }, [
           h("div", { className: "sv-endpoint-text" }, [
-            h("span", { className: "sv-endpoint-kind" }, "Tailscale · Cellular & Remote"),
-            h("code", { className: "sv-endpoint-val" }, tailscaleUrl)
+            h("span", { className: "sv-endpoint-kind" }, "Current server address"),
+            h("code", { className: "sv-endpoint-val" }, serverUrl)
           ]),
           h("span", { className: "sv-copy-badge" }, [
-            copiedKey === "ts"
+            copiedKey === "server"
               ? h(icons.Check, { className: "h-3.5 w-3.5" })
               : h(icons.Copy, { className: "h-3.5 w-3.5" }),
-            copiedKey === "ts" ? "Copied" : "Copy"
-          ])
-        ]),
-        showLocalUrl && h("button", {
-          type: "button",
-          className: "sv-endpoint-tile",
-          onClick: function () { copyText("local", originUrl); }
-        }, [
-          h("div", { className: "sv-endpoint-text" }, [
-            h("span", { className: "sv-endpoint-kind" }, "Current Host · Home Wi-Fi / LAN"),
-            h("code", { className: "sv-endpoint-val" }, originUrl)
-          ]),
-          h("span", { className: "sv-copy-badge" }, [
-            copiedKey === "local"
-              ? h(icons.Check, { className: "h-3.5 w-3.5" })
-              : h(icons.Copy, { className: "h-3.5 w-3.5" }),
-            copiedKey === "local" ? "Copied" : "Copy"
+            copiedKey === "server" ? "Copied" : "Copy"
           ])
         ])
       ])

@@ -3,7 +3,8 @@
 //! Reads BOTH sides at test time and asserts the set of Kotlin
 //! `external fun NAME(` declarations in NativeBridge.kt equals the set of
 //! Rust `Java_com_shrovia_player_bridge_NativeBridge_NAME` exports in
-//! crates/jni/src/lib.rs. Simple line scanning only — no regex dependency.
+//! crates/jni/src (lib.rs + settings.rs + store.rs + callback.rs). Simple
+//! line scanning only — no regex dependency.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -34,14 +35,16 @@ fn kotlin_external_names() -> BTreeSet<String> {
 }
 
 fn rust_export_names() -> BTreeSet<String> {
-    let path = manifest_dir().join("src/lib.rs");
+    let src = manifest_dir().join("src");
     const MARKER: &str = "Java_com_shrovia_player_bridge_NativeBridge_";
     let mut names = BTreeSet::new();
-    for line in read(&path).lines() {
-        if let Some(start) = line.find(MARKER) {
-            let rest = &line[start + MARKER.len()..];
-            if let Some(paren) = rest.find('(') {
-                names.insert(rest[..paren].trim().to_string());
+    for path in ["callback.rs", "lib.rs", "settings.rs", "store.rs"] {
+        for line in read(&src.join(path)).lines() {
+            if let Some(start) = line.find(MARKER) {
+                let rest = &line[start + MARKER.len()..];
+                if let Some(paren) = rest.find('(') {
+                    names.insert(rest[..paren].trim().to_string());
+                }
             }
         }
     }
@@ -60,7 +63,7 @@ fn jni_method_sets_match_between_kotlin_and_rust() {
         only_in_kotlin.is_empty() && only_in_rust.is_empty(),
         "JNI method parity mismatch (kotlin={}, rust={}):\n\
          declared in Kotlin (NativeBridge.kt) but missing Rust export: {only_in_kotlin:?}\n\
-         exported in Rust (crates/jni/src/lib.rs) but missing Kotlin declaration: {only_in_rust:?}",
+         exported in Rust (crates/jni/src) but missing Kotlin declaration: {only_in_rust:?}",
         kotlin.len(),
         rust.len(),
     );

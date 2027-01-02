@@ -23,9 +23,6 @@ object PlayerRef {
     /** Returns true only when the VM actually persisted the active book's position. */
     var onFlushPositionSync: (() -> Boolean)? = null
 
-    /** True while a PlayerController holds a current book (its sampler saves on IO). */
-    @Volatile
-    var vmHasCurrentBook: Boolean = false
     var onDisableOffloadBeforeChange: (() -> Unit)? = null
     var onRefreshOffloadPolicy: (() -> Unit)? = null
     var onCancelPrefetch: (() -> Unit)? = null
@@ -39,12 +36,7 @@ object PlayerRef {
     private val _recoveryBanner = MutableStateFlow<String?>(null)
     val recoveryBanner: StateFlow<String?> = _recoveryBanner.asStateFlow()
 
-    @Volatile
-    var isSleepingForOffload: Boolean = false
-        private set
-
     fun updateOffloadSnapshot(snapshot: OffloadSnapshot) {
-        isSleepingForOffload = snapshot.isSleepingForOffload
         _offloadSnapshot.value = snapshot
     }
 

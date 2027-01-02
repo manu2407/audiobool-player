@@ -8,6 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use shrovia_fingerprinting as fingerprinting;
@@ -30,6 +31,9 @@ pub enum ScanError {
 
     #[error("library path is not a directory: {0}")]
     NotADirectory(String),
+
+    #[error("scan cancelled")]
+    Cancelled,
 }
 
 /// Scans `folder` incrementally against `prior` state.
@@ -57,11 +61,44 @@ pub enum ScanError {
 /// # Errors
 ///
 /// Returns [`ScanError`] only when the folder itself is unusable.
+///
+/// Signature and behavior are unchanged: this is a thin wrapper over
+/// [`scan_folder_cancellable`] with a never-cancelled token.
 pub fn scan_folder(
     folder: &Path,
     cache_dir: &Path,
     prior: &[PriorFile],
+    on_progress: Option<&mut dyn FnMut(ScanProgress)>,
+) -> Result<ScanResult, ScanError> {
+    let cancelled = AtomicBool::new(false);
+    scan_folder_cancellable(folder, cache_dir, prior, on_progress, &cancelled)
+}
+
+/// Scans `folder` incrementally against `prior` state, with cancellation.
+///
+/// Same arguments as [`scan_folder`], plus:
+/// - `cancelled`: polled with `Relaxed` ordering; once set to `true`, the
+///   scan returns [`ScanError::Cancelled`] immediately and partial results
+///   are discarded.
+///
+/// # Cancellation points
+///
+/// - Before each entry in the directory walk ([`collect_candidates`]).
+/// - Before processing each candidate in the parallel phase ([`run_parallel`]).
+/// - At the start of the result merge.
+///
+/// # Errors
+///
+/// Returns [`ScanError::Cancelled`] when `cancelled` is set, or
+/// [`ScanError`] when the folder itself is unusable. This function only
+/// computes and returns a [`ScanResult`]; it performs no database writes, so
+/// no caller-side transaction has begun when cancellation is reported.
+pub fn scan_folder_cancellable(
+    folder: &Path,
+    cache_dir: &Path,
+    prior: &[PriorFile],
     mut on_progress: Option<&mut dyn FnMut(ScanProgress)>,
+    cancelled: &AtomicBool,
 ) -> Result<ScanResult, ScanError> {
     let folder_str = folder.to_string_lossy().into_owned();
     if !folder.exists() {
@@ -71,7 +108,7 @@ pub fn scan_folder(
         return Err(ScanError::NotADirectory(folder_str));
     }
 
-    let (candidates, walk_failures) = collect_candidates(folder)?;
+    let (candidates, walk_failures) = collect_candidates(folder, cancelled)?;
 
     let mut prior_by_path: HashMap<String, &PriorFile> = HashMap::with_capacity(prior.len());
     for file in prior {
@@ -120,13 +157,22 @@ pub fn scan_folder(
     // detection and progress reporting behave exactly as a sequential scan.
     let mut processed: Vec<Option<ProcessedFile>> = (0..dirty.len()).map(|_| None).collect();
     if !dirty.is_empty() {
+        if cancelled.load(Ordering::Relaxed) {
+            return Err(ScanError::Cancelled);
+        }
         if dirty.len() > 1 {
-            run_parallel(&dirty, cache_dir, &mut processed);
+            run_parallel(&dirty, cache_dir, &mut processed, cancelled)?;
+        } else if cancelled.load(Ordering::Relaxed) {
+            return Err(ScanError::Cancelled);
         } else {
             processed[0] = Some(process_one(&dirty[0], cache_dir));
         }
     }
 
+    // Merge start: abort before touching any partial results.
+    if cancelled.load(Ordering::Relaxed) {
+        return Err(ScanError::Cancelled);
+    }
     for (candidate, slot) in dirty.iter().zip(processed.iter()) {
         let file_key = path_key(&candidate.path);
 
@@ -283,7 +329,16 @@ fn process_one(candidate: &Candidate, cache_dir: &Path) -> ProcessedFile {
 /// Processes `dirty` entries across `min(cpus, len)` worker threads, filling
 /// `out` (indexed by position in `dirty`). Order of the output vector is
 /// preserved, so callers merge in the original candidate order.
-fn run_parallel(dirty: &[Candidate], cache_dir: &Path, out: &mut [Option<ProcessedFile>]) {
+///
+/// Stops spawning new chunks and stops processing within each chunk as soon
+/// as `cancelled` is set; returns [`ScanError::Cancelled`] so the caller can
+/// discard partial results.
+fn run_parallel(
+    dirty: &[Candidate],
+    cache_dir: &Path,
+    out: &mut [Option<ProcessedFile>],
+    cancelled: &AtomicBool,
+) -> Result<(), ScanError> {
     use std::sync::mpsc;
 
     let workers = std::thread::available_parallelism()
@@ -297,11 +352,17 @@ fn run_parallel(dirty: &[Candidate], cache_dir: &Path, out: &mut [Option<Process
 
     std::thread::scope(|scope| {
         for (chunk_offset, chunk) in dirty.chunks(chunk_size).enumerate() {
+            if cancelled.load(Ordering::Relaxed) {
+                break;
+            }
             let base = chunk_offset * chunk_size;
             let sender = sender.clone();
             let cache = cache.clone();
             scope.spawn(move || {
                 for (i, candidate) in chunk.iter().enumerate() {
+                    if cancelled.load(Ordering::Relaxed) {
+                        break;
+                    }
                     // A full channel back-pressure loop is overkill here: the
                     // receiver drains concurrently, so sends never block.
                     let _ = sender.send((base + i, process_one(candidate, &cache)));
@@ -313,6 +374,11 @@ fn run_parallel(dirty: &[Candidate], cache_dir: &Path, out: &mut [Option<Process
             out[index] = Some(item);
         }
     });
+
+    if cancelled.load(Ordering::Relaxed) {
+        return Err(ScanError::Cancelled);
+    }
+    Ok(())
 }
 
 /// Builds one progress tick from the running scan result.
@@ -338,7 +404,10 @@ fn tick(result: &ScanResult, total: usize, current: Option<String>) -> ScanProgr
 /// Unreadable entries (permission errors and the like) do not abort the scan:
 /// they are reported as [`ScanFailure`]s alongside the returned candidates so
 /// the caller can surface them instead of silently losing files.
-fn collect_candidates(folder: &Path) -> Result<(Vec<Candidate>, Vec<ScanFailure>), ScanError> {
+fn collect_candidates(
+    folder: &Path,
+    cancelled: &AtomicBool,
+) -> Result<(Vec<Candidate>, Vec<ScanFailure>), ScanError> {
     let mut candidates = Vec::new();
     let mut failures = Vec::new();
     let walker = WalkDir::new(folder)
@@ -350,6 +419,9 @@ fn collect_candidates(folder: &Path) -> Result<(Vec<Candidate>, Vec<ScanFailure>
             !(entry.depth() > 0 && entry.file_type().is_dir() && is_hidden_dir(entry.file_name()))
         });
     for entry in walker {
+        if cancelled.load(Ordering::Relaxed) {
+            return Err(ScanError::Cancelled);
+        }
         let entry = match entry {
             Ok(entry) => entry,
             Err(source) => {
@@ -852,5 +924,14 @@ mod tests {
             "failures present => removed must be empty, got {:?}",
             second.removed
         );
+    }
+
+    #[test]
+    fn cancelled_before_start_returns_cancelled() {
+        let dir = temp_dir("cancel");
+        let cancelled = AtomicBool::new(true);
+        let err =
+            scan_folder_cancellable(dir.path(), dir.path(), &[], None, &cancelled).unwrap_err();
+        assert!(matches!(err, ScanError::Cancelled));
     }
 }

@@ -137,11 +137,7 @@ fun ShroviaAppShell(
                 // recreated), adopt it instead of reloading from the DB
                 // snapshot, which would stop live audio and restart paused.
                 if (!playerController.adoptPlayingBookIfPresent()) {
-                    val candidate = snapshot.filter { (it.last_played_at ?: 0L) > 0L }
-                        .maxByOrNull { it.last_played_at ?: 0L }
-                        ?: snapshot.maxByOrNull { it.added_at }
-                        ?: snapshot.firstOrNull()
-                    candidate?.let { playerController.loadBook(it) }
+                    appGraph.repository.latestPlayedBook()?.let { playerController.loadBook(it) }
                 }
             }
             navigateToScreen(Screen.Player)

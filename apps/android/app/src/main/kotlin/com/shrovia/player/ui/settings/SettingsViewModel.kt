@@ -16,6 +16,7 @@ import com.shrovia.player.playback.StreamingDiagnostics
 import com.shrovia.player.playback.StreamingDiagnosticsSnapshot
 import com.shrovia.player.repository.ShroviaRepository
 import com.shrovia.player.repository.PlaybackStore
+import com.shrovia.player.repository.SettingsKeys
 import com.shrovia.player.ui.theme.ThemePreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,37 +47,51 @@ data class OfflineDownloadItem(
     val downloadedAt: Long
 )
 
-data class SettingsUiState(
-    val themePreset: ThemePreset = ThemePreset.MoonlitKingdom,
+data class PlaybackPrefs(
     val smartRewindMs: Long = 15000,
-    val audioPreset: String = "Speech Clarity",
     val defaultSpeed: Float = 1.0f,
     val showChapterMarks: Boolean = false,
-    /** Global skip-silence default. Per-book choices (player menu) override this. */
     val skipSilenceDefault: Boolean = false,
-    /** About-page Easter egg progress — found secret ids. */
-    val secretsFound: Set<String> = emptySet(),
-    /** True once the 5/5 crowning celebration has fired. */
-    val crownedForCompletion: Boolean = false,
-    val enabledPluginIds: Set<String> = emptySet(),
-    /** Kestrel streaming server pairing. */
+    val audioPreset: String = "Speech Clarity"
+)
+
+data class AppearancePrefs(
+    val themePreset: ThemePreset = ThemePreset.MoonlitKingdom
+)
+
+data class StreamingPrefs(
     val kestrelEndpoint: String = KestrelPlugin.DEFAULT_ENDPOINT,
     val kestrelApiKey: String = KestrelPlugin.DEFAULT_API_KEY,
     val kestrelTailscaleShortcut: String = KestrelPlugin.DEFAULT_ENDPOINT,
-    val defaultLibraryTab: String = "All",
-    val onboardingLoaded: Boolean = false,
-    val onboardingCompleted: Boolean = true,
     val kestrelTestResult: PluginTestResult = PluginTestResult(),
-    val updateDialogInfo: KestrelPlugin.KestrelAppVersion? = null,
-    val updateStatusMessage: String? = null,
-    val offlineDownloads: List<OfflineDownloadItem> = emptyList(),
     val streamCacheCapMb: Int = KestrelKeys.DEFAULT_STREAM_CACHE_CAP_MB,
     val streamCacheUsedMb: Long = 0L,
     val streamDeliveryMode: com.shrovia.player.kestrel.StreamDeliveryMode =
         com.shrovia.player.kestrel.StreamDeliveryMode.SEGMENTED_30M,
     val kestrelAdvancedUi: Boolean = false,
     val audioOffloadEnabled: Boolean = true,
-    val bedtimeGuardMinutes: Int = 0,
+    val bedtimeGuardMinutes: Int = 0
+)
+
+data class StoragePrefs(
+    val defaultLibraryTab: String = "All",
+    val onboardingLoaded: Boolean = false,
+    val onboardingCompleted: Boolean = true,
+    val offlineDownloads: List<OfflineDownloadItem> = emptyList()
+)
+
+data class SettingsUiState(
+    val playback: PlaybackPrefs = PlaybackPrefs(),
+    val appearance: AppearancePrefs = AppearancePrefs(),
+    val streaming: StreamingPrefs = StreamingPrefs(),
+    val storage: StoragePrefs = StoragePrefs(),
+    /** About-page Easter egg progress — found secret ids. */
+    val secretsFound: Set<String> = emptySet(),
+    /** True once the 5/5 crowning celebration has fired. */
+    val crownedForCompletion: Boolean = false,
+    val enabledPluginIds: Set<String> = emptySet(),
+    val updateDialogInfo: KestrelPlugin.KestrelAppVersion? = null,
+    val updateStatusMessage: String? = null,
     val activeRouteSnapshot: ActiveRouteSnapshot = ActiveRouteSnapshot(),
     val speedometerSnapshot: SpeedometerSnapshot = SpeedometerSnapshot(),
     val offloadSnapshot: OffloadSnapshot = OffloadSnapshot(),
@@ -85,7 +100,33 @@ data class SettingsUiState(
     val isProbingRoutes: Boolean = false,
     val isRunningSpeedProbe: Boolean = false,
     val speedProbeSummary: String? = null
-)
+) {
+    // Compatibility delegates: formerly-flat grouped properties stay readable
+    // as uiState.<prop> so existing screens keep compiling unchanged.
+    val themePreset: ThemePreset get() = appearance.themePreset
+
+    val smartRewindMs: Long get() = playback.smartRewindMs
+    val defaultSpeed: Float get() = playback.defaultSpeed
+    val showChapterMarks: Boolean get() = playback.showChapterMarks
+    val skipSilenceDefault: Boolean get() = playback.skipSilenceDefault
+    val audioPreset: String get() = playback.audioPreset
+
+    val kestrelEndpoint: String get() = streaming.kestrelEndpoint
+    val kestrelApiKey: String get() = streaming.kestrelApiKey
+    val kestrelTailscaleShortcut: String get() = streaming.kestrelTailscaleShortcut
+    val kestrelTestResult: PluginTestResult get() = streaming.kestrelTestResult
+    val streamCacheCapMb: Int get() = streaming.streamCacheCapMb
+    val streamCacheUsedMb: Long get() = streaming.streamCacheUsedMb
+    val streamDeliveryMode: com.shrovia.player.kestrel.StreamDeliveryMode get() = streaming.streamDeliveryMode
+    val kestrelAdvancedUi: Boolean get() = streaming.kestrelAdvancedUi
+    val audioOffloadEnabled: Boolean get() = streaming.audioOffloadEnabled
+    val bedtimeGuardMinutes: Int get() = streaming.bedtimeGuardMinutes
+
+    val defaultLibraryTab: String get() = storage.defaultLibraryTab
+    val onboardingLoaded: Boolean get() = storage.onboardingLoaded
+    val onboardingCompleted: Boolean get() = storage.onboardingCompleted
+    val offlineDownloads: List<OfflineDownloadItem> get() = storage.offlineDownloads
+}
 
 class SettingsViewModel(
     private val playbackStore: PlaybackStore
@@ -145,7 +186,7 @@ class SettingsViewModel(
                     downloadedAt = rec.downloaded_at
                 )
             }
-            _uiState.update { it.copy(offlineDownloads = items) }
+            _uiState.update { it.copy(storage = it.storage.copy(offlineDownloads = items)) }
         }
     }
 
@@ -182,9 +223,9 @@ class SettingsViewModel(
     }
 
     fun onDefaultLibraryTabChanged(tab: String) {
-        _uiState.update { it.copy(defaultLibraryTab = tab) }
+        _uiState.update { it.copy(storage = it.storage.copy(defaultLibraryTab = tab)) }
         viewModelScope.launch {
-            playbackStore.setSetting("default_library_tab", tab)
+            playbackStore.setSetting(SettingsKeys.DEFAULT_LIBRARY_TAB, tab)
         }
     }
 
@@ -195,13 +236,13 @@ class SettingsViewModel(
             suspend fun readKey(key: String): String? =
                 if (all.isNotEmpty() || key in all) all[key] else playbackStore.getSetting(key)
 
-            val theme = readKey("theme_preset")
-            val rewind = readKey("rewind_ms")?.toLongOrNull() ?: 15000L
-            val marks = readKey("show_chapter_marks")?.toBooleanStrictOrNull() ?: false
-            val speed = readKey("playback_speed")?.toFloatOrNull()
-                ?: readKey("default_speed")?.toFloatOrNull()
+            val theme = readKey(SettingsKeys.THEME_PRESET)
+            val rewind = readKey(SettingsKeys.REWIND_MS)?.toLongOrNull() ?: 15000L
+            val marks = readKey(SettingsKeys.SHOW_CHAPTER_MARKS)?.toBooleanStrictOrNull() ?: false
+            val speed = readKey(SettingsKeys.PLAYBACK_SPEED)?.toFloatOrNull()
+                ?: readKey(SettingsKeys.DEFAULT_SPEED)?.toFloatOrNull()
                 ?: 1.0f
-            val skipDefault = readKey("skip_silence")?.toBooleanStrictOrNull() ?: false
+            val skipDefault = readKey(SettingsKeys.SKIP_SILENCE)?.toBooleanStrictOrNull() ?: false
             val secrets = parseSecretsFound(readKey(SECRETS_STORE_KEY))
             val crowned = readKey(CROWNED_STORE_KEY)?.toBooleanStrictOrNull() ?: false
             val kestrelEnabled = KestrelKeys.isEnabled(
@@ -215,8 +256,8 @@ class SettingsViewModel(
             val kestrelTailscaleShortcut = readKey(KestrelKeys.KESTREL_TAILSCALE_SHORTCUT_KEY)
                 ?.takeIf { it.isNotBlank() }
                 ?: KestrelPlugin.DEFAULT_ENDPOINT
-            val defaultTab = readKey("default_library_tab") ?: "All"
-            val onboardingDone = readKey("onboarding_completed") == "true"
+            val defaultTab = readKey(SettingsKeys.DEFAULT_LIBRARY_TAB) ?: "All"
+            val onboardingDone = readKey(SettingsKeys.ONBOARDING_COMPLETED) == "true"
             val cacheCapMb = readKey(KestrelKeys.STREAM_CACHE_CAP_MB_KEY)?.toIntOrNull()
                 ?: KestrelKeys.DEFAULT_STREAM_CACHE_CAP_MB
             val deliveryMode = KestrelKeys.parseDeliveryMode(readKey(KestrelKeys.STREAM_DELIVERY_MODE_KEY))
@@ -228,40 +269,48 @@ class SettingsViewModel(
 
             _uiState.update { state ->
                 state.copy(
-                    themePreset = theme?.let {
-                        when (it) {
-                            "MidnightCyber" -> ThemePreset.OxfordLeather
-                            "AuroraRealms" -> ThemePreset.BotanicalSage
-                            else -> try { ThemePreset.valueOf(it) } catch (e: Exception) { null }
-                        }
-                    } ?: ThemePreset.MoonlitKingdom,
-                    smartRewindMs = rewind,
-                    showChapterMarks = marks,
-                    defaultSpeed = speed,
-                    skipSilenceDefault = skipDefault,
+                    playback = state.playback.copy(
+                        smartRewindMs = rewind,
+                        showChapterMarks = marks,
+                        defaultSpeed = speed,
+                        skipSilenceDefault = skipDefault
+                    ),
+                    appearance = state.appearance.copy(
+                        themePreset = theme?.let {
+                            when (it) {
+                                "MidnightCyber" -> ThemePreset.OxfordLeather
+                                "AuroraRealms" -> ThemePreset.BotanicalSage
+                                else -> try { ThemePreset.valueOf(it) } catch (e: Exception) { null }
+                            }
+                        } ?: ThemePreset.MoonlitKingdom
+                    ),
+                    streaming = state.streaming.copy(
+                        kestrelEndpoint = kestrelEndpoint,
+                        kestrelApiKey = kestrelApiKey,
+                        kestrelTailscaleShortcut = kestrelTailscaleShortcut,
+                        streamCacheCapMb = cacheCapMb,
+                        streamDeliveryMode = deliveryMode,
+                        kestrelAdvancedUi = kestrelAdvanced,
+                        audioOffloadEnabled = offloadEnabled,
+                        bedtimeGuardMinutes = bedtimeMins
+                    ),
+                    storage = state.storage.copy(
+                        defaultLibraryTab = defaultTab,
+                        onboardingLoaded = true,
+                        onboardingCompleted = onboardingDone
+                    ),
                     secretsFound = secrets,
                     crownedForCompletion = crowned,
                     enabledPluginIds = enabledPlugins,
-                    kestrelEndpoint = kestrelEndpoint,
-                    kestrelApiKey = kestrelApiKey,
-                    kestrelTailscaleShortcut = kestrelTailscaleShortcut,
-                    defaultLibraryTab = defaultTab,
-                    onboardingLoaded = true,
-                    onboardingCompleted = onboardingDone,
-                    streamCacheCapMb = cacheCapMb,
-                    streamDeliveryMode = deliveryMode,
-                    kestrelAdvancedUi = kestrelAdvanced,
-                    audioOffloadEnabled = offloadEnabled,
-                    bedtimeGuardMinutes = bedtimeMins
                 )
             }
         }
     }
 
     fun completeOnboarding() {
-        _uiState.update { it.copy(onboardingLoaded = true, onboardingCompleted = true) }
+        _uiState.update { it.copy(storage = it.storage.copy(onboardingLoaded = true, onboardingCompleted = true)) }
         viewModelScope.launch {
-            playbackStore.setSetting("onboarding_completed", "true")
+            playbackStore.setSetting(SettingsKeys.ONBOARDING_COMPLETED, "true")
         }
     }
 
@@ -277,10 +326,10 @@ class SettingsViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             val now = System.currentTimeMillis()
             if (!manual) {
-                val lastCheck = playbackStore.getSetting("last_update_check_ms")?.toLongOrNull() ?: 0L
+                val lastCheck = playbackStore.getSetting(SettingsKeys.LAST_UPDATE_CHECK_MS)?.toLongOrNull() ?: 0L
                 if (now - lastCheck < 24L * 60L * 60L * 1000L) return@launch
             }
-            playbackStore.setSetting("last_update_check_ms", now.toString())
+            playbackStore.setSetting(SettingsKeys.LAST_UPDATE_CHECK_MS, now.toString())
 
             val repo = playbackStore as? ShroviaRepository
             val endpoint = repo?.resolveFastestKestrelEndpoint()
@@ -306,30 +355,30 @@ class SettingsViewModel(
     }
 
     fun onThemeChanged(preset: ThemePreset) {
-        _uiState.update { it.copy(themePreset = preset) }
+        _uiState.update { it.copy(appearance = it.appearance.copy(themePreset = preset)) }
         viewModelScope.launch {
-            playbackStore.setSetting("theme_preset", preset.name)
+            playbackStore.setSetting(SettingsKeys.THEME_PRESET, preset.name)
         }
     }
 
     fun onSmartRewindChanged(ms: Long) {
-        _uiState.update { it.copy(smartRewindMs = ms) }
+        _uiState.update { it.copy(playback = it.playback.copy(smartRewindMs = ms)) }
         viewModelScope.launch {
-            playbackStore.setSetting("rewind_ms", ms.toString())
+            playbackStore.setSetting(SettingsKeys.REWIND_MS, ms.toString())
         }
     }
 
     fun onShowChapterMarksChanged(show: Boolean) {
-        _uiState.update { it.copy(showChapterMarks = show) }
+        _uiState.update { it.copy(playback = it.playback.copy(showChapterMarks = show)) }
         viewModelScope.launch {
-            playbackStore.setSetting("show_chapter_marks", show.toString())
+            playbackStore.setSetting(SettingsKeys.SHOW_CHAPTER_MARKS, show.toString())
         }
     }
 
     fun onDefaultSpeedChanged(speed: Float) {
-        _uiState.update { it.copy(defaultSpeed = speed) }
+        _uiState.update { it.copy(playback = it.playback.copy(defaultSpeed = speed)) }
         viewModelScope.launch {
-            playbackStore.setSetting("playback_speed", speed.toString())
+            playbackStore.setSetting(SettingsKeys.PLAYBACK_SPEED, speed.toString())
         }
     }
 
@@ -354,9 +403,9 @@ class SettingsViewModel(
     }
 
     fun onSkipSilenceDefaultChanged(enabled: Boolean) {
-        _uiState.update { it.copy(skipSilenceDefault = enabled) }
+        _uiState.update { it.copy(playback = it.playback.copy(skipSilenceDefault = enabled)) }
         viewModelScope.launch {
-            playbackStore.setSetting("skip_silence", enabled.toString())
+            playbackStore.setSetting(SettingsKeys.SKIP_SILENCE, enabled.toString())
         }
     }
 
@@ -371,7 +420,7 @@ class SettingsViewModel(
     }
 
     fun onKestrelEndpointChanged(endpoint: String) {
-        _uiState.update { it.copy(kestrelEndpoint = endpoint) }
+        _uiState.update { it.copy(streaming = it.streaming.copy(kestrelEndpoint = endpoint)) }
         viewModelScope.launch {
             playbackStore.setSetting(KestrelKeys.KESTREL_ENDPOINT_KEY, endpoint)
         }
@@ -380,7 +429,7 @@ class SettingsViewModel(
     fun saveKestrelTailscaleShortcut(endpoint: String = _uiState.value.kestrelEndpoint) {
         val normalized = endpoint.trim().trimEnd('/')
         if (normalized.isBlank()) return
-        _uiState.update { it.copy(kestrelTailscaleShortcut = normalized, kestrelEndpoint = normalized) }
+        _uiState.update { it.copy(streaming = it.streaming.copy(kestrelTailscaleShortcut = normalized, kestrelEndpoint = normalized)) }
         viewModelScope.launch {
             playbackStore.setSetting(KestrelKeys.KESTREL_TAILSCALE_SHORTCUT_KEY, normalized)
             playbackStore.setSetting(KestrelKeys.KESTREL_ENDPOINT_KEY, normalized)
@@ -388,7 +437,7 @@ class SettingsViewModel(
     }
 
     fun onKestrelApiKeyChanged(key: String) {
-        _uiState.update { it.copy(kestrelApiKey = key) }
+        _uiState.update { it.copy(streaming = it.streaming.copy(kestrelApiKey = key)) }
         viewModelScope.launch {
             playbackStore.setSetting(KestrelKeys.KESTREL_API_KEY_KEY, key)
         }
@@ -398,20 +447,20 @@ class SettingsViewModel(
         endpoint: String = _uiState.value.kestrelEndpoint,
         apiKey: String = _uiState.value.kestrelApiKey
     ) {
-        _uiState.update { it.copy(kestrelTestResult = PluginTestResult(TestStatus.TESTING, "Connecting...")) }
+        _uiState.update { it.copy(streaming = it.streaming.copy(kestrelTestResult = PluginTestResult(TestStatus.TESTING, "Connecting..."))) }
         viewModelScope.launch(Dispatchers.IO) {
             val client = com.shrovia.player.ShroviaApp.getOrCreateHttpClient().newBuilder()
                 .connectTimeout(4, TimeUnit.SECONDS)
                 .readTimeout(4, TimeUnit.SECONDS)
                 .build()
             val result = KestrelPlugin.testConnection(client, endpoint, apiKey)
-            _uiState.update { it.copy(kestrelTestResult = result) }
+            _uiState.update { it.copy(streaming = it.streaming.copy(kestrelTestResult = result)) }
             if (result.status == TestStatus.SUCCESS) {
                 playbackStore.setSetting(KestrelKeys.KESTREL_ENDPOINT_KEY, endpoint)
                 playbackStore.setSetting(KestrelKeys.KESTREL_API_KEY_KEY, apiKey)
                 val normalized = endpoint.trim().trimEnd('/')
                 if (normalized.contains("100.") || normalized.contains(".ts.net")) {
-                    _uiState.update { it.copy(kestrelTailscaleShortcut = normalized) }
+                    _uiState.update { it.copy(streaming = it.streaming.copy(kestrelTailscaleShortcut = normalized)) }
                     playbackStore.setSetting(KestrelKeys.KESTREL_TAILSCALE_SHORTCUT_KEY, normalized)
                 }
                 onPluginToggled(KestrelKeys.PLUGIN_KESTREL, true)
@@ -424,19 +473,19 @@ class SettingsViewModel(
     }
 
     fun onStreamCacheCapChanged(capMb: Int, cacheManager: ChapterCacheManager?) {
-        _uiState.update { it.copy(streamCacheCapMb = capMb) }
+        _uiState.update { it.copy(streaming = it.streaming.copy(streamCacheCapMb = capMb)) }
         cacheManager?.updateMaxCapMb(capMb)
         viewModelScope.launch {
             playbackStore.setSetting(KestrelKeys.STREAM_CACHE_CAP_MB_KEY, capMb.toString())
             cacheManager?.refreshUsageSnapshot()?.let { bytes ->
-                _uiState.update { it.copy(streamCacheUsedMb = bytes / (1024L * 1024L)) }
+                _uiState.update { it.copy(streaming = it.streaming.copy(streamCacheUsedMb = bytes / (1024L * 1024L))) }
             }
         }
     }
 
     fun refreshCacheUsage(cacheManager: ChapterCacheManager?) {
         val bytes = cacheManager?.refreshUsageSnapshot() ?: return
-        _uiState.update { it.copy(streamCacheUsedMb = bytes / (1024L * 1024L)) }
+        _uiState.update { it.copy(streaming = it.streaming.copy(streamCacheUsedMb = bytes / (1024L * 1024L))) }
     }
 
     fun onClearStreamCache(cacheManager: ChapterCacheManager?) {
@@ -451,7 +500,7 @@ class SettingsViewModel(
         mode: com.shrovia.player.kestrel.StreamDeliveryMode,
         cacheManager: ChapterCacheManager?
     ) {
-        _uiState.update { it.copy(streamDeliveryMode = mode) }
+        _uiState.update { it.copy(streaming = it.streaming.copy(streamDeliveryMode = mode)) }
         cacheManager?.setDeliveryMode(mode)
         viewModelScope.launch {
             playbackStore.setSetting(KestrelKeys.STREAM_DELIVERY_MODE_KEY, mode.name)
@@ -459,14 +508,14 @@ class SettingsViewModel(
     }
 
     fun onKestrelAdvancedUiChanged(enabled: Boolean) {
-        _uiState.update { it.copy(kestrelAdvancedUi = enabled) }
+        _uiState.update { it.copy(streaming = it.streaming.copy(kestrelAdvancedUi = enabled)) }
         viewModelScope.launch {
             playbackStore.setSetting(KestrelKeys.KESTREL_ADVANCED_UI_KEY, enabled.toString())
         }
     }
 
     fun onAudioOffloadChanged(enabled: Boolean) {
-        _uiState.update { it.copy(audioOffloadEnabled = enabled) }
+        _uiState.update { it.copy(streaming = it.streaming.copy(audioOffloadEnabled = enabled)) }
         PlaybackService.userOffloadPreference = enabled
         PlayerRef.onRefreshOffloadPolicy?.invoke()
         viewModelScope.launch {
@@ -475,7 +524,7 @@ class SettingsViewModel(
     }
 
     fun onBedtimeGuardChanged(minutes: Int) {
-        _uiState.update { it.copy(bedtimeGuardMinutes = minutes) }
+        _uiState.update { it.copy(streaming = it.streaming.copy(bedtimeGuardMinutes = minutes)) }
         PlayerRef.onBedtimeGuardChanged?.invoke(minutes)
         viewModelScope.launch {
             playbackStore.setSetting(KestrelKeys.BEDTIME_GUARD_MINUTES_KEY, minutes.toString())

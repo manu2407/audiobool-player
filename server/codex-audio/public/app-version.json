@@ -1,0 +1,13 @@
+{
+  "versionCode": 4,
+  "versionName": "0.9.2",
+  "apkUrl": "/BookPlayer.apk",
+  "publishedAt": "2026-11-26",
+  "changelog": [
+    "In-app Kestrel update checker with changelog (auto once/day + manual Check for Updates)",
+    "Home tab with artwork-backed Resume hero, 2 Series + 2 Singles, and animated stats",
+    "Editable Tailscale shortcut & preserved Kestrel server endpoint",
+    "Streaming stability fix: network wake lock + retry without Chapter 1 reset",
+    "4-step Onboarding & replayable App Walkthrough"
+  ]
+}

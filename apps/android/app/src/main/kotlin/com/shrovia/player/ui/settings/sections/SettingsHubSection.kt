@@ -100,7 +100,8 @@ internal fun SettingsHub(
         return title.lowercase().contains(q) || subtitle.lowercase().contains(q)
     }
 
-    val index = listOf(
+    val index = remember {
+    listOf(
         SearchEntry(SettingsDestination.Appearance, "Appearance", "Theme", "Choose theme", Icons.Default.Palette),
         SearchEntry(SettingsDestination.Playback, "Playback", "Playback Speed", "Default speed", Icons.Default.Speed),
         SearchEntry(SettingsDestination.Playback, "Playback", "Smart Rewind", "Rewind on resume", Icons.Default.Replay),
@@ -120,7 +121,9 @@ internal fun SettingsHub(
         SearchEntry(SettingsDestination.Preferences, "About & Help", "Preferences", "Language & notifications", Icons.Default.Settings),
         SearchEntry(SettingsDestination.AboutHelp, "About & Help", "Privacy", "Data handling", Icons.Default.PrivacyTip),
         SearchEntry(SettingsDestination.About, "About & Help", "About Shrovia", "Version ${ShroviaRelease.VERSION_LABEL}", Icons.Default.Info)
-    )
+    ) }
+    // Single source list: hub index and hub chrome both derive from it.
+    val chromeByDest = index.associateBy { it.destination }
     val results = index.filter { matches(it.title, it.subtitle) }
     val isSearching = searchQuery.isNotBlank()
 
@@ -172,7 +175,7 @@ internal fun SettingsHub(
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = {
                     Text(
-                        "Search settings — try “sleep”, “backup”, “theme”…",
+                        "Search settings…",
                         style = MaterialTheme.typography.bodyMedium,
                         color = ShroviaTheme.colors.textMuted,
                         maxLines = 1,
@@ -276,17 +279,17 @@ internal fun SettingsHub(
         } else {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(horizontal = ShroviaTheme.spacing.large)) {
-                    SettingsItem("Kestrel Server", pluginsSubtitle, Icons.Default.CloudQueue, onClick = { onNavigate(SettingsDestination.Plugins) })
+                    SettingsItem("Kestrel Server", pluginsSubtitle, chromeByDest[SettingsDestination.Plugins]!!.icon, onClick = { onNavigate(SettingsDestination.Plugins) })
                     SettingsDivider()
-                    SettingsItem("Playback", "Speed, rewind · $playbackSummary", Icons.Default.Speed, onClick = { onNavigate(SettingsDestination.Playback) })
+                    SettingsItem("Playback", "Speed, rewind · $playbackSummary", chromeByDest[SettingsDestination.Playback]!!.icon, onClick = { onNavigate(SettingsDestination.Playback) })
                     SettingsDivider()
-                    SettingsItem("Audio", audioSummary, Icons.Default.Equalizer, onClick = { onNavigate(SettingsDestination.Audio) })
+                    SettingsItem("Audio", audioSummary, chromeByDest[SettingsDestination.Audio]!!.icon, onClick = { onNavigate(SettingsDestination.Audio) })
                     SettingsDivider()
-                    SettingsItem("Appearance", "Theme · $themeName", Icons.Default.Palette, onClick = { onNavigate(SettingsDestination.Appearance) })
+                    SettingsItem("Appearance", "Theme · $themeName", chromeByDest[SettingsDestination.Appearance]!!.icon, onClick = { onNavigate(SettingsDestination.Appearance) })
                     SettingsDivider()
-                    SettingsItem("Library & Storage", "Folders, stats, backup", Icons.Default.FolderOpen, onClick = { onNavigate(SettingsDestination.Library) })
+                    SettingsItem("Library & Storage", "Folders, stats, backup", chromeByDest[SettingsDestination.Library]!!.icon, onClick = { onNavigate(SettingsDestination.Library) })
                     SettingsDivider()
-                    SettingsItem("About & Help", "Version ${ShroviaRelease.VERSION_LABEL}", Icons.Default.Settings, onClick = { onNavigate(SettingsDestination.AboutHelp) })
+                    SettingsItem("About & Help", "Version ${ShroviaRelease.VERSION_LABEL}", chromeByDest[SettingsDestination.AboutHelp]!!.icon, onClick = { onNavigate(SettingsDestination.AboutHelp) })
                 }
             }
 

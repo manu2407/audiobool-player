@@ -15,7 +15,6 @@ import org.junit.runner.RunWith
  * Tab navigation benchmark — Library <-> Player <-> History <-> Settings.
  *
  * BENCHMARKS.md: "time to switch between Started / Finished / New / Favorites views"
- * Also covers the FloatingDockNav animation + NowPlayingBar recomposition cost.
  */
 @RunWith(AndroidJUnit4::class)
 class NavigationBenchmark {

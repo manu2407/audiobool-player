@@ -1,0 +1,30 @@
+[package]
+name = "wddp-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+wddp-protocol = { workspace = true }
+wddp-core = { workspace = true }
+wddp-network = { workspace = true }
+wddp-storage = { workspace = true }
+wddp-auth = { workspace = true }
+wddp-providers = { workspace = true }
+axum = { workspace = true }
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+tower = { workspace = true }
+tower-http = { workspace = true }
+tracing = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+urlencoding = { workspace = true }
+futures = { workspace = true }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tower = { workspace = true, features = ["util"] }
+async-trait = { workspace = true }

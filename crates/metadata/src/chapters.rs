@@ -26,7 +26,7 @@ pub fn resolve_chapters(
     //    MP4 chpl). These are the primary source for real audiobooks.
     if let Some(embedded) = crate::embedded::embedded_chapters(audio_path) {
         if !embedded.is_empty() {
-            return fill_ends(embedded, total_duration_ms);
+            return fill_ends_from_duration(embedded, total_duration_ms);
         }
     }
 
@@ -40,7 +40,7 @@ pub fn resolve_chapters(
         }
     }
 
-    // 2. Check sidecar openbook.json file
+    // 3. Check sidecar openbook.json file
     if let Some(json_path) = find_sidecar_json(audio_path) {
         if let Ok(content) = fs::read_to_string(&json_path) {
             let chapters = parse_openbook_sidecar(&content);
@@ -50,7 +50,7 @@ pub fn resolve_chapters(
         }
     }
 
-    // 3. Check sidecar libby.txt file
+    // 4. Check sidecar libby.txt file
     if let Some(libby_path) = find_sidecar(audio_path, "libby.txt") {
         if let Ok(content) = fs::read_to_string(&libby_path) {
             let chapters = parse_libby_sidecar(&content, total_duration_ms);
@@ -79,7 +79,10 @@ pub fn resolve_chapters(
 
 /// Fills the `end_ms` of the final chapter from the book's total duration
 /// when the container left it open.
-fn fill_ends(chapters: Vec<ParsedChapter>, total_duration_ms: i64) -> Vec<ParsedChapter> {
+fn fill_ends_from_duration(
+    chapters: Vec<ParsedChapter>,
+    total_duration_ms: i64,
+) -> Vec<ParsedChapter> {
     let Some(last) = chapters.last() else {
         return chapters;
     };

@@ -61,6 +61,7 @@ import com.shrovia.player.ui.components.GlassCard
 import com.shrovia.player.ui.player.components.BookmarkSheet
 import com.shrovia.player.ui.player.components.ChapterSelectionSheet
 import com.shrovia.player.ui.player.components.SleepTimerSheet
+import com.shrovia.player.ui.player.components.SleepTimerSheetHost
 import com.shrovia.player.ui.player.components.SlimSeekBar
 import com.shrovia.player.ui.player.components.SpeedSheet
 import com.shrovia.player.ui.player.components.StreamStatusStrip
@@ -152,10 +153,7 @@ fun PlayerScreen(
     var coverCenterY by remember { mutableFloatStateOf(0.32f) }
     var coverRadiusW by remember { mutableFloatStateOf(0.38f) }
 
-    var showChapterSheet by remember { mutableStateOf(false) }
-    var showBookmarkSheet by remember { mutableStateOf(false) }
-    var showSpeedSheet by remember { mutableStateOf(false) }
-    var showSleepSheet by remember { mutableStateOf(false) }
+    var activeSheet by remember { mutableStateOf<PlayerSheet?>(null) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var isTouchLocked by remember { mutableStateOf(false) }
     var showZoneHints by remember { mutableStateOf(false) }
@@ -179,11 +177,11 @@ fun PlayerScreen(
     LaunchedEffect(sheetRequest) {
         when (sheetRequest) {
             PlayerController.PlayerSheetRequest.Sleep -> {
-                showSleepSheet = true
+                activeSheet = PlayerSheet.Sleep
                 controller.consumeSheetRequest()
             }
             PlayerController.PlayerSheetRequest.Bookmarks -> {
-                showBookmarkSheet = true
+                activeSheet = PlayerSheet.Bookmarks
                 controller.consumeSheetRequest()
             }
             PlayerController.PlayerSheetRequest.None -> Unit
@@ -299,7 +297,7 @@ fun PlayerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             LiquidGlassPillButton(
-                                onClick = { if (!isTouchLocked) showSpeedSheet = true },
+                                onClick = { if (!isTouchLocked) activeSheet = PlayerSheet.Speed },
                                 enabled = !isTouchLocked,
                                 minWidth = 44.dp
                             ) {
@@ -312,7 +310,7 @@ fun PlayerScreen(
                                 )
                             }
                             PillIconButton(
-                                onClick = { if (!isTouchLocked) showSleepSheet = true },
+                                onClick = { if (!isTouchLocked) activeSheet = PlayerSheet.Sleep },
                                 enabled = !isTouchLocked,
                                 active = sleepMode != SleepTimerMode.Off
                             ) {
@@ -324,7 +322,7 @@ fun PlayerScreen(
                                 )
                             }
                             PillIconButton(
-                                onClick = { showBookmarkSheet = true },
+                                onClick = { activeSheet = PlayerSheet.Bookmarks },
                                 enabled = true,
                                 active = bookmarks.isNotEmpty()
                             ) {
@@ -370,22 +368,22 @@ fun PlayerScreen(
                                 DropdownMenuItem(
                                     text = { Text("Chapters") },
                                     leadingIcon = { Icon(Icons.Default.MenuBook, contentDescription = null) },
-                                    onClick = { showMoreMenu = false; showChapterSheet = true }
+                                    onClick = { showMoreMenu = false; activeSheet = PlayerSheet.Chapters }
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Playback Speed") },
                                     leadingIcon = { Icon(Icons.Default.Speed, contentDescription = null) },
-                                    onClick = { showMoreMenu = false; showSpeedSheet = true }
+                                    onClick = { showMoreMenu = false; activeSheet = PlayerSheet.Speed }
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Sleep Timer") },
                                     leadingIcon = { Icon(Icons.Default.Bedtime, contentDescription = null) },
-                                    onClick = { showMoreMenu = false; showSleepSheet = true }
+                                    onClick = { showMoreMenu = false; activeSheet = PlayerSheet.Sleep }
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Bookmarks") },
                                     leadingIcon = { Icon(Icons.Default.Bookmark, contentDescription = null) },
-                                    onClick = { showMoreMenu = false; showBookmarkSheet = true }
+                                    onClick = { showMoreMenu = false; activeSheet = PlayerSheet.Bookmarks }
                                 )
                                 SkipSilenceMenuItem(controller)
                                 ChapterMarksMenuItem(controller)
@@ -446,7 +444,7 @@ fun PlayerScreen(
                         SleepChip(
                             controller = controller,
                             enabled = !isTouchLocked,
-                            onChipClick = { if (!isTouchLocked) showSleepSheet = true }
+                            onChipClick = { if (!isTouchLocked) activeSheet = PlayerSheet.Sleep }
                         )
                     }
 
@@ -525,7 +523,7 @@ fun PlayerScreen(
                             onClick = {
                                 if (!isTouchLocked) {
                                     haptics.lightTick()
-                                    showChapterSheet = true
+                                    activeSheet = PlayerSheet.Chapters
                                 }
                             },
                             enabled = !isTouchLocked,
@@ -584,48 +582,48 @@ fun PlayerScreen(
         }
 
         // Sheets
-        if (showChapterSheet) {
+        if (activeSheet == PlayerSheet.Chapters) {
             ChapterSelectionSheet(
                 chapters = chapters,
                 currentChapterId = currentChapter?.chapter_id,
                 onChapterClick = {
                     controller.seek(it.start_ms)
-                    showChapterSheet = false
+                    if (activeSheet == PlayerSheet.Chapters) activeSheet = null
                 },
-                onDismiss = { showChapterSheet = false }
+                onDismiss = { if (activeSheet == PlayerSheet.Chapters) activeSheet = null }
             )
         }
 
-        if (showBookmarkSheet) {
+        if (activeSheet == PlayerSheet.Bookmarks) {
             BookmarkSheet(
                 bookmarks = bookmarks,
                 onBookmarkClick = {
                     controller.seek(it.position_ms)
-                    showBookmarkSheet = false
+                    if (activeSheet == PlayerSheet.Bookmarks) activeSheet = null
                 },
                 onDeleteClick = { controller.deleteBookmark(it.id) },
-                onDismiss = { showBookmarkSheet = false },
+                onDismiss = { if (activeSheet == PlayerSheet.Bookmarks) activeSheet = null },
                 isPro = isPro,
                 onProClick = onProClick,
                 controller = controller
             )
         }
 
-        if (showSpeedSheet) {
+        if (activeSheet == PlayerSheet.Speed) {
             // Only collected while the sheet is open.
             val sheetSpeed by controller.playbackState.map { it.speed }
                 .distinctUntilChanged().collectAsStateWithLifecycle(initialValue = 1f)
             SpeedSheet(
                 currentSpeed = sheetSpeed,
                 onSpeedSelected = { controller.setSpeedForBook(it) },
-                onDismiss = { showSpeedSheet = false }
+                onDismiss = { if (activeSheet == PlayerSheet.Speed) activeSheet = null }
             )
         }
 
-        if (showSleepSheet) {
+        if (activeSheet == PlayerSheet.Sleep) {
             SleepTimerSheetHost(
                 controller = controller,
-                onDismiss = { showSleepSheet = false }
+                onDismiss = { if (activeSheet == PlayerSheet.Sleep) activeSheet = null }
             )
         }
 
@@ -717,196 +715,6 @@ fun PlayerScreen(
     }
 }
 
-@Composable
-private fun LiquidGlassPillButton(
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    active: Boolean = false,
-    useCustomHaptic: Boolean = false,
-    pulseNonce: Int = 0,
-    minWidth: androidx.compose.ui.unit.Dp = 40.dp,
-    content: @Composable () -> Unit
-) {
-    val pillShape = RoundedCornerShape(ShroviaTheme.shapes.pill)
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val reducedMotion = rememberReducedMotion()
-    val haptics = rememberShroviaHaptics()
-    val pulseScale = remember { Animatable(1f) }
-    LaunchedEffect(pulseNonce) {
-        if (pulseNonce > 0 && !reducedMotion) {
-            pulseScale.animateTo(1.18f, ShroviaSprings.PressDown)
-            pulseScale.animateTo(1f, ShroviaSprings.SpongeRebound)
-        }
-    }
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed && enabled && !reducedMotion) 0.96f else 1f,
-        animationSpec = when {
-            reducedMotion -> tween(0)
-            isPressed -> ShroviaSprings.PressDown
-            else -> ShroviaSprings.SpongeRebound
-        },
-        label = "glassPillScale"
-    )
-    Surface(
-        onClick = {
-            if (!useCustomHaptic) haptics.lightTick()
-            onClick()
-        },
-        enabled = enabled,
-        interactionSource = interactionSource,
-        shape = pillShape,
-        color = Color.Transparent,
-        modifier = Modifier
-            .height(40.dp)
-            .widthIn(min = minWidth)
-            .graphicsLayer {
-                val combined = pressScale * pulseScale.value
-                scaleX = combined
-                scaleY = combined
-            }
-            .shadow(12.dp, pillShape, ambientColor = Color.Black.copy(alpha = 0.42f))
-            .frostedGlassPill(shape = pillShape, active = active)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            content()
-        }
-    }
-}
-
-@Composable
-private fun PillIconButton(
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    active: Boolean = false,
-    useCustomHaptic: Boolean = false,
-    pulseNonce: Int = 0,
-    content: @Composable () -> Unit
-) {
-    LiquidGlassPillButton(
-        onClick = onClick,
-        enabled = enabled,
-        active = active,
-        useCustomHaptic = useCustomHaptic,
-        pulseNonce = pulseNonce,
-        minWidth = 40.dp,
-        content = content
-    )
-}
-
-@Composable
-private fun PanelDivider() {
-    Box(
-        modifier = Modifier
-            .width(1.dp)
-            .height(34.dp)
-            .background(ShroviaTheme.colors.borderColor)
-    )
-}
-
-@Composable
-private fun PanelAction(
-    icon: ImageVector,
-    label: String,
-    value: String? = null,
-    active: Boolean = false,
-    iconVisible: Boolean = true,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = modifier.clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        if (iconVisible) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (active) ShroviaTheme.colors.accentPrimary else ShroviaTheme.colors.textSecondary,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        Text(
-            text = value ?: label,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = if (active) ShroviaTheme.colors.accentPrimary else ShroviaTheme.colors.textPrimary,
-            maxLines = 1
-        )
-        Text(
-            text = if (value != null) label else "",
-            style = MaterialTheme.typography.labelSmall,
-            color = if (active) ShroviaTheme.colors.accentPrimary else ShroviaTheme.colors.textMuted,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun StatSegment(
-    icon: ImageVector,
-    value: String,
-    label: String,
-    showRing: Int? = null,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        if (showRing != null) {
-            val ringAccent = ShroviaTheme.colors.accentPrimary
-            Box(
-                modifier = Modifier.size(22.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val stroke = 3.dp.toPx()
-                    drawArc(
-                        color = Color.White.copy(alpha = 0.1f),
-                        startAngle = -90f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round),
-                        size = Size(size.width, size.height)
-                    )
-                    drawArc(
-                        color = ringAccent,
-                        startAngle = -90f,
-                        sweepAngle = 360f * (showRing / 100f),
-                        useCenter = false,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round),
-                        size = Size(size.width, size.height)
-                    )
-                }
-            }
-        } else {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = ShroviaTheme.colors.textMuted,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-        Spacer(modifier = Modifier.width(7.dp))
-        Column {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = ShroviaTheme.colors.textPrimary,
-                maxLines = 1
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = ShroviaTheme.colors.textMuted,
-                maxLines = 1
-            )
-        }
-    }
-}
 
 @Composable
 private fun EmptyPlayerView(onBackClick: () -> Unit) {
@@ -995,6 +803,8 @@ private fun EmptyPlayerView(onBackClick: () -> Unit) {
 }
 
 private enum class CoverTapZone { REWIND, CENTER, FORWARD }
+
+private enum class PlayerSheet { Chapters, Bookmarks, Speed, Sleep }
 
 @Composable
 private fun PlayerArtwork(
@@ -1522,54 +1332,6 @@ private fun SleepChip(
 }
 
 @Composable
-private fun SleepTimerSheetHost(controller: PlayerController, onDismiss: () -> Unit) {
-    val mode by controller.sleepTimerMode.collectAsStateWithLifecycle()
-    val remaining by controller.sleepTimerRemaining.collectAsStateWithLifecycle()
-    val shakeToSnoozeEnabled by controller.shakeToSnoozeEnabled.collectAsStateWithLifecycle()
-    SleepTimerSheet(
-        onSelectCountdown = { controller.setSleepTimer(it) },
-        onSelectEndOfChapter = { controller.setSleepTimerEndOfChapter() },
-        onTurnOff = { controller.cancelSleepTimer() },
-        shakeToSnoozeEnabled = shakeToSnoozeEnabled,
-        onToggleShakeToSnooze = { controller.setShakeToSnooze(it) },
-        isTimerActive = mode != SleepTimerMode.Off && remaining > 0,
-        onSnoozeClick = { controller.snoozeSleepTimer() },
-        onDismiss = onDismiss
-    )
-}
-
-@Composable
-private fun SkipSilenceMenuItem(controller: PlayerController) {
-    val skipSilence by controller.playbackState.map { it.skipSilence }
-        .distinctUntilChanged().collectAsStateWithLifecycle(initialValue = false)
-    DropdownMenuItem(
-        text = { Text("Skip Silence") },
-        trailingIcon = {
-            if (skipSilence) {
-                Icon(Icons.Default.Check, contentDescription = null, tint = ShroviaTheme.colors.accentPrimary)
-            }
-        },
-        leadingIcon = { Icon(Icons.Default.FastForward, contentDescription = null) },
-        onClick = { controller.setSkipSilenceForBook(!skipSilence) }
-    )
-}
-
-@Composable
-private fun ChapterMarksMenuItem(controller: PlayerController) {
-    val showMarks by controller.showChapterMarks.collectAsStateWithLifecycle()
-    DropdownMenuItem(
-        text = { Text("Chapter Marks on Bar") },
-        trailingIcon = {
-            if (showMarks) {
-                Icon(Icons.Default.Check, contentDescription = null, tint = ShroviaTheme.colors.accentPrimary)
-            }
-        },
-        leadingIcon = { Icon(Icons.Default.Bookmarks, contentDescription = null) },
-        onClick = { controller.setShowChapterMarks(!showMarks) }
-    )
-}
-
-@Composable
 private fun ErrorBanner(controller: PlayerController) {
     val state by controller.playbackState.collectAsStateWithLifecycle()
     state.error?.let { error ->
@@ -1621,86 +1383,7 @@ private fun ErrorBanner(controller: PlayerController) {
     }
 }
 
-/** Seek bar + elapsed/remaining labels; the only per-tick UI on this screen. */
-@Composable
-private fun SeekSection(controller: PlayerController, enabled: Boolean = true) {
-    val state by controller.playbackState.collectAsStateWithLifecycle()
-    val chapters by controller.chapters.collectAsStateWithLifecycle()
-    val showChapterMarks by controller.showChapterMarks.collectAsStateWithLifecycle()
-    val progress = if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else 0f
-    val pct = (progress * 100f).toInt().coerceIn(0, 100)
-    val remMs = (state.durationMs - state.positionMs).coerceAtLeast(0L)
-
-    Column(modifier = Modifier.alpha(if (enabled) 1f else 0.55f)) {
-        SlimSeekBar(
-            progress = progress,
-            onSeek = { if (enabled) controller.seek((it * state.durationMs).toLong()) },
-            durationMs = state.durationMs,
-            chapters = chapters,
-            showChapterMarks = showChapterMarks,
-            previewFormatter = ::formatTime
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(formatTime(state.positionMs), style = MaterialTheme.typography.labelSmall, color = ShroviaTheme.colors.textSecondary)
-            Text("-" + formatTime(remMs), style = MaterialTheme.typography.labelSmall, color = ShroviaTheme.colors.textMuted)
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = "$pct% Completed · ${formatTime(remMs)} remaining of ${formatTime(state.durationMs)}",
-            style = MaterialTheme.typography.labelSmall,
-            color = ShroviaTheme.colors.textSecondary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
-private fun SpeedPanelAction(
-    controller: PlayerController,
-    onOpen: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val speedFlow = remember(controller) {
-        controller.playbackState.map { it.speed }.distinctUntilChanged()
-    }
-    val speed by speedFlow.collectAsStateWithLifecycle(initialValue = 1f)
-    PanelAction(
-        icon = Icons.Default.Speed,
-        iconVisible = false,
-        label = "Speed",
-        value = "${formatSpeed(speed)}x",
-        modifier = modifier
-    ) { onOpen() }
-}
-
-@Composable
-private fun SleepPanelAction(
-    controller: PlayerController,
-    onOpen: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val mode by controller.sleepTimerMode.collectAsStateWithLifecycle()
-    val remaining by controller.sleepTimerRemaining.collectAsStateWithLifecycle()
-    val active = mode != SleepTimerMode.Off && remaining > 0
-    PanelAction(
-        icon = Icons.Default.Bedtime,
-        label = "Sleep",
-        value = if (active) formatSleepTime(remaining) else null,
-        active = active,
-        modifier = modifier
-    ) { onOpen() }
-}
-
-private fun formatSpeed(speed: Float): String {
+internal fun formatSpeed(speed: Float): String {
     return if (speed == speed.toInt().toFloat()) speed.toInt().toString() else "%.2f".format(speed)
 }
 
@@ -1711,7 +1394,7 @@ private fun coverFileExists(path: String?): Boolean =
         if (com.shrovia.player.kestrel.KestrelPlugin.isStreamingUri(path)) true else File(path).exists()
     }
 
-private fun formatSleepTime(ms: Long): String {
+internal fun formatSleepTime(ms: Long): String {
     val totalSec = ms / 1000
     val hours = totalSec / 3600
     val minutes = (totalSec % 3600) / 60
@@ -1723,7 +1406,7 @@ private fun formatSleepTime(ms: Long): String {
     }
 }
 
-private fun formatTime(ms: Long): String = com.shrovia.player.util.formatClockTime(ms)
+internal fun formatTime(ms: Long): String = com.shrovia.player.util.formatClockTime(ms)
 
 private fun formatTotal(ms: Long): String {
     val totalSeconds = ms / 1000

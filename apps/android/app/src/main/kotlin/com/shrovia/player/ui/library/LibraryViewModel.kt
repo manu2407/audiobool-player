@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.shrovia.player.model.BookSummary
 import com.shrovia.player.playback.PlaybackPrepCache
+import com.shrovia.player.repository.SettingsKeys
 import com.shrovia.player.repository.ShroviaRepository
 import com.shrovia.player.util.StoragePathResolver
 import kotlinx.coroutines.Dispatchers
@@ -223,7 +224,7 @@ class LibraryViewModel(
 
         // Restore view mode from settings
         viewModelScope.launch {
-            val savedMode = repository.getSetting("library_view_mode")
+            val savedMode = repository.getSetting(SettingsKeys.LIBRARY_VIEW_MODE)
             if (savedMode != null) {
                 try {
                     _uiState.update { it.copy(viewMode = LibraryViewMode.valueOf(savedMode)) }
@@ -247,7 +248,7 @@ class LibraryViewModel(
     fun onViewModeChanged(mode: LibraryViewMode) {
         _uiState.update { it.copy(viewMode = mode) }
         viewModelScope.launch {
-            repository.setSetting("library_view_mode", mode.name)
+            repository.setSetting(SettingsKeys.LIBRARY_VIEW_MODE, mode.name)
         }
     }
 

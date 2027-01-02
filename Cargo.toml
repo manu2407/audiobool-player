@@ -7,6 +7,10 @@ members = [
     "crates/metadata",
     "crates/jni",
 ]
+exclude = [
+    "server/kestrel-audio",
+    "server/wddp",
+]
 resolver = "2"
 
 [workspace.package]

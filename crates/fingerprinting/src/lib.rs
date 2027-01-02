@@ -10,6 +10,21 @@
 //! every new file. Two files that differ only in the middle of the stream
 //! (while sharing size, head, and tail) are treated as the same book, which is
 //! the intended trade-off for an identity key.
+//!
+//! Format & stability
+//! ------------------
+//! Framing: a u64 little-endian file-size prefix, then HEAD_BYTES (1 MiB) of
+//! head bytes and TAIL_BYTES (128 KiB) of tail bytes. Files with size at or
+//! under HEAD_BYTES + TAIL_BYTES are hashed whole (head and tail overlap).
+//! Output: BLAKE3 rendered as a 64-character lowercase hex string through the
+//! `Fingerprint` newtype. Collision window: files differing only in the unread
+//! middle collide by design — this is the intended trade-off for an identity
+//! key. Changing HEAD_BYTES/TAIL_BYTES, endianness, or the size prefix changes
+//! every fingerprint, hence every `book_id` (the scanner sets `book_id ==
+//! fingerprint`); no migration happens automatically. Versioning: currently
+//! unversioned (implicit v1). Any future format change needs a migration plan
+//! (re-fingerprint or an alias map in the db); do not alter the algorithm
+//! here.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};

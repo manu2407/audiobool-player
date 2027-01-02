@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import com.shrovia.player.repository.SettingsKeys
 import com.shrovia.player.repository.ShroviaRepository
 import com.shrovia.player.ui.library.LibraryViewModel
 import com.shrovia.player.util.StoragePathResolver
@@ -35,7 +36,7 @@ fun rememberFolderPickerAction(
         uri?.let {
             // Resolve first: only persist the grant/setting once the pick is a
             // readable directory, so a bad re-pick can't clobber a previously
-            // working library_tree_uri.
+            // working library tree URI.
             val resolvedPath = StoragePathResolver.resolveTreeUri(activity, it)
             when {
                 resolvedPath == null -> scope.launch {
@@ -51,7 +52,7 @@ fun rememberFolderPickerAction(
                         )
                     }.isSuccess
                     if (granted) {
-                        scope.launch { repository.setSetting("library_tree_uri", it.toString()) }
+                        scope.launch { repository.setSetting(SettingsKeys.LIBRARY_TREE_URI, it.toString()) }
                         libraryViewModel.onFolderSelected(resolvedPath)
                     } else {
                         scope.launch {
