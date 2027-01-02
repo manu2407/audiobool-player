@@ -55,6 +55,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = Config::from_env();
 
+    let is_loopback = matches!(
+        config.bind_host.trim().to_ascii_lowercase().as_str(),
+        "127.0.0.1" | "::1" | "localhost"
+    );
+    if !is_loopback && config.api_token.is_none() && !config.allow_unauthenticated {
+        return Err(format!(
+            "Refusing to bind {} without authentication: set KESTREL_API_TOKEN to a strong secret, \
+             bind KESTREL_BIND=127.0.0.1, or explicitly set KESTREL_ALLOW_UNAUTHENTICATED=true \
+             for an isolated trusted network.",
+            config.bind_host
+        )
+        .into());
+    }
+
     // Scale Tokio thread pool cleanly from 1 worker (Pi / low-end PC) to 4+ (high-end desktop)
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(config.workers)

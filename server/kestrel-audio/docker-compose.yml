@@ -29,8 +29,10 @@ services:
       - KESTREL_DOWNLOAD_PEERS=50
       - KESTREL_DOWNLOAD_IDLE_STOP_SECS=600
       - KESTREL_MAX_DOWNLOAD_BYTES=21474836480
-      # Leave empty on trusted Tailscale tailnets, or set a strong Bearer token:
-      - KESTREL_API_TOKEN=
+      # Required when bound beyond localhost (set KESTREL_API_TOKEN in .env or shell),
+      # or explicitly set KESTREL_ALLOW_UNAUTHENTICATED=true on a trusted private network.
+      - KESTREL_API_TOKEN=${KESTREL_API_TOKEN:-}
+      - KESTREL_ALLOW_UNAUTHENTICATED=${KESTREL_ALLOW_UNAUTHENTICATED:-false}
     volumes:
       # Imports write into the library, so this mount must be read-write.
       - /path/to/your/audiobooks:/audiobooks

@@ -13,8 +13,11 @@ pub async fn bearer_guard(
     next: Next,
 ) -> Result<Response, StatusCode> {
     let Some(expected) = state.config.api_token.as_deref() else {
-        // Trusted LAN/Tailscale mode: open access when KESTREL_API_TOKEN is unset
-        return Ok(next.run(req).await);
+        // Deny by default unless operator explicitly opted into unauthenticated mode.
+        if state.config.allow_unauthenticated {
+            return Ok(next.run(req).await);
+        }
+        return Err(StatusCode::UNAUTHORIZED);
     };
 
     if let Some(auth_header) = req.headers().get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()) {

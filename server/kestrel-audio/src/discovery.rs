@@ -152,6 +152,7 @@ impl Discovery {
     pub fn new() -> Self {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(15))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap_or_default();
 
@@ -371,8 +372,8 @@ impl Discovery {
             }
         }
 
-        // 2. Direct scrape of source_page if it's an AudiobookBay URL
-        if source_page.starts_with("http") && source_page.contains("audiobookbay") {
+        // 2. Direct scrape of source_page only if it passes strict allowlist + SSRF checks
+        if validate_audiobookbay_url(source_page).is_ok() {
             if let Ok(resolved) = self.scrape_detail_magnet(source_page, title).await {
                 let mut cache = self.cache.write().await;
                 cache.insert(source_page.to_string(), resolved.clone());
@@ -413,12 +414,33 @@ impl Discovery {
 
     /// Scrape detail page directly from AudiobookBay to extract the Info Hash and trackers
     pub async fn scrape_detail_magnet(&self, url: &str, title: &str) -> Result<ResolvedSource, String> {
-        let resp = self.client.get(url)
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-            .send()
-            .await
-            .map_err(|e| format!("Failed to reach detail page: {e}"))?;
+        let mut current = validate_audiobookbay_url(url)?;
+        let mut resp = None;
+        for _ in 0..=3 {
+            verify_public_dns(&current).await?;
+            let r = self
+                .client
+                .get(current.clone())
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .send()
+                .await
+                .map_err(|e| format!("Failed to reach detail page: {e}"))?;
+
+            if r.status().is_redirection() {
+                let Some(loc) = r.headers().get(reqwest::header::LOCATION).and_then(|h| h.to_str().ok()) else {
+                    return Err("Redirect missing Location header".to_string());
+                };
+                let next = current
+                    .join(loc)
+                    .map_err(|e| format!("Invalid redirect URL: {e}"))?;
+                current = validate_audiobookbay_url(next.as_str())?;
+                continue;
+            }
+            resp = Some(r);
+            break;
+        }
+        let resp = resp.ok_or_else(|| "Too many redirects".to_string())?;
 
         if !resp.status().is_success() {
             return Err(format!("Detail page returned HTTP {}", resp.status()));
@@ -950,5 +972,120 @@ impl Discovery {
                 })
             })
             .collect()
+    }
+}
+
+const ALLOWED_ABB_HOSTS: &[&str] = &["audiobookbay.lu", "www.audiobookbay.lu"];
+
+pub(crate) fn validate_audiobookbay_url(raw: &str) -> Result<url::Url, String> {
+    let parsed = url::Url::parse(raw.trim()).map_err(|e| format!("Invalid URL: {e}"))?;
+    if parsed.scheme() != "https" {
+        return Err("Only HTTPS URLs are allowed".to_string());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("URL credentials are not allowed".to_string());
+    }
+    if parsed.fragment().is_some() {
+        return Err("URL fragments are not allowed".to_string());
+    }
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "URL missing host".to_string())?
+        .to_ascii_lowercase();
+    if host.parse::<std::net::IpAddr>().is_ok() {
+        return Err("IP literal hosts are not allowed".to_string());
+    }
+    if !ALLOWED_ABB_HOSTS.contains(&host.as_str()) {
+        return Err(format!("Disallowed host: {host}"));
+    }
+    Ok(parsed)
+}
+
+fn is_public_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            let o = v4.octets();
+            let is_cgnat = o[0] == 100 && (64..=127).contains(&o[1]);
+            let is_doc = (o[0] == 192 && o[1] == 0 && o[2] == 2)
+                || (o[0] == 198 && o[1] == 51 && o[2] == 100)
+                || (o[0] == 203 && o[1] == 0 && o[2] == 113);
+            !v4.is_private()
+                && !v4.is_loopback()
+                && !v4.is_link_local()
+                && !v4.is_broadcast()
+                && !v4.is_multicast()
+                && !v4.is_unspecified()
+                && !is_cgnat
+                && !is_doc
+        }
+        std::net::IpAddr::V6(v6) => {
+            !v6.is_loopback()
+                && !v6.is_unspecified()
+                && !v6.is_multicast()
+                && !v6.is_unique_local()
+                && !v6.is_unicast_link_local()
+        }
+    }
+}
+
+async fn verify_public_dns(url: &url::Url) -> Result<(), String> {
+    let host = url
+        .host_str()
+        .ok_or_else(|| "URL missing host".to_string())?;
+    let port = url.port_or_known_default().unwrap_or(443);
+    let addrs = tokio::net::lookup_host((host, port))
+        .await
+        .map_err(|e| format!("DNS resolution failed for {host}: {e}"))?;
+    let mut saw_any = false;
+    for addr in addrs {
+        saw_any = true;
+        if !is_public_ip(addr.ip()) {
+            return Err(format!("Blocked non-public IP {} for {host}", addr.ip()));
+        }
+    }
+    if !saw_any {
+        return Err(format!("No DNS records resolved for {host}"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod ssrf_tests {
+    use super::*;
+    use std::net::IpAddr;
+
+    #[test]
+    fn allows_valid_audiobookbay_https_url() {
+        assert!(validate_audiobookbay_url("https://audiobookbay.lu/abss/dune-frank-herbert/").is_ok());
+        assert!(validate_audiobookbay_url("https://www.audiobookbay.lu/abss/test/").is_ok());
+    }
+
+    #[test]
+    fn rejects_ssrf_and_bypass_urls() {
+        let bad = [
+            "http://127.0.0.1/audiobookbay",
+            "http://audiobookbay.lu/abss/dune/",
+            "https://user:pass@audiobookbay.lu/abss/dune/",
+            "https://audiobookbay.lu/abss/dune/#frag",
+            "https://audiobookbay.lu.evil.com/abss/dune/",
+            "https://evil.com/?q=audiobookbay.lu",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://[::1]/audiobookbay",
+        ];
+        for url in bad {
+            assert!(
+                validate_audiobookbay_url(url).is_err(),
+                "expected rejection for {url}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_non_public_ips() {
+        for raw in ["127.0.0.1", "10.0.0.1", "172.16.0.5", "192.168.1.10", "169.254.169.254", "100.64.0.1", "::1", "fc00::1"] {
+            let ip: IpAddr = raw.parse().unwrap();
+            assert!(!is_public_ip(ip), "expected {raw} to be non-public");
+        }
+        assert!(is_public_ip("1.1.1.1".parse().unwrap()));
     }
 }

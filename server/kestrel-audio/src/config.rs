@@ -8,6 +8,7 @@ pub struct Config {
     pub data_dir: PathBuf,
     pub web_dir: PathBuf,
     pub api_token: Option<String>,
+    pub allow_unauthenticated: bool,
     pub default_libex_region: String,
     pub max_ram_mb: u64,
     // Hardware tuning knobs (scale cleanly from 512MB SBCs to high-end PCs)
@@ -33,6 +34,13 @@ impl Config {
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        let allow_unauthenticated = matches!(
+            std::env::var("KESTREL_ALLOW_UNAUTHENTICATED")
+                .ok()
+                .map(|s| s.trim().to_ascii_lowercase())
+                .as_deref(),
+            Some("1" | "true" | "yes")
+        );
 
         Self {
             // Use "0.0.0.0" for LAN+Tailscale, or set to your Tailscale IPv4 ("100.x.y.z")
@@ -42,6 +50,7 @@ impl Config {
             data_dir: PathBuf::from(env_str("KESTREL_DATA_DIR", "./data")),
             web_dir: PathBuf::from(env_str("KESTREL_WEB_DIR", "./web")),
             api_token,
+            allow_unauthenticated,
             default_libex_region: env_str("KESTREL_LIBEX_REGION", "us"),
             max_ram_mb: env_parse("KESTREL_MAX_RAM_MB", 100),
             workers: env_parse("KESTREL_WORKERS", 2usize).clamp(1, 16),
