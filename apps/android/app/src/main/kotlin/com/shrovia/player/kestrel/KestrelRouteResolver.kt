@@ -61,7 +61,7 @@ data class ActiveRouteSnapshot(
 /**
  * Automatic multi-route resolver for Kestrel:
  * - Probes mDNS (`MX.local`), NSD `_kestrel._tcp` (2.5s scoped `MulticastLock` fallback),
- *   saved LAN bookmark, Tailscale MagicDNS (`kestrel-server.tailedf685.ts.net`), and fallback IP.
+ *   saved LAN bookmark, configured Tailscale MagicDNS endpoint, and fallback endpoint.
  * - Verifies `serverId` when pinned so foreign LAN hosts on port 8484 are never promoted.
  * - Automatically re-races routes when `ConnectivityManager` sees a network change.
  */
@@ -255,8 +255,12 @@ class KestrelRouteResolver(
         readSetting(KestrelKeys.KESTREL_TAILSCALE_SHORTCUT_KEY)?.trim()?.takeIf { it.isNotBlank() }?.let {
             set.add(KestrelPlugin.cleanEndpoint(it))
         }
-        set.add(KestrelPlugin.DEFAULT_ENDPOINT)
-        set.add(KestrelPlugin.FALLBACK_TAILSCALE_ENDPOINT)
+        if (KestrelPlugin.DEFAULT_ENDPOINT.isNotBlank()) {
+            set.add(KestrelPlugin.DEFAULT_ENDPOINT)
+        }
+        if (KestrelPlugin.FALLBACK_TAILSCALE_ENDPOINT.isNotBlank()) {
+            set.add(KestrelPlugin.FALLBACK_TAILSCALE_ENDPOINT)
+        }
         if (isProbablyEmulator()) {
             set.add(KestrelPlugin.EMULATOR_ENDPOINT)
             set.add(KestrelPlugin.LOOPBACK_ENDPOINT)

@@ -22,8 +22,8 @@ import okhttp3.Request
 object KestrelPlugin {
 
     const val SOURCE_ID = KestrelKeys.PLUGIN_KESTREL
-    const val DEFAULT_ENDPOINT = "http://kestrel-server.tailedf685.ts.net:8484"
-    const val FALLBACK_TAILSCALE_ENDPOINT = "http://100.96.216.112:8484"
+    const val DEFAULT_ENDPOINT = ""
+    const val FALLBACK_TAILSCALE_ENDPOINT = ""
     const val LAN_MDNS_ENDPOINT = "http://MX.local:8484"
     const val LAN_MDNS_ALT_ENDPOINT = "http://MX.local:8000"
     const val EMULATOR_ENDPOINT = "http://10.0.2.2:8484"
