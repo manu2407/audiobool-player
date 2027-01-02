@@ -1,0 +1,96 @@
+name: Kestrel Server Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'server/kestrel-audio/**'
+      - 'server/wddp-protocol/**'
+      - '.github/workflows/kestrel-server.yml'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  kestrel-cli-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server/kestrel-audio
+
+      - name: Build kestrel-audio release binary
+        working-directory: server/kestrel-audio
+        run: cargo build --release --locked || cargo build --release
+
+      - name: Package portable CLI/daemon bundle
+        run: |
+          BUNDLE="kestrel-audio-linux-x86_64"
+          mkdir -p "$BUNDLE/web"
+          cp server/kestrel-audio/target/release/kestrel-audio "$BUNDLE/"
+          cp -r server/kestrel-audio/web/* "$BUNDLE/web/"
+          cp server/kestrel-audio/kestrel.service "$BUNDLE/"
+          cp server/kestrel-audio/profiles.env.example "$BUNDLE/"
+          cp server/README.md "$BUNDLE/"
+          tar -czf "${BUNDLE}.tar.gz" "$BUNDLE"
+          sha256sum "${BUNDLE}.tar.gz" > "${BUNDLE}.tar.gz.sha256"
+
+      - name: Upload CLI bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kestrel-audio-linux-x86_64
+          path: |
+            kestrel-audio-linux-x86_64.tar.gz
+            kestrel-audio-linux-x86_64.tar.gz.sha256
+          if-no-files-found: error
+
+      - name: Attach bundle to GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${GITHUB_REF_NAME}" \
+            kestrel-audio-linux-x86_64.tar.gz \
+            kestrel-audio-linux-x86_64.tar.gz.sha256 \
+            --clobber
+
+  kestrel-docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/kestrel-audio
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=sha
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: server
+          file: server/kestrel-audio/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
