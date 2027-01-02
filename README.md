@@ -58,6 +58,34 @@ Most audiobook apps make you choose between clunky file players and locked-down 
 
 ---
 
+## Measured Benchmarks (`v0.6.5`, 200 Books / 146.8 GB)
+
+| Metric | Measured Result |
+| :--- | ---: |
+| **Android release APK** (`arm64-v8a`, R8 + Rust + M4B repair) | **7.03 MB** |
+| **Kestrel live RSS RAM** (1 worker, 200 books loaded) | **12.6 MB** *(13.2 MB under 20× load)* |
+| **Catalog API (`GET /api/v1/books`, 200 books)** | **2.44 ms** p50 *(3.60 ms p95)* |
+| **HTTP `206` byte-range seek** (`64 KB`) | **0.84 ms** p50 |
+| **Sustained streaming throughput** (`20 MB` range) | **188.8 MB/s** |
+| **20 parallel catalog requests** | **51.9 ms** wall · **0 errors** |
+
+## Shrovia vs. Popular Audiobook Players
+
+| Feature | **Shrovia + Kestrel** | **Audiobookshelf** | **Smart AudioBook** | **Voice (FOSS)** | **Listen** |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Price** | **Free / OSS** | Free / OSS | Trial + 1× unlock | Free (GPLv3) | Paid (~$2) |
+| **Android APK size** | **7.03 MB** | ~27–29 MB | ~5–6 MB | ~7.2 MB | ~6 MB |
+| **Server RAM (idle / typical)** | **12.6–19.3 MB** | ~48–65 MB / 150–300 MB | — | — | — |
+| **Local-first playback** | ✅ | Server-first | ✅ | ✅ | ✅ |
+| **Self-hosted streaming** | ✅ | ✅ | ❌ | ❌ | ❌ |
+| **Built-in M4B repair** | **✅** | Server ffmpeg | ❌ | ❌ | ❌ |
+| **EQ / Loudness / Offload** | **✅** | Basic | ✅ *(no offload)* | Speed only | ✅ |
+| **Direct discovery (no sidecar)** | **✅** | ❌ | ❌ | ❌ | ❌ |
+| **Multi-user / podcasts** | Single-owner | **✅** | ❌ | ❌ | ❌ |
+| **Chromecast / Android Auto** | Planned | **✅** | **✅** | Limited | **✅** |
+
+*Shrovia & Kestrel numbers measured live on 2027-01-02 (`bb4b64e`). Competitor figures from public store listings & published container footprints.*
+
 ## Local Mode vs. Kestrel Server
 
 Use Shrovia completely standalone — or pair it with **Kestrel** when you want streaming, offline downloads, and discovery.
