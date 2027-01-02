@@ -3,19 +3,21 @@ FROM rust:1.97-alpine AS builder
 RUN apk add --no-cache musl-dev pkgconfig cmake make g++ perl linux-headers
 WORKDIR /build
 
-# The unified server links the embedded WDDP crates, so the build context is
-# the repository root (see docker-compose.yml).
-COPY wddp-protocol ./wddp-protocol
-COPY kestrel-audio/Cargo.toml kestrel-audio/Cargo.lock ./kestrel-audio/
-COPY kestrel-audio/src ./kestrel-audio/src
-RUN cargo build --release --locked --manifest-path kestrel-audio/Cargo.toml \
-    || cargo build --release --manifest-path kestrel-audio/Cargo.toml
+# Kestrel links server/wddp-protocol and crates/metadata (which inherits the
+# root Cargo.toml workspace), so the Docker build context is the repo root.
+COPY Cargo.toml ./Cargo.toml
+COPY crates ./crates
+COPY server/wddp-protocol ./server/wddp-protocol
+COPY server/kestrel-audio/Cargo.toml server/kestrel-audio/Cargo.lock ./server/kestrel-audio/
+COPY server/kestrel-audio/src ./server/kestrel-audio/src
+RUN cargo build --release --locked --manifest-path server/kestrel-audio/Cargo.toml \
+    || cargo build --release --manifest-path server/kestrel-audio/Cargo.toml
 
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
-COPY --from=builder /build/kestrel-audio/target/release/kestrel-audio /usr/local/bin/kestrel-audio
-COPY kestrel-audio/web ./web
+COPY --from=builder /build/server/kestrel-audio/target/release/kestrel-audio /usr/local/bin/kestrel-audio
+COPY server/kestrel-audio/web ./web
 
 ENV KESTREL_BIND=0.0.0.0 \
     KESTREL_PORT=8484 \

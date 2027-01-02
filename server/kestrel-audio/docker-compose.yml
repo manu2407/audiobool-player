@@ -1,8 +1,8 @@
 services:
   kestrel:
     build:
-      context: ..
-      dockerfile: kestrel-audio/Dockerfile
+      context: ../..
+      dockerfile: server/kestrel-audio/Dockerfile
     container_name: kestrel-audio
     restart: unless-stopped
     mem_limit: 100m

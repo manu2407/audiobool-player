@@ -6,6 +6,7 @@ on:
     paths:
       - 'server/kestrel-audio/**'
       - 'server/wddp-protocol/**'
+      - 'crates/metadata/**'
       - '.github/workflows/kestrel-server.yml'
     tags:
       - 'v*'
@@ -87,7 +88,7 @@ jobs:
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
         with:
-          context: server
+          context: .
           file: server/kestrel-audio/Dockerfile
           push: true
           tags: ${{ steps.meta.outputs.tags }}
