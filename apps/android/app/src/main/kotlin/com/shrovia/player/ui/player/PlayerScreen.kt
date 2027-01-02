@@ -1669,8 +1669,10 @@ private fun SpeedPanelAction(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val speed by controller.playbackState.map { it.speed }
-        .distinctUntilChanged().collectAsStateWithLifecycle(initialValue = 1f)
+    val speedFlow = remember(controller) {
+        controller.playbackState.map { it.speed }.distinctUntilChanged()
+    }
+    val speed by speedFlow.collectAsStateWithLifecycle(initialValue = 1f)
     PanelAction(
         icon = Icons.Default.Speed,
         iconVisible = false,
