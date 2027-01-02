@@ -152,15 +152,19 @@ fn decode_text(bytes: &[u8], encoding: u8) -> Option<String> {
 
 fn decode_utf16_le(bytes: &[u8]) -> Option<String> {
     let units = bytes
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]));
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair));
     String::from_utf16(&units.collect::<Vec<_>>()).ok()
 }
 
 fn decode_utf16_be(bytes: &[u8]) -> Option<String> {
     let units = bytes
-        .chunks_exact(2)
-        .map(|pair| u16::from_be_bytes([pair[0], pair[1]]));
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_be_bytes(*pair));
     String::from_utf16(&units.collect::<Vec<_>>()).ok()
 }
 

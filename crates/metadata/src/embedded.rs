@@ -216,8 +216,10 @@ fn strip_text_terminator(bytes: &[u8]) -> &[u8] {
 
 fn decode_utf16(bytes: &[u8]) -> Option<String> {
     let units = bytes
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]));
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair));
     String::from_utf16(&units.collect::<Vec<_>>()).ok()
 }
 
@@ -823,8 +825,10 @@ fn read_sample_title<R: Read + Seek>(reader: &mut R, offset: u64, size: u64) -> 
 
 fn decode_utf16_be(bytes: &[u8]) -> Option<String> {
     let units = bytes
-        .chunks_exact(2)
-        .map(|pair| u16::from_be_bytes([pair[0], pair[1]]));
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_be_bytes(*pair));
     String::from_utf16(&units.collect::<Vec<_>>()).ok()
 }
 
