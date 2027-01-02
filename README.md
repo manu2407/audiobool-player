@@ -25,15 +25,21 @@
 
 <div align="center">
 
-| Choose Your Style | Your Library, Effortless | 8+ Handcrafted Themes |
+| Home | Library | Series Detail |
 | :---: | :---: | :---: |
-| <img src="assets/screenshots/onboarding.png" alt="Shrovia onboarding screen" width="230" /> | <img src="assets/screenshots/library.png" alt="Shrovia library screen" width="230" /> | <img src="assets/screenshots/themes.png" alt="Shrovia theme gallery" width="230" /> |
-| *Stream, local, or both — switch anytime.* | *M4B, MP3, M4A & Opus with chapters.* | *Moonlit, Obsidian, Parchment & more.* |
+| <img src="assets/screenshots/home.png" alt="Shrovia Home screen" width="230" /> | <img src="assets/screenshots/library.png" alt="Shrovia library screen showing 200 books" width="230" /> | <img src="assets/screenshots/series.png" alt="Shrovia series detail screen" width="230" /> |
+| *Up Next, recent series &amp; stats.* | *200 books synced · series-first.* | *Full series queue &amp; one-tap play.* |
 
-| Distraction-Free Player | Tuned for Narration | Zero-Clutter Settings |
+| 8+ Handcrafted Themes | Tuned for Narration | Zero-Clutter Settings |
 | :---: | :---: | :---: |
-| <img src="assets/screenshots/player.png" alt="Shrovia player screen" width="230" /> | <img src="assets/screenshots/audio.png" alt="Shrovia audio settings screen" width="230" /> | <img src="assets/screenshots/settings.png" alt="Shrovia settings hub" width="230" /> |
-| *Focus on the story, not the UI.* | *EQ, loudness, skip silence & offload.* | *No accounts. No trackers. All yours.* |
+| <img src="assets/screenshots/themes.png" alt="Shrovia theme gallery" width="230" /> | <img src="assets/screenshots/audio.png" alt="Shrovia audio settings screen" width="230" /> | <img src="assets/screenshots/settings.png" alt="Shrovia settings hub" width="230" /> |
+| *Moonlit, Obsidian, Parchment &amp; more.* | *EQ, loudness, skip silence &amp; offload.* | *No accounts. No trackers. All yours.* |
+
+### Kestrel Self-Hosted Web Console
+
+<img src="assets/screenshots/kestrel-web.png" alt="Kestrel Web UI showing discovery, moods, and 200 library books" width="100%" />
+
+*Built-in web console running in ~15 MB RAM — discovery, library browsing, rankings &amp; downloads.*
 
 </div>
 
