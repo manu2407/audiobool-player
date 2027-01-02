@@ -507,8 +507,7 @@ pub extern "system" fn Java_com_shrovia_player_bridge_NativeBridge_startWatchLib
                                 lock.as_ref().map(|stored| stored.clone())
                             };
                             if let Some(callback_ref) = callback_ref {
-                                let json =
-                                    serde_json::to_string(&event).unwrap_or_default();
+                                let json = serde_json::to_string(&event).unwrap_or_default();
                                 match env.new_string(json) {
                                     Ok(j_json) => {
                                         match env.call_method(
@@ -805,9 +804,7 @@ mod contract_tests {
             publisher: Some("Recorded Books".to_string()),
             genre: Some("Science Fiction".to_string()),
             year: Some("2000".to_string()),
-            description: Some(
-                "A lone envoy journeys across the frozen planet Gethen.".to_string(),
-            ),
+            description: Some("A lone envoy journeys across the frozen planet Gethen.".to_string()),
             duration_ms: 46_800_000,
             format: "m4b".to_string(),
             bitrate_kbps: Some(128),
@@ -838,11 +835,9 @@ mod contract_tests {
 
     #[test]
     fn json_response_error_matches_golden_fixture_and_omits_data() {
-        let actual = serde_json::to_value(
-            JsonResponse::<shrovia_core::BookSummary>::error(
-                "library folder does not exist: /library".to_string(),
-            ),
-        )
+        let actual = serde_json::to_value(JsonResponse::<shrovia_core::BookSummary>::error(
+            "library folder does not exist: /library".to_string(),
+        ))
         .expect("serializes");
         assert_eq!(actual, fixture_value("json_response_error.json"));
         assert!(
@@ -860,9 +855,15 @@ mod contract_tests {
             let value: serde_json::Value =
                 serde_json::from_str(raw).expect("static envelope is valid JSON");
             assert_eq!(value["ok"], serde_json::Value::Bool(false));
-            assert!(value["error"].is_string(), "static envelope carries an error string");
             assert!(
-                !value.as_object().expect("envelope is an object").contains_key("data"),
+                value["error"].is_string(),
+                "static envelope carries an error string"
+            );
+            assert!(
+                !value
+                    .as_object()
+                    .expect("envelope is an object")
+                    .contains_key("data"),
                 "static error envelope must omit the data key"
             );
         }

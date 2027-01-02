@@ -64,7 +64,11 @@ fn jni_method_sets_match_between_kotlin_and_rust() {
         kotlin.len(),
         rust.len(),
     );
-    assert_eq!(kotlin.len(), 31, "expected 31 Kotlin external funs, got {kotlin:?}");
+    assert_eq!(
+        kotlin.len(),
+        31,
+        "expected 31 Kotlin external funs, got {kotlin:?}"
+    );
     assert_eq!(rust.len(), 31, "expected 31 Rust JNI exports, got {rust:?}");
     assert_eq!(kotlin, rust);
 }

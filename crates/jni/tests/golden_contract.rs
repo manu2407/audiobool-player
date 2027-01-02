@@ -19,7 +19,8 @@ fn fixture_value(name: &str) -> serde_json::Value {
         .join(name);
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
-    serde_json::from_str(&text).unwrap_or_else(|e| panic!("invalid JSON in {}: {e}", path.display()))
+    serde_json::from_str(&text)
+        .unwrap_or_else(|e| panic!("invalid JSON in {}: {e}", path.display()))
 }
 
 fn golden_book() -> shrovia_core::BookSummary {
@@ -83,7 +84,10 @@ fn json_response_fixtures_have_envelope_shape() {
     assert_eq!(success["ok"], serde_json::Value::Bool(true));
     assert_eq!(success["data"], book);
     assert!(
-        !success.as_object().expect("success fixture is an object").contains_key("error"),
+        !success
+            .as_object()
+            .expect("success fixture is an object")
+            .contains_key("error"),
         "success envelope must omit the error key"
     );
 
@@ -94,7 +98,10 @@ fn json_response_fixtures_have_envelope_shape() {
         serde_json::Value::String("library folder does not exist: /library".to_string())
     );
     assert!(
-        !error.as_object().expect("error fixture is an object").contains_key("data"),
+        !error
+            .as_object()
+            .expect("error fixture is an object")
+            .contains_key("data"),
         "error envelope must omit the data key (Rust skip_serializing_if)"
     );
 }
